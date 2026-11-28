@@ -13,6 +13,12 @@
 #                   "git shared --help" (HTML in git --html-path su Windows,
 #                   man in ~/.local/share/man/man1 su Linux)
 #   make clean      cancella build/
+#   make win-release
+#                   eseguibili Windows in dist/windows/ (git-shared.exe e
+#                   git-shared-maps.exe), compilati dai sorgenti
+#                   dell'ultimo tag (TAG=<tag> per
+#                   un altro), senza simboli, solo DLL di sistema, provato
+#                   prima di copiarlo. Solo su Windows, da Git Bash
 #
 # Le pagine di aiuto sono in help/, una per comando: tools/embed.c le
 # incorpora nell'eseguibile e ne ricava HTML e man (D-087).
@@ -200,4 +206,56 @@ endif
 clean:
 	$(call RMDIR,$(BUILD))
 
-.PHONY: all test test-uso doc install clean
+# Eseguibile per chi non compila (dist/windows): dai sorgenti del tag, non
+# dal working tree, quindi uguale per chiunque lo rifaccia. git archive in
+# build/win-release/<tag>, make li', strip; poi due controlli prima della
+# copia: nessuna DLL fuori da System32 (libgcc, libwinpthread...) e
+# "git-shared help" che risponde. Lo stesso per git-shared-maps.exe, se il
+# tag lo ha (D-123). Dopo: aggiornare la versione nei README.
+TAG ?=
+DIST_EXE := dist/windows/git-shared.exe
+DIST_MAPS := dist/windows/git-shared-maps.exe
+
+win-release:
+ifneq ($(OS),Windows_NT)
+	@echo make win-release solo su Windows
+	@exit 1
+else ifdef CMD_SHELL
+	@echo make win-release richiede sh: lanciarlo da Git Bash
+	@exit 1
+else
+	@set -e; \
+	tag="$(TAG)"; \
+	if [ -z "$$tag" ]; then tag=$$(git describe --tags --abbrev=0); fi; \
+	git rev-parse -q --verify "refs/tags/$$tag" >/dev/null || \
+		{ echo "win-release: il tag $$tag non c'e'"; exit 1; }; \
+	dir="$(BUILD)/win-release/$$tag"; \
+	rm -rf "$$dir"; mkdir -p "$$dir"; \
+	echo "win-release: sorgenti di $$tag in $$dir"; \
+	git archive "$$tag" | tar -x -C "$$dir"; \
+	$(MAKE) --no-print-directory -C "$$dir"; \
+	exe="$$dir/build/git-shared.exe"; \
+	maps="$$dir/build/git-shared-maps.exe"; \
+	[ -f "$$maps" ] || maps=""; \
+	sys=$$(cygpath -u "$$SYSTEMROOT")/System32; \
+	for e in "$$exe" $$maps; do \
+		strip "$$e"; \
+		for dll in $$(objdump -p "$$e" | sed -n 's/^[[:space:]]*DLL Name: //p'); do \
+			[ -f "$$sys/$$dll" ] || \
+				{ echo "win-release: $$dll non e' una DLL di sistema"; exit 1; }; \
+		done; \
+	done; \
+	"$$exe" help >/dev/null || \
+		{ echo "win-release: $$exe help non risponde"; exit 1; }; \
+	[ -z "$$maps" ] || "$$maps" -h >/dev/null || \
+		{ echo "win-release: $$maps -h non risponde"; exit 1; }; \
+	mkdir -p "$(dir $(DIST_EXE))"; \
+	cp "$$exe" "$(DIST_EXE)"; \
+	echo "win-release: $(DIST_EXE) da $$tag ($$(wc -c <"$(DIST_EXE)") byte)"; \
+	if [ -n "$$maps" ]; then \
+		cp "$$maps" "$(DIST_MAPS)"; \
+		echo "win-release: $(DIST_MAPS) da $$tag ($$(wc -c <"$(DIST_MAPS)") byte)"; \
+	fi
+endif
+
+.PHONY: all test test-uso doc install clean win-release
