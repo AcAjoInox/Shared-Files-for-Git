@@ -376,6 +376,8 @@ typedef enum {
     MSG_WORD_PUBLISH,        /* parole dentro altri testi (C-15) */
     MSG_WORD_UPDATE,
     MSG_WORD_SHARED_FILES,
+    MSG_PUSH_UNPUBLISHED,    /* file (U-19) */
+    MSG_PUSH_UNPUBLISHED_DIVERGED, /* file (U-19) */
 
     MSG_COUNT
 } eMsgId_t;

@@ -411,4 +411,67 @@ expect_rc "creatore come opzione: rifiutato" 1
 expect_err "creatore come opzione: come senza creatore" "was never published to a remote"
 expect_fail "creatore come opzione: nessun comando eseguito" test -e "$TRASH/pwned"
 
+# --- U-19: push con un commit non pubblicato ---------------------------------------
+# push manda le versioni pubblicate: un commit non pubblicato non parte, e
+# push lo dice invece di "already on the creator". Errore se non parte
+# niente, avviso se parte una versione di prima.
+git init -q --bare -b main "$TRASH/srv/G.git"
+make_repo G
+cd "$TRASH/G" || exit 1
+git remote add origin "$TRASH/srv/G.git"
+put g.h g1
+git shared set -c g.h >/dev/null
+ID_G=$(shared_id g.h)
+git shared push origin g.h >/dev/null 2>&1
+edit g2 g.h
+run git shared push
+expect_rc "U-19: commit non pubblicato: codice 1" 1
+expect_err "U-19: commit non pubblicato: lo dice" \
+	"g.h: the last commit is not published, so it was not pushed: run 'git shared publish', then 'git shared push'"
+expect_no_out "U-19: commit non pubblicato: non 'already on'" "already on the creator"
+G_T=$(tip G "$ID_G")
+expect_eq "U-19: commit non pubblicato: il creatore non cambia" "$(srv_tip G "$ID_G")" "$G_T"
+git shared publish >/dev/null
+edit g3 g.h
+run git shared push
+expect_rc "U-19: parte la versione di prima: codice 0" 0
+expect_out "U-19: parte la versione di prima: inviata" "g.h: pushed to the creator"
+expect_err "U-19: parte la versione di prima: avviso" \
+	"warning: g.h: the last commit is not published"
+expect_eq "U-19: parte la versione di prima: sul creatore" "$(srv_tip G "$ID_G")" "$(tip G "$ID_G")"
+git shared publish >/dev/null
+git shared push >/dev/null 2>&1
+run git shared push
+expect_rc "U-19: tutto pubblicato e inviato: codice 0" 0
+expect_out "U-19: tutto pubblicato e inviato: already on" "g.h: already on the creator"
+# divergente: H ha un commit suo e la versione nuova del creatore
+make_repo H
+cd "$TRASH/H" || exit 1
+put o.txt o
+git shared link -c "$TRASH/srv/G.git" "$ID_G" g.h >/dev/null 2>&1
+cd "$TRASH/G" || exit 1
+edit g4 g.h
+git shared publish >/dev/null
+git shared push >/dev/null 2>&1
+cd "$TRASH/H" || exit 1
+edit h1 g.h
+git shared status --remote >/dev/null 2>&1
+expect_eq "U-19: H divergente" "$(state_of)" "diverged"
+run git shared push
+expect_rc "U-19: divergente: codice 1" 1
+expect_err "U-19: divergente: lo dice, con update" \
+	"g.h: the last commit is not published, so it was not pushed; the file diverged from the latest version: run 'git shared update', 'git shared publish', then 'git shared push'"
+# su un branch dove il file non e' shared una modifica e' sua: nessuna nota
+cd "$TRASH/G" || exit 1
+git checkout -q -b feat
+edit f1 g.h
+run git shared push
+expect_rc "U-19: branch sospeso: codice 0" 0
+expect_out "U-19: branch sospeso: already on" "g.h: already on the creator"
+expect_no_out "U-19: branch sospeso: nessuna nota" "not published"
+case "$ERR" in
+*"not published"*) not_ok "U-19: branch sospeso: nessun avviso" "stderr: $ERR" ;;
+*) ok "U-19: branch sospeso: nessun avviso" ;;
+esac
+
 done_testing

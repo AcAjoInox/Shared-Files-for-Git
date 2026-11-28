@@ -791,6 +791,13 @@ static const char *const msg_en[] = {
     [MSG_WORD_PUBLISH] = "publish",
     [MSG_WORD_UPDATE] = "update",
     [MSG_WORD_SHARED_FILES] = "shared files",
+    [MSG_PUSH_UNPUBLISHED] =
+        "%s: the last commit is not published, so it was not pushed: run "
+        "'git shared publish', then 'git shared push'",
+    [MSG_PUSH_UNPUBLISHED_DIVERGED] =
+        "%s: the last commit is not published, so it was not pushed; the file "
+        "diverged from the latest version: run 'git shared update', "
+        "'git shared publish', then 'git shared push'",
 };
 
 _Static_assert(sizeof msg_en / sizeof msg_en[0] == MSG_COUNT,

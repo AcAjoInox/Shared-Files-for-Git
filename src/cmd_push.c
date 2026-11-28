@@ -4,7 +4,10 @@
  *
  * Manda al creatore le versioni gia' pubblicate: non ne crea, salvo la
  * prima con il creatore. Come git push non committa, push non pubblica:
- * prima publish, poi push. Per ogni file scelto:
+ * prima publish, poi push. Un commit del file non ancora pubblicato (da
+ * pubblicare, divergente) non parte, e push lo dice (U-19): errore se non
+ * c'era altro da mandare, avviso se e' partita una versione di prima.
+ * Per ogni file scelto:
  *   - senza creatore, con <remote> e <path>: la repo remota diventa il
  *     creatore. Nasce una versione con lo stesso contenuto di T e la voce
  *     "creator" (D-103), che va prima nella repo remota e solo dopo, se il
@@ -42,6 +45,7 @@
 #include "mem.h"
 #include "receive.h"
 #include "remote.h"
+#include "state.h"
 
 /*
  * Primo push (D-104, D-110): la versione con il creatore va prima nella
@@ -281,6 +285,45 @@ static int pending_on_authority(const Repo_t *r, const SharedEntry_t *e,
     return found;
 }
 
+/*
+ * U-19: push manda T, le versioni gia' pubblicate. Un commit del file non
+ * ancora pubblicato (da pubblicare, o divergente) non ci va: il testo che
+ * lo dice, MSG_COUNT se non c'e'. Solo sui branch dove il file e' shared:
+ * altrove una modifica non e' destinata ai peer.
+ */
+static eMsgId_t unpublished(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b)
+{
+    eState_t st;
+    eMsgId_t id = MSG_COUNT;
+
+    if (shared_is_active(e, str_cstr(&r->branch)) &&
+        (state_derive(r, e, b, &st, NULL) == GS_OK)) {
+        if (st == STATE_TO_PUBLISH) {
+            id = MSG_PUSH_UNPUBLISHED;
+        } else if (st == STATE_DIVERGED) {
+            id = MSG_PUSH_UNPUBLISHED_DIVERGED;
+        } else {
+            /* nient'altro da pubblicare */
+        }
+    }
+    return id;
+}
+
+/* Lo dice: errore se non c'era altro da mandare (il comando non ha fatto
+ * cio' che l'utente voleva), avviso se e' partito qualcos'altro. */
+static void say_unpublished(eMsgId_t id, const char *label, int nothing_else, int *rc)
+{
+    if (id == MSG_COUNT) {
+        return;
+    }
+    if (nothing_else != 0) {
+        msg_error(id, label);
+        *rc = GS_EXIT_ERROR;
+    } else {
+        msg_warning(id, label);
+    }
+}
+
 /* Iscrizioni in corso (D-114), per voce: la versione d'iscrizione e' in
  * tips[i], T in orig[i]. */
 typedef struct {
@@ -296,10 +339,12 @@ typedef struct {
  * gia' l'ultima versione vista. GS_EXIT_ERROR se l'autorita' ne rifiuta
  * qualcuna. sov[i]: l'autorita' e' un sovrano (per i messaggi). Le
  * iscrizioni (en) finiscono qui: tips[i] torna T se non sono passate.
+ * unpub[i]: il commit non pubblicato da segnalare (U-19), MSG_COUNT se no.
  */
 static int push_creators(const Repo_t *r, GitBatch_t *b, const unsigned char *sel,
                          const Str_t *urls, const unsigned char *sov,
-                         Oid_t *tips, const Oid_t *seen, const Enroll_t *en)
+                         Oid_t *tips, const Oid_t *seen, const Enroll_t *en,
+                         const eMsgId_t *unpub)
 {
     size_t n = r->n;
     Oid_t *v = xmalloc(((n > 0U) ? n : 1U) * sizeof *v);
@@ -333,7 +378,10 @@ static int push_creators(const Repo_t *r, GitBatch_t *b, const unsigned char *se
                 continue;
             }
             done[j] = 1U;
-            if (oid_eq(&seen[j], &tips[j])) {
+            if (oid_eq(&seen[j], &tips[j]) && (unpub[j] != MSG_COUNT)) {
+                /* U-19: "already on" farebbe credere mandato il commit */
+                say_unpublished(unpub[j], str_cstr(&r->v[j].path), 1, &rc);
+            } else if (oid_eq(&seen[j], &tips[j])) {
                 printf(msg(MSG_PUSH_ON_CREATOR), str_cstr(&r->v[j].path),
                        auth_role(sov[j]), url);
                 putchar('\n');
@@ -365,12 +413,17 @@ static int push_creators(const Repo_t *r, GitBatch_t *b, const unsigned char *se
                     /* AB-09: niente da mandare, ma l'autorita' ha versioni
                      * che qui mancano: lo si dice, senza errore */
                     msg_warning(MSG_WARN_CREATOR_NEWER, label, auth_role(sov[x]), url);
+                    say_unpublished(unpub[x], label, 1, &rc);
                     continue;
                 }
                 if (oid_eq(&seen[x], &en->orig[x])) {
                     /* non c'era altro da mandare: come prima */
-                    printf(msg(MSG_PUSH_ON_CREATOR), label, auth_role(sov[x]), url);
-                    putchar('\n');
+                    if (unpub[x] != MSG_COUNT) {
+                        say_unpublished(unpub[x], label, 1, &rc);
+                    } else {
+                        printf(msg(MSG_PUSH_ON_CREATOR), label, auth_role(sov[x]), url);
+                        putchar('\n');
+                    }
                     if (res[k] == (uint8_t)REMOTE_PUSH_REFUSED) {
                         heir_note(b, e, &en->orig[x], en->own, url, sov[x]);
                     }
@@ -390,6 +443,10 @@ static int push_creators(const Repo_t *r, GitBatch_t *b, const unsigned char *se
                                  url) != GS_EXIT_OK)) {
                     rc = GS_EXIT_ERROR;
                 }
+                /* partita solo l'iscrizione: per l'utente non e' partito
+                 * niente (U-19) */
+                say_unpublished(unpub[x], label,
+                                (en->on[x] != 0U) && oid_eq(&seen[x], &en->orig[x]), &rc);
                 break;
             case REMOTE_PUSH_NEWER:
                 if (pending_on_authority(r, e, b, &ref)) {
@@ -427,6 +484,7 @@ int cmd_push(int argc, char **argv)
     unsigned char *sov = NULL; /* l'autorita' e' un sovrano */
     Oid_t *tips = NULL;    /* T di ogni voce */
     Oid_t *seen = NULL;    /* ultima versione vista del creatore */
+    eMsgId_t *unpub = NULL; /* commit non pubblicato (U-19), MSG_COUNT se no */
     Enroll_t en = { NULL, NULL, NULL, NULL, "" };
     Str_t ref = STR_INIT;
     const SharedEntry_t *e;
@@ -493,6 +551,7 @@ int cmd_push(int argc, char **argv)
     sov = xmalloc((n > 0U) ? n : 1U);
     tips = xmalloc(((n > 0U) ? n : 1U) * sizeof *tips);
     seen = xmalloc(((n > 0U) ? n : 1U) * sizeof *seen);
+    unpub = xmalloc(((n > 0U) ? n : 1U) * sizeof *unpub);
     en.on = xmalloc((n > 0U) ? n : 1U);
     en.orig = xmalloc(((n > 0U) ? n : 1U) * sizeof *en.orig);
     en.ab = xmalloc(((n > 0U) ? n : 1U) * sizeof *en.ab);
@@ -510,6 +569,7 @@ int cmd_push(int argc, char **argv)
     /* T, creatore e ultima versione vista di ogni file scelto; i file senza
      * creatore si saltano, salvo il primo push. */
     for (i = 0U; i < n; i++) {
+        unpub[i] = MSG_COUNT;
         if (sel[i] == 0U) {
             continue;
         }
@@ -523,6 +583,7 @@ int cmd_push(int argc, char **argv)
             sel[i] = 0U;
             continue;
         }
+        unpub[i] = unpublished(&repo, e, &batch);
         sovereign = 0;
         if (auth_target(&batch, &tips[i], &urls[i], &sovereign) != GS_OK) {
             str_reset(&urls[i]);
@@ -558,6 +619,8 @@ int cmd_push(int argc, char **argv)
             rc = GS_EXIT_ERROR;
         } else {
             any = 1;
+            /* il creatore nasce da T, senza il commit non pubblicato */
+            say_unpublished(unpub[i], label, 0, &rc);
         }
     }
     if ((any == 0) && (path == NULL)) {
@@ -567,7 +630,8 @@ int cmd_push(int argc, char **argv)
     }
     /* Prima l'autorita', poi la copia: con la versione che e' rimasta
      * (un'iscrizione rifiutata non va nemmeno nella copia, D-114). */
-    if (push_creators(&repo, &batch, sel, urls, sov, tips, seen, &en) != GS_EXIT_OK) {
+    if (push_creators(&repo, &batch, sel, urls, sov, tips, seen, &en, unpub) !=
+        GS_EXIT_OK) {
         rc = GS_EXIT_ERROR;
     }
     push_copies(&repo, sel, urls, tips, &own);
@@ -582,6 +646,7 @@ exit:
     free(en.ab);
     free(en.orig);
     free(en.on);
+    free(unpub);
     free(seen);
     free(tips);
     free(sov);
