@@ -142,9 +142,12 @@ Each command has its own page: `git shared <command> --help`. The same pages are
 
 ## Remote repositories (beta)
 
-On GitHub the main flow is tested: `push`, `pull` and `status --remote`. Sovereigns and heirs, described below, are tested only between repositories on the same machine; permissions, credentials and GitLab are not tested yet. It is in the Windows executable of `dist/windows/` (v0.12.0) and in the sources.
+The file and its history on a remote too, with the familiar _push_ and _pull_.
 
-There is no server of its own: git shared uses the transport of git and the permissions of the hosting. Only the version history of the file travels, never the project.
+There is no server, everything is distributed: git shared uses the transport of git and the permissions of the hosting. Only the version history of the file travels, never the project.
+
+> [!Note]
+> On GitHub the main flow is tested: `push`, `pull` and `status --remote`. Sovereigns and heirs, described below, are tested only between repositories on the same machine; permissions, credentials and GitLab are not tested yet. It is in the Windows executable of `dist/windows/` (v0.12.0) and in the sources.
 
 ### The creator
 
