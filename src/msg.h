@@ -119,7 +119,7 @@ typedef enum {
     MSG_ERR_BAD_ID,          /* id */
     MSG_ERR_CREATOR_PUSH,    /* file, url */
     MSG_ERR_CREATOR_NEWER,   /* file, ruolo, url */
-    MSG_ERR_CREATOR_REFUSED, /* file, ruolo, url */
+    MSG_ERR_CREATOR_READONLY, /* file, ruolo, url (D-128) */
     MSG_ERR_CREATOR_MISSING, /* file, ruolo, url */
     MSG_ERR_CREATOR_UNREACHABLE, /* file, ruolo, url */
     MSG_ERR_AUTH_DECIDE_FIRST, /* file, url, [url] path (D-111) */

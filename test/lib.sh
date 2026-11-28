@@ -113,6 +113,14 @@ expect_no_out() {
 	esac
 }
 
+# expect_no_err <descrizione> <testo>: stderr NON contiene il testo
+expect_no_err() {
+	case "$ERR" in
+	*"$2"*) not_ok "$1" "stderr contiene: $2" ;;
+	*) ok "$1" ;;
+	esac
+}
+
 # make_repo <nome>: repo git vuota in $TRASH/<nome>, branch iniziale main
 make_repo() {
 	git init -q -b main "$TRASH/$1"

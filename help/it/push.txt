@@ -26,7 +26,9 @@ DESCRIZIONE
     creatore accetta solo una versione che segue la sua, e solo da chi
     puo' scrivere li'. Se ha una versione piu' nuova, lancia
     'git shared pull', committa e lancia di nuovo push. Se non puoi
-    scrivere li', la versione resta qui (e nel tuo remote) come proposta.
+    scrivere li', sei un lettore: la versione resta solo qui (e nel tuo
+    remote) e git shared non la consegna. Per proporre la modifica, apri
+    una pull request sul repository dell'autorita'.
 
     Se il file ha un sovrano (git shared crown), push invia al sovrano:
     e' lui l'autorita' del file. Il creatore non cambia mai.

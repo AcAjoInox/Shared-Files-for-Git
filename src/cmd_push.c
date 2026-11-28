@@ -457,7 +457,11 @@ static int push_creators(const Repo_t *r, GitBatch_t *b, const unsigned char *se
                 rc = GS_EXIT_ERROR;
                 break;
             default:
-                msg_error(MSG_ERR_CREATOR_REFUSED, label, auth_role(sov[x]), url);
+                /* D-128: risponde ma non accetta = un lettore, che propone
+                 * con una pull request; non risponde = irraggiungibile */
+                msg_error(remote_reachable(url) ? MSG_ERR_CREATOR_READONLY
+                                                : MSG_ERR_CREATOR_UNREACHABLE,
+                          label, auth_role(sov[x]), url);
                 heir_note(b, e, &tips[x], en->own, url, sov[x]);
                 rc = GS_EXIT_ERROR;
                 break;

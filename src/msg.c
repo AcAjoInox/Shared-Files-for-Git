@@ -355,9 +355,10 @@ static const char *const msg_en[] = {
         "%s: cannot push to %s: this repository did not become the creator",
     [MSG_ERR_CREATOR_NEWER] =
         "%s: the %s %s has a newer version: run 'git shared pull'",
-    [MSG_ERR_CREATOR_REFUSED] =
-        "%s: not accepted by the %s %s (no write access, or not "
-        "reachable): the version stays here as a proposal",
+    [MSG_ERR_CREATOR_READONLY] =
+        "%s: no write access to the %s %s: the version stays only here "
+        "(and in your remote). To propose the change, open a pull request "
+        "there",
     [MSG_ERR_CREATOR_MISSING] =
         "%s: the %s %s does not have this file: not updated",
     [MSG_ERR_CREATOR_UNREACHABLE] =

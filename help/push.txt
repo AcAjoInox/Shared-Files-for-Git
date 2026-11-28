@@ -26,7 +26,9 @@ DESCRIPTION
     repository. The creator takes only a version that follows its own,
     and only from who can write there. If it has a newer version, run
     'git shared pull', commit and push again. If you cannot write there,
-    the version stays here (and in your remote) as a proposal.
+    you are a reader: the version stays only here (and in your remote),
+    and git shared does not deliver it. To propose the change, open a
+    pull request on the authority's repository.
 
     If the file has a sovereign (git shared crown), push sends to the
     sovereign instead: it is the authority of the file. The creator

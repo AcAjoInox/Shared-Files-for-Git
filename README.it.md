@@ -226,7 +226,7 @@ git shared push
 git shared pull -c
 ```
 
-Chi non può scrivere sul creatore tiene la sua versione per sé, in locale e sul suo remote. Manca ancora il supporto a: collegare per nome, ricevere una proposta con un comando, le firme.
+Chi non può scrivere sul creatore è un lettore: la sua versione resta da lui, in locale e sul suo remote, e git shared non la consegna. Per proporre una modifica, il lettore apre una pull request sul repository dell'autorità, come per qualunque altro file di quel repository; dopo il merge, `git shared publish` (a mano o dalla CI) ne fa una versione nuova. Manca ancora il supporto a: collegare per nome, le firme.
 
 ### Quando il creatore sparisce
 
@@ -274,7 +274,6 @@ Il creatore può sempre ritornare. `git shared status --remote` lo segnala, e `g
 
 ## Limiti della prima versione
 
-- Solo singoli file, di testo o binari: niente cartelle. Un file binario non si unisce mai: in caso di conflitto si tiene una delle due versioni (`git shared update --ours` o `--theirs`).
 - Al massimo 32 peer per file.
 - L'estensione va installata su ogni macchina che pubblica o applica versioni. Chi non ce l'ha usa la repo normalmente.
 

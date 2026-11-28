@@ -285,13 +285,22 @@ export GS_TEST_READONLY
 run git shared push
 unset GS_TEST_READONLY
 expect_rc "proposta: codice 1" 1
-expect_err "proposta: non accettata dal creatore" "not accepted by the creator $SRV_A"
+expect_err "proposta: niente scrittura sul creatore" "no write access to the creator $SRV_A"
+expect_err "proposta: consiglia la pull request (D-128)" "open a pull request there"
 expect_out "proposta: copia su srv/C.git" "p.h: versions copied to $SRV_C"
 T_PROP=$(tip C)
 expect_eq "proposta: il creatore non cambia" "$(srv_tip A)" "$T2"
 expect_eq "proposta: visibile su srv/C.git" "$(srv_tip C)" "$T_PROP"
 expect_eq "proposta: versione vista invariata" "$(seen C)" "$T2"
 expect_eq "proposta: per C resta allineato" "$(state_of)" "aligned"
+# D-128: un creatore che non risponde non e' un rifiuto per permessi
+mv "$TRASH/srv/A.git" "$TRASH/srv/A.via"
+run git shared push
+mv "$TRASH/srv/A.via" "$TRASH/srv/A.git"
+expect_rc "creatore irraggiungibile: push codice 1" 1
+expect_err "creatore irraggiungibile: lo dice" "p.h: creator $SRV_A not reachable: not updated"
+expect_no_err "creatore irraggiungibile: nessuna pull request" "pull request"
+expect_eq "creatore irraggiungibile: la versione resta" "$(tip C)" "$T_PROP"
 
 # --- due editori in gara: il secondo push e' rifiutato, pull unisce ----------------
 cd "$TRASH/A" || exit 1

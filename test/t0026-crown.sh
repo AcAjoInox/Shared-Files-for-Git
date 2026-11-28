@@ -239,7 +239,7 @@ run git shared crown --yes --restore p.h
 expect_out "restore: gia' sulla linea del creatore" "already follows the creator's line"
 run git shared push
 expect_rc "restore: push rifiutato dal creatore chiuso, codice 1" 1
-expect_err "restore: resta proposta" "not accepted by the creator $SRV_A"
+expect_err "restore: il creatore risponde ma non accetta" "no write access to the creator $SRV_A"
 unlock A
 
 # --- passaggio di consegne: A insedia N, i suoi lettori lo ricevono ----------------
