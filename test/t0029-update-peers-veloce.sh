@@ -96,13 +96,41 @@ expect_eq "solo la ref: nessun commit in C" "$(subject C)" "C: stesso contenuto"
 expect_eq "solo la ref: nessun processo in C" \
 	"$(grep '"event":"start"' "$TRASH/tr3" | grep -c '"-C","[^"]*/C"')" 0
 
-# --- ricevuta ma non applicata (status nel peer): si applica senza oggetti -----------
+# --- ricevuta ma non applicata (status nel peer): al figlio, che applica -------------
+# Il file di D e' una versione piu' vecchia della sua T: senza la storia di D
+# non si distingue da un revert committato (B-54, sotto), quindi decide il
+# figlio.
 publish_a a3
 (cd "$TRASH/D" && git shared status >/dev/null)
 GIT_TRACE2_EVENT="$TRASH/tr4" git shared update --peers >"$TRASH/.out" 2>&1
 OUT=$(cat "$TRASH/.out")
 expect_out "ricevuta prima: D aggiornata" "../D: p.h: new version applied and committed."
-expect_eq "ricevuta prima: nessun figlio" "$(as_peer "$TRASH/tr4")" 0
+expect_eq "ricevuta prima: un figlio" "$(as_peer "$TRASH/tr4")" 1
+
+# --- B-54: revert committato nel peer (da pubblicare, poi divergente) ----------------
+# Il file di E torna a una versione vecchia della catena, con un commit: non
+# e' "da applicare". Il percorso veloce lo applicava e committava sopra.
+cd "$TRASH/E" || exit 1
+git shared update -c >/dev/null 2>&1
+edit a2
+run git shared status
+expect_out "revert in E: da pubblicare" "to publish"
+publish_a a3b
+run git shared update --peers
+expect_rc "revert in E: codice 1" 1
+expect_out "revert in E: saltato dal figlio" "../E: p.h: skipped, diverged"
+expect_eq "revert in E: file invariato" "$(line1 E)" "a2"
+expect_eq "revert in E: nessun commit" "$(subject E)" "p.h: a2"
+expect_out "revert in E: gli altri veloci" "../B: p.h: new version applied and committed."
+# E torna allineata per le prove che seguono: unione (conflitto sulla prima
+# riga), poi la versione ricevuta
+cd "$TRASH/E" || exit 1
+git shared update >/dev/null 2>&1
+git shared update --theirs >/dev/null 2>&1
+git commit -q -m "E: a3b"
+expect_eq "revert in E: riallineata" "$(line1 E)" "a3b"
+run git shared status
+expect_out "revert in E: stato allineato" "aligned"
 
 # --- ref impacchettate e oggetti in un pack ------------------------------------------
 git -C "$TRASH/B" pack-refs --all

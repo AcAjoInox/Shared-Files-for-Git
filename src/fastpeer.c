@@ -864,7 +864,6 @@ static eFpKind_t classify_file(FpReader_t *rd, FpPeer_t *pp, FpFile_t *f,
     size_t ip;
     size_t i;
     eFpKind_t kind = FP_FALLBACK;
-    int in_chain = 0;
 
     if (!c->ok) {
         goto exit;
@@ -893,16 +892,18 @@ static eFpKind_t classify_file(FpReader_t *rd, FpPeer_t *pp, FpFile_t *f,
             goto exit;
         }
     }
-    for (i = 0U; (i < c->n) && !in_chain; i++) {
-        in_chain = oid_eq(&c->v[i].content, &f->head);
-    }
     if (oid_eq(&f->head, &c->v[0].content)) {
         kind = (ip == 0U) ? FP_ALIGNED : FP_REF_ONLY;
-    } else if (in_chain) {
-        kind = FP_APPLY; /* il file e' una versione della catena, non una
-                          * modifica: e' "da applicare" */
+    } else if (oid_eq(&f->head, &c->v[ip].content)) {
+        /* Il file e' l'ultima versione del peer: e' "da applicare".
+         * Uguale a un'altra versione della catena (es. a una piu' vecchia
+         * della T del peer) puo' essere un revert committato, "da
+         * pubblicare" o "divergente" (B-43): senza la storia del peer non
+         * si distingue da una versione ricevuta e non applicata, quindi
+         * decide il figlio, che la legge (B-54). */
+        kind = FP_APPLY;
     } else {
-        /* modificato e committato: divergente o da pubblicare */
+        /* modificato e committato, o un'altra versione: il figlio */
     }
 
 exit:

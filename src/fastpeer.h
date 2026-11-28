@@ -6,7 +6,8 @@
  *   - allineato: niente, 0 processi;
  *   - solo la ref: il file e' gia' quello di T; oggetti e refs/shared/<id>
  *     scritti dal padre, 0 processi;
- *   - da applicare: status, restore da un tree sintetico (i soli file da
+ *   - da applicare (il file e' il contenuto della T del peer, B-54):
+ *     status, restore da un tree sintetico (i soli file da
  *     applicare, scritto dal padre), commit --only: 3 processi per peer,
  *     a fasi, tutti i peer insieme.
  * Tutto il resto, o una lettura che non torna, va al figlio di D-115
