@@ -16,6 +16,12 @@ export PATH
 
 TRASH=$(mktemp -d "${TMPDIR:-/tmp}/git-shared-test.XXXXXX")
 trap 'rm -rf "$TRASH"' EXIT
+# Su Windows $TRASH in forma C:/..., quella di git.exe e di git shared
+# (pwd -W, solo in MSYS). Lanciato da make (MinGW, nativo) sh riceve
+# TMPDIR come /c/...: un path che arriva al programma come argomento viene
+# convertito in C:/..., uno scritto in un oggetto o in un file no, e i due
+# non sono piu' lo stesso URL (t0034 S-12, t0035 C-14).
+TRASH=$(cd "$TRASH" && { pwd -W 2>/dev/null || pwd; })
 
 # Ambiente isolato e riproducibile.
 HOME="$TRASH"
