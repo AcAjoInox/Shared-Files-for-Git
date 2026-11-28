@@ -119,9 +119,6 @@ The peers work in parallel. In each one, only a new version on a file with no lo
 | `git shared prune [-n] [--one-way]` | Removes peers that were deleted or no longer share the file; with `--one-way`, also those that do not list this repository |
 | `git shared relocate [--copy]` | Tells the peers that the repository was moved or copied |
 | `git shared lang [en\|it]` | Language of the manual |
-| `git shared maps [--local]` | The repositories that share files with this one, found through the peers: the state and version of each file in each of them, and what looks wrong (one-way peers, peers gone, notices not received, commits pending). Changes nothing. A separate program, `git-shared-maps`, next to `git-shared` |
-
-`git shared <name>` runs a separate program `git-shared-<name>` from the `PATH` when `git-shared` has no such command, as git does with `git-<name>`: this is how `maps` is added on top of the core.
 
 Each command has its own page: `git shared <command> --help`. The same pages are in the [`help/`](help/) folder (Italian in [`help/it/`](help/it/)).
 
@@ -139,6 +136,30 @@ Each command has its own page: `git shared <command> --help`. The same pages are
 | suspended on this branch | On this branch the file is not shared | Nothing, or `git shared branch` |
 | unlinked | The repository declares the file but doesn't know the peers (e.g. a clone) | `git shared link` |
 | inconsistent | File renamed without `git shared mv` or deleted, or `.gitshared` edited by hand | `git shared mv`, `git shared unlink` or `git restore .gitshared` |
+
+## The map: git shared maps
+
+When a file is shared by many repositories, `git shared maps` shows the whole picture from where you are. It starts from this repository, follows the peers of each shared file, then the peers of the peers, and prints one row per repository and one column per file: the state of the file there and its latest version, the short name that `git shared log` shows. Two repositories with the same name have the same version; `-` means the repository does not share that file.
+
+```
+$ git shared maps
+3 repositories, 2 shared files, from C:/work/A
+
+            common.h          util.h
+* .         aligned 25ee2ca   aligned 82a93d9
+  ../B      aligned adfc732   -
+  ../C      aligned 25ee2ca   to-publish 82a93d9
+
+anomalies:
+  common.h: this repository has a version announced by ../B, not received yet (git shared update)
+  common.h: ../C has a version announced by ../B, not received yet (git shared update)
+```
+
+Below the table it lists what looks wrong: a peer that does not list the other one back, a peer that no longer exists or no longer shares the file (`git shared prune`), versions announced and not received, versions to merge, commands waiting for a commit, missing version chains, changes of authority to decide.
+
+It changes nothing, here or in the other repositories: it only reads, with `git shared status --porcelain --no-receive` in each of them, and never uses the network. For now it covers the repositories on this machine (`--local`, the default).
+
+`maps` is a separate program, `git-shared-maps`, installed next to `git-shared`: when `git-shared` has no such command, `git shared <name>` runs `git-shared-<name>` from the `PATH`, as git does with `git-<name>`. The core does not know about it. Its page: `git shared maps --help`.
 
 ## Remote repositories (beta)
 
