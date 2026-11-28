@@ -134,6 +134,12 @@ PORCELAIN
     authority <id> <rel> <vista> <url>  rel: same, ahead, behind,
                                         diverged, unseen, missing
     heir <id> <n> <url>                 in ordine di successione
+    sovereign <id> <n> <url>            in ordine di incoronazione, 1
+                                        il piu' vecchio
+    descent <id> <k> <url>              erede della coppia k degli
+                                        eredi, nel loro ordine
+    descent-parent <id> <k> <url>       il suo padre (il creatore o un
+                                        sovrano)
     unreachable <id> <url>              --remote: l'autorita'
     succession <id> <esito> <n> <url>   --remote: found, other, creator,
                                         none

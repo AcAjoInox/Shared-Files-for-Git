@@ -4,7 +4,7 @@ NOME
     git shared log - mostra le versioni di un file shared
 
 SINTASSI
-    git shared log [-n <numero>] [--porcelain] [-z] [<path>]
+    git shared log [-n <numero>] [--no-receive] [--porcelain] [-z] [<path>]
 
 DESCRIZIONE
     Mostra le versioni di un file shared, dalla piu' recente, con il
@@ -38,6 +38,11 @@ DESCRIZIONE
 OPZIONI
     -n <numero>
         Mostra solo le ultime <numero> versioni.
+
+    --no-receive
+        Non cambia nulla in questa repository: le versioni annunciate
+        non si ricevono e i comandi in attesa non si completano, come
+        con 'git shared status --no-receive'. Mostra la catena com'e'.
 
     --porcelain, --porcelain=1
         Scrive le stesse informazioni per un programma, in un formato che

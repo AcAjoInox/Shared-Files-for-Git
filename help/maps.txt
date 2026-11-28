@@ -4,9 +4,24 @@ NAME
     git shared maps - show the repositories that share files with this one
 
 SYNOPSIS
-    git shared maps [--local]
+    git shared maps [--all | --local | --remote]
 
 DESCRIPTION
+    Shows two parts: the local one, the repositories on this machine
+    that share files with this one, and the remote one, the authority of
+    each file shared through a remote. Without options, both.
+
+    maps changes nothing, in this repository or in the others: it does
+    not receive the announced versions and does not complete the
+    pending commands, so what it shows is how each repository is now.
+    It never uses the network. It reads what 'git shared status
+    --porcelain --no-receive' and 'git shared log --porcelain
+    --no-receive' say in each repository.
+
+    maps is a separate program, git-shared-maps, installed next to
+    git-shared: git shared runs it for 'git shared maps'.
+
+LOCAL PART
     Starts from this repository and follows the peers of each shared
     file, then the peers of the peers, and shows what it found: a table
     with one row per repository and one column per file, and below it
@@ -41,23 +56,56 @@ DESCRIPTION
                           reject (git shared crown)
     invalid entry         an entry of .gitshared that cannot be read
 
-    maps changes nothing, in this repository or in the others: it does
-    not receive the announced versions and does not complete the
-    pending commands, so what it shows is how each repository is now.
-    It runs 'git shared status --porcelain --peers --no-receive' in each
-    of them and never uses the network.
+REMOTE PART
+    For each file with a creator (git shared push --help), what the
+    version chain here says about where its official versions come
+    from. Files with the same tree and the same history are shown
+    together. For each group:
 
-    maps is a separate program, git-shared-maps, installed next to
-    git-shared: git shared runs it for 'git shared maps'.
+    authority             the remote the versions come from, and for
+                          each file how its latest version here compares
+                          with the last one seen there, and when it was
+                          seen
+    tree                  the creator, its heirs 1 and 2, the heirs of
+                          the sovereigns (git shared crown --help,
+                          HEIRS). "sovereign" marks who reigned,
+                          "authority" who reigns now; the number in
+                          brackets is the order in which the heirs are
+                          tried if the authority stops answering. A
+                          sovereign that is nobody's heir starts a tree
+                          of its own.
+    history               when the file got its creator and each change
+                          of authority, oldest first (a range of dates
+                          when the files of the group differ)
+
+    Only the editors that became heirs or sovereigns appear: the readers
+    of a file are never visible.
+
+    Below, the anomalies: the authority never seen (git shared status
+    --remote), versions not sent yet (git shared push), a divergence, an
+    authority without the file, nobody in the line of succession; with
+    --remote also a change of authority to decide.
+
+    With --all the remote part covers the files of all the repositories
+    of the local part, each seen from the first one that has it ("in
+    ../B" when it is not this one); with --remote, only the files of this
+    repository. If no file has a creator, a note says so.
 
 OPTIONS
+    --all
+        Both parts. It is the default.
+
     --local
-        The repositories on this machine, reached through the peers.
-        It is the default, and for now the only choice.
+        Only the local part.
+
+    --remote
+        Only the remote part, for the files of this repository.
 
 EXIT STATUS
-    0 if the map is complete, 1 if a repository could not be read, 128
-    if this repository cannot be read, 129 on wrong usage.
+    0 if the map is complete, 1 if a repository or the history of a file
+    could not be read, 128 if this repository cannot be read, 129 on
+    wrong usage.
 
 SEE ALSO
-    git shared status --help, git shared prune --help
+    git shared status --help, git shared log --help,
+    git shared crown --help, git shared prune --help

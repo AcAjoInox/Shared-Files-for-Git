@@ -322,6 +322,35 @@ static void print_creator(const SharedEntry_t *e, GitBatch_t *b,
 
 /* Riga "heirs" (D-114): gli eredi nell'ordine di successione, numerati,
  * dalla catena di T. Nessuna riga senza eredi. */
+/*
+ * --porcelain (D-127): i sovrani nell'ordine di insediamento e le coppie
+ * (padre, erede) della voce heirs nell'ordine del blob, per chi disegna
+ * l'albero della discendenza (git-shared-maps): la riga heir da' solo
+ * l'ordine di successione. Un campo libero per riga: erede e padre di
+ * una coppia sono due righe con lo stesso numero.
+ */
+static void porc_lineage(const SharedEntry_t *e, const Auth_t *a,
+                         const Heirs_t *h)
+{
+    const char *p;
+    const char *heir;
+    unsigned k;
+
+    for (k = 1U, p = str_znext(&a->sovereigns, NULL); p != NULL;
+         k++, p = str_znext(&a->sovereigns, p)) {
+        cmd_porc(s_eol, "sovereign", e->id, "%u %s", k, p);
+    }
+    for (k = 1U, p = str_znext(&h->pairs, NULL); p != NULL; k++) {
+        heir = str_znext(&h->pairs, p);
+        if (heir == NULL) {
+            break;
+        }
+        cmd_porc(s_eol, "descent", e->id, "%u %s", k, heir);
+        cmd_porc(s_eol, "descent-parent", e->id, "%u %s", k, p);
+        p = str_znext(&h->pairs, heir);
+    }
+}
+
 static void print_heirs(const SharedEntry_t *e, GitBatch_t *b)
 {
     Auth_t a = AUTH_INIT;
@@ -343,6 +372,9 @@ static void print_heirs(const SharedEntry_t *e, GitBatch_t *b)
         } else {
             printf("    %-6s %u %s\n", (k == 1U) ? msg(MSG_STATUS_FIELD_HEIRS) : "", k, p);
         }
+    }
+    if (s_porc != 0) {
+        porc_lineage(e, &a, &h);
     }
     str_free(&ref);
     str_free(&order);

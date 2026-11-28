@@ -36,6 +36,15 @@ typedef struct {
     Str_t to_merge;   /* repo con una versione da unire */
     Str_t pending_on; /* branch dove un'attesa aspetta il commit */
     size_t auth_changes; /* cambi di autorita' da decidere */
+    /* Remoto (D-127): vuoti per un file solo locale. */
+    Str_t creator;    /* riga creator */
+    Str_t authority;  /* URL della riga authority */
+    Str_t auth_cmp;   /* same, ahead, behind, diverged, unseen, missing */
+    long long auth_seen; /* secondi dal 1970, 0 se mai vista */
+    Str_t succession; /* righe heir, nell'ordine di successione */
+    Str_t sovereigns; /* righe sovereign, dal piu' vecchio */
+    Str_t desc_heir;  /* righe descent: l'erede della coppia k */
+    Str_t desc_parent; /* righe descent-parent: il padre, stesso ordine */
 } PorcFile_t;
 
 /* Una repo: intestazione e file. */

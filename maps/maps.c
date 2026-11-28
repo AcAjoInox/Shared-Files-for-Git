@@ -8,9 +8,12 @@
  * righe (porc.h). --no-receive: guardare la mappa non cambia nessuna
  * repo (niente fetch, niente attese completate).
  *
- * --local, l'unico ambito per ora: si parte dalla repo corrente e si
- * seguono i peer di ogni file, un livello alla volta, con fino a
- * MAPS_PARALLEL repo lette insieme. Le repo si riconoscono dal path in
+ * Ambiti (D-127): --all, il predefinito, e' --local piu' --remote;
+ * --remote da solo guarda solo la repo corrente (remote.h). Se nessun
+ * file ha un creatore, la parte remota e' una nota.
+ *
+ * --local: si parte dalla repo corrente e si seguono i peer di ogni file,
+ * un livello alla volta, con fino a MAPS_PARALLEL repo lette insieme. Le repo si riconoscono dal path in
  * forma normale (separatore '/', minuscole su Windows): quello con cui si
  * raggiungono e la radice che dicono di avere.
  *
@@ -29,8 +32,10 @@
 #include "err.h"
 #include "help_text.h"
 #include "mem.h"
+#include "out.h"
 #include "porc.h"
 #include "proc.h"
+#include "remote.h"
 #include "str.h"
 #include "sys.h"
 
@@ -51,13 +56,20 @@
 #endif
 
 static const char usage_text[] =
-    "usage: git shared maps [--local]\n"
+    "usage: git shared maps [--all | --local | --remote]\n"
     "\n"
     "Show the repositories that share files with this one, following the\n"
-    "peers, with the state and the version of each file in each of them,\n"
-    "and what looks wrong. Nothing is changed in any repository.\n"
+    "peers, with the state and the version of each file in each of them;\n"
+    "for the files shared through a remote, the tree of their authority\n"
+    "and its history; and what looks wrong. Nothing is changed in any\n"
+    "repository, and the network is never used.\n"
     "\n"
-    "    --local   the repositories on this machine (the default)\n";
+    "    --all      both parts (the default)\n"
+    "    --local    only the repositories on this machine\n"
+    "    --remote   only the remote part, for the files of this repository\n";
+
+/* Ambiti (D-127). */
+typedef enum { SCOPE_ALL = 0, SCOPE_LOCAL, SCOPE_REMOTE } eScope_t;
 
 typedef struct {
     Str_t via;     /* path con cui la si raggiunge; "" per la prima */
@@ -189,19 +201,6 @@ exit:
     str_free(&nb);
     str_free(&nt);
     str_free(&orig);
-}
-
-/* Larghezza a schermo di un testo UTF-8: un carattere per sequenza. */
-static size_t width_of(const char *s)
-{
-    size_t w = 0U;
-
-    for (; *s != '\0'; s++) {
-        if ((((unsigned char)*s) & 0xC0U) != 0x80U) {
-            w++;
-        }
-    }
-    return w;
 }
 
 /* ------------------------------------------------------------------------
@@ -341,7 +340,7 @@ static void mark_dup(Map_t *m, size_t ri)
  * repo corrente ha risposto; *code e' il codice di status se non ha
  * risposto.
  */
-static eGsErr_t map_explore(Map_t *m, const char *exe, int *code)
+static eGsErr_t map_explore(Map_t *m, const char *exe, int follow, int *code)
 {
     Proc_t procs[MAPS_PARALLEL];
     int started[MAPS_PARALLEL];
@@ -362,7 +361,9 @@ static eGsErr_t map_explore(Map_t *m, const char *exe, int *code)
     str_add(&m->v[0].via, str_cstr(&m->v[0].porc.top));
     str_reset(&m->v[0].key);
     str_add(&m->v[0].key, str_cstr(&m->v[0].top_key));
-    map_discover(m, 0U);
+    if (follow) {
+        map_discover(m, 0U);
+    }
     err = GS_OK;
 
     for (next = 1U; next < m->n; next = end) {
@@ -524,13 +525,6 @@ static void cell_text(const MapRepo_t *r, const char *id, Str_t *out)
     }
 }
 
-static void pad(size_t n)
-{
-    for (; n > 0U; n--) {
-        putchar(' ');
-    }
-}
-
 static void print_matrix(const Map_t *m, const Col_t *cols, size_t ncols)
 {
     size_t *w = xmalloc(((ncols > 0U) ? ncols : 1U) * sizeof *w);
@@ -541,25 +535,25 @@ static void print_matrix(const Map_t *m, const Col_t *cols, size_t ncols)
     size_t x;
 
     for (i = 0U; i < m->n; i++) {
-        if (!m->v[i].dup && (width_of(str_cstr(&m->v[i].label)) > lw)) {
-            lw = width_of(str_cstr(&m->v[i].label));
+        if (!m->v[i].dup && (out_width(str_cstr(&m->v[i].label)) > lw)) {
+            lw = out_width(str_cstr(&m->v[i].label));
         }
     }
     for (c = 0U; c < ncols; c++) {
-        w[c] = width_of(str_cstr(&cols[c].head));
+        w[c] = out_width(str_cstr(&cols[c].head));
         for (i = 0U; i < m->n; i++) {
             if (!m->v[i].dup) {
                 cell_text(&m->v[i], cols[c].id, &cell);
-                x = width_of(str_cstr(&cell));
+                x = out_width(str_cstr(&cell));
                 w[c] = (x > w[c]) ? x : w[c];
             }
         }
     }
-    pad(lw + 2U);
+    out_pad(lw + 2U);
     for (c = 0U; c < ncols; c++) {
         printf("  %s", str_cstr(&cols[c].head));
         if ((c + 1U) < ncols) {
-            pad(w[c] - width_of(str_cstr(&cols[c].head)));
+            out_pad(w[c] - out_width(str_cstr(&cols[c].head)));
         }
     }
     putchar('\n');
@@ -568,12 +562,12 @@ static void print_matrix(const Map_t *m, const Col_t *cols, size_t ncols)
             continue;
         }
         printf("%c %s", (i == 0U) ? '*' : ' ', str_cstr(&m->v[i].label));
-        pad(lw - width_of(str_cstr(&m->v[i].label)));
+        out_pad(lw - out_width(str_cstr(&m->v[i].label)));
         for (c = 0U; c < ncols; c++) {
             cell_text(&m->v[i], cols[c].id, &cell);
             printf("  %s", str_cstr(&cell));
             if ((c + 1U) < ncols) {
-                pad(w[c] - width_of(str_cstr(&cell)));
+                out_pad(w[c] - out_width(str_cstr(&cell)));
             }
         }
         putchar('\n');
@@ -602,25 +596,6 @@ static int lists_back(const PorcFile_t *f, const MapRepo_t *me)
     return found;
 }
 
-/* Una riga di anomalia: "  <file>: <testo>". */
-static void anomaly(size_t *count, const char *head, const char *fmt, ...)
-    GS_PRINTF(3, 4);
-
-static void anomaly(size_t *count, const char *head, const char *fmt, ...)
-{
-    va_list ap;
-
-    if (*count == 0U) {
-        puts("\nanomalies:");
-    }
-    (*count)++;
-    printf("  %s: ", head);
-    va_start(ap, fmt);
-    (void)vprintf(fmt, ap);
-    va_end(ap);
-    putchar('\n');
-}
-
 /* Le anomalie dei peer di un file in una repo. */
 static void peer_anomalies(const Map_t *m, const MapRepo_t *r,
                            const PorcFile_t *f, const char *head,
@@ -639,17 +614,17 @@ static void peer_anomalies(const Map_t *m, const MapRepo_t *r,
         peer_label(m, path, &lab);
         pr = map_find(m, path);
         if (strcmp(st, "gone") == 0) {
-            anomaly(count, head,
+            out_anomaly(count, head,
                     "%s lists %s as a peer, which no longer exists "
                     "(git shared prune)",
                     repo_name(m, r), str_cstr(&lab));
         } else if (strcmp(st, "left") == 0) {
-            anomaly(count, head,
+            out_anomaly(count, head,
                     "%s lists %s as a peer, which no longer shares the file "
                     "(git shared prune)",
                     repo_name(m, r), str_cstr(&lab));
         } else if (strcmp(st, "unreachable") == 0) {
-            anomaly(count, head, "%s lists %s as a peer, which cannot be read",
+            out_anomaly(count, head, "%s lists %s as a peer, which cannot be read",
                     repo_name(m, r), str_cstr(&lab));
         } else if ((pr != NULL) && pr->ok &&
                    ((pf = porc_find(&pr->porc, f->id)) != NULL) &&
@@ -657,7 +632,7 @@ static void peer_anomalies(const Map_t *m, const MapRepo_t *r,
                    (strcmp(str_cstr(&pf->state), "pending") != 0) &&
                    !lists_back(pf, r)) {
             /* A-13: un annuncio perso, o un peer che non vuole esserlo */
-            anomaly(count, head, "%s lists %s as a peer, which does not list it back",
+            out_anomaly(count, head, "%s lists %s as a peer, which does not list it back",
                     repo_name(m, r), str_cstr(&lab));
         } else {
             /* peer in ordine */
@@ -676,7 +651,7 @@ static void notice_anomalies(const Map_t *m, const MapRepo_t *r,
 
     for (p = str_znext(list, NULL); p != NULL; p = str_znext(list, p)) {
         peer_label(m, p, &lab);
-        anomaly(count, head, fmt, repo_name(m, r), str_cstr(&lab));
+        out_anomaly(count, head, fmt, repo_name(m, r), str_cstr(&lab));
     }
     str_free(&lab);
 }
@@ -694,12 +669,12 @@ static size_t print_anomalies(const Map_t *m, const Col_t *cols, size_t ncols)
 
     for (i = 0U; i < m->n; i++) {
         if (!m->v[i].ok) {
-            anomaly(&count, str_cstr(&m->v[i].label),
+            out_anomaly(&count, str_cstr(&m->v[i].label),
                     "cannot be read (try git shared status there)");
         }
     }
     if (m->truncated) {
-        anomaly(&count, "map", "more than %u repositories: the map stops here",
+        out_anomaly(&count, "map", "more than %u repositories: the map stops here",
                 (unsigned)MAPS_MAX_REPOS);
     }
     for (i = 0U; i < m->n; i++) {
@@ -709,7 +684,7 @@ static size_t print_anomalies(const Map_t *m, const Col_t *cols, size_t ncols)
             if (f->invalid) {
                 str_reset(&name);
                 str_add_printable(&name, str_cstr(&f->name));
-                anomaly(&count, ".gitshared", "%s has an invalid entry '%s'",
+                out_anomaly(&count, ".gitshared", "%s has an invalid entry '%s'",
                         repo_name(m, r), str_cstr(&name));
             }
         }
@@ -735,7 +710,7 @@ static size_t print_anomalies(const Map_t *m, const Col_t *cols, size_t ncols)
                              "(git shared update)",
                              &count);
             if (strcmp(str_cstr(&f->state), "pending") == 0) {
-                anomaly(&count, str_cstr(&cols[c].head),
+                out_anomaly(&count, str_cstr(&cols[c].head),
                         "%s is waiting for a commit (set, link, unlink or mv)",
                         repo_name(m, r));
             }
@@ -743,28 +718,66 @@ static size_t print_anomalies(const Map_t *m, const Col_t *cols, size_t ncols)
                  b = str_znext(&f->pending_on, b)) {
                 str_reset(&name);
                 str_add_printable(&name, b);
-                anomaly(&count, str_cstr(&cols[c].head),
+                out_anomaly(&count, str_cstr(&cols[c].head),
                         "%s is waiting for a commit on branch %s",
                         repo_name(m, r), str_cstr(&name));
             }
             if (f->chain_missing) {
-                anomaly(&count, str_cstr(&cols[c].head),
+                out_anomaly(&count, str_cstr(&cols[c].head),
                         "%s is missing the version chain (git shared status)",
                         repo_name(m, r));
             }
             if (f->auth_changes > 0U) {
-                anomaly(&count, str_cstr(&cols[c].head),
+                out_anomaly(&count, str_cstr(&cols[c].head),
                         "%s has a change of authority to accept or reject "
                         "(git shared crown)",
                         repo_name(m, r));
             }
         }
     }
-    if (count == 0U) {
-        puts("\nno anomalies");
-    }
+    out_anomalies_end(count);
     str_free(&name);
     return count;
+}
+
+/* ------------------------------------------------------------------------
+ * Parte remota (D-127)
+ * ------------------------------------------------------------------------ */
+
+/*
+ * I file con creatore, uno per colonna, ognuno visto dalla prima repo che
+ * lo ha con un creatore (la corrente, se ce l'ha). Puntano dentro m e
+ * cols: si liberano solo l'elenco.
+ */
+static RemoteFile_t *remote_files(const Map_t *m, const Col_t *cols,
+                                  size_t ncols, size_t *n)
+{
+    RemoteFile_t *rf = NULL;
+    const PorcFile_t *f;
+    size_t k = 0U;
+    size_t c;
+    size_t i;
+    int found;
+
+    for (c = 0U; c < ncols; c++) {
+        found = 0;
+        for (i = 0U; (i < m->n) && !found; i++) {
+            f = (m->v[i].ok && !m->v[i].dup) ? porc_find(&m->v[i].porc, cols[c].id)
+                                             : NULL;
+            if ((f != NULL) && (f->creator.len > 0U)) {
+                rf = xrealloc(rf, (k + 1U) * sizeof *rf);
+                rf[k].f = f;
+                rf[k].head = str_cstr(&cols[c].head);
+                rf[k].top = str_cstr(&m->v[i].porc.top);
+                rf[k].who = repo_name(m, &m->v[i]);
+                rf[k].where = (i == 0U) ? "" : str_cstr(&m->v[i].label);
+                k++;
+                found = 1;
+            }
+        }
+    }
+    *n = k;
+    return rf;
 }
 
 /* ------------------------------------------------------------------------
@@ -835,7 +848,11 @@ int main(int argc, char **argv)
     Map_t m = { NULL, 0U, 0 };
     Str_t exe = STR_INIT;
     Col_t *cols = NULL;
+    RemoteFile_t *rf = NULL;
+    size_t nrf = 0U;
     size_t ncols = 0U;
+    eScope_t scope = SCOPE_ALL;
+    int scopes = 0;
     size_t c;
     size_t i;
     size_t shown = 0U;
@@ -845,8 +862,12 @@ int main(int argc, char **argv)
 
     sys_init(&argc, &argv);
     for (i = 1U; i < (size_t)argc; i++) {
-        if (strcmp(argv[i], "--local") == 0) {
-            /* l'unico ambito, per ora */
+        if ((strcmp(argv[i], "--all") == 0) || (strcmp(argv[i], "--local") == 0) ||
+            (strcmp(argv[i], "--remote") == 0)) {
+            scope = (argv[i][2] == 'a')   ? SCOPE_ALL
+                    : (argv[i][2] == 'l') ? SCOPE_LOCAL
+                                          : SCOPE_REMOTE;
+            scopes++;
         } else if (strcmp(argv[i], "-h") == 0) {
             fputs(usage_text, stdout);
             rc = GS_EXIT_OK;
@@ -864,8 +885,14 @@ int main(int argc, char **argv)
         }
     }
 
+    if (scopes > 1) {
+        fputs("error: --all, --local and --remote cannot be used together\n", stderr);
+        fputs(usage_text, stderr);
+        goto exit;
+    }
+
     core_exe(&exe);
-    if (map_explore(&m, str_cstr(&exe), &code) != GS_OK) {
+    if (map_explore(&m, str_cstr(&exe), scope != SCOPE_REMOTE, &code) != GS_OK) {
         /* status ha gia' detto perche' (fuori da una repo, ...) */
         rc = (code >= GS_EXIT_FATAL) ? code : GS_EXIT_FATAL;
         goto exit;
@@ -881,14 +908,32 @@ int main(int argc, char **argv)
         rc = GS_EXIT_OK;
         goto exit;
     }
-    printf("%u repositor%s, %u shared file%s, from %s\n\n", (unsigned)shown,
-           (shown == 1U) ? "y" : "ies", (unsigned)ncols, (ncols == 1U) ? "" : "s",
-           str_cstr(&m.v[0].porc.top));
-    print_matrix(&m, cols, ncols);
-    (void)print_anomalies(&m, cols, ncols);
-    rc = unread ? GS_EXIT_ERROR : GS_EXIT_OK;
+    rc = GS_EXIT_OK;
+    if (scope != SCOPE_REMOTE) {
+        printf("%u repositor%s, %u shared file%s, from %s\n\n", (unsigned)shown,
+               (shown == 1U) ? "y" : "ies", (unsigned)ncols,
+               (ncols == 1U) ? "" : "s", str_cstr(&m.v[0].porc.top));
+        print_matrix(&m, cols, ncols);
+        (void)print_anomalies(&m, cols, ncols);
+        rc = unread ? GS_EXIT_ERROR : GS_EXIT_OK;
+    }
+    if (scope != SCOPE_LOCAL) {
+        rf = remote_files(&m, cols, ncols, &nrf);
+        if (scope == SCOPE_ALL) {
+            putchar('\n');
+        }
+        if (nrf == 0U) {
+            puts("remote: no shared file has a creator yet: the remote part "
+                 "starts with 'git shared push'");
+        } else if (!remote_print(str_cstr(&exe), rf, nrf, scope == SCOPE_REMOTE)) {
+            rc = GS_EXIT_ERROR;
+        } else {
+            /* stampata */
+        }
+    }
 
 exit:
+    free(rf);
     for (c = 0U; c < ncols; c++) {
         str_free(&cols[c].head);
     }

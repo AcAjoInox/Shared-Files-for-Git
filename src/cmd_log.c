@@ -14,7 +14,8 @@
  * "<tipo> <commit> <campi>" ciascuna.
  *
  * Come status, prima si riceve (D-099): il log mostra la catena che status
- * usa. Nessuna rete.
+ * usa. Nessuna rete. Con --no-receive (D-127), come status --no-receive:
+ * niente ricezione ne' completamento delle attese, la catena che c'e'.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -434,6 +435,7 @@ int cmd_log(int argc, char **argv)
     char *end;
     int batch_open = 0;
     int end_opts = 0;
+    int no_receive = 0;
     int i;
     int rc = GS_EXIT_USAGE;
     eGsErr_t err;
@@ -449,6 +451,8 @@ int cmd_log(int argc, char **argv)
         } else if ((end_opts == 0) && (strcmp(argv[i], "-z") == 0)) {
             c.porcelain = 1;
             c.eol = '\0';
+        } else if ((end_opts == 0) && (strcmp(argv[i], "--no-receive") == 0)) {
+            no_receive = 1;
         } else if ((end_opts == 0) && (strcmp(argv[i], "-n") == 0)) {
             if (((i + 1) >= argc) || (strtoul(argv[i + 1], &end, 10) == 0UL) ||
                 (*end != '\0') || (argv[i + 1][0] == '-')) {
@@ -482,7 +486,7 @@ int cmd_log(int argc, char **argv)
     }
     batch_open = 1;
     rc = GS_EXIT_OK;
-    if (cmd_complete(&repo, &batch, 1) != GS_OK) {
+    if (!no_receive && (cmd_complete(&repo, &batch, 1) != GS_OK)) {
         msg_error(MSG_ERR_PENDING);
         rc = GS_EXIT_ERROR; /* si mostra comunque il log */
     }
@@ -491,9 +495,11 @@ int cmd_log(int argc, char **argv)
         rc = GS_EXIT_ERROR;
         goto exit;
     }
-    /* Prima si riceve (D-099), come status. */
+    /* Prima si riceve (D-099), come status; con --no-receive si guarda
+     * soltanto (receive_peek: l'ultima versione vista, nessuna scrittura). */
     if ((c.e->pending == SHARED_PENDING_NONE) &&
-        (receive_entry(&repo, c.e, &batch, 0, &rv) != GS_OK)) {
+        ((no_receive ? receive_peek(&repo, c.e, &batch, &rv)
+                     : receive_entry(&repo, c.e, &batch, 0, &rv)) != GS_OK)) {
         /* catena assente: lo dice la domanda sotto */
     }
     chain_ref(&ref, c.e->id);

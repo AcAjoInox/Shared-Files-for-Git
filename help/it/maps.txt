@@ -4,9 +4,23 @@ NOME
     git shared maps - mostra le repository che condividono file con questa
 
 SINTASSI
-    git shared maps [--local]
+    git shared maps [--all | --local | --remote]
 
 DESCRIZIONE
+    Mostra due parti: quella locale, le repository su questa macchina
+    che condividono file con questa, e quella remota, l'autorita' di ogni
+    file condiviso attraverso un remoto. Senza opzioni, tutte e due.
+
+    maps non cambia nulla, ne' in questa repository ne' nelle altre: non
+    riceve le versioni annunciate e non completa i comandi in attesa,
+    quindi mostra com'e' ogni repository adesso. Non usa mai la rete.
+    Legge quello che dicono 'git shared status --porcelain --no-receive'
+    e 'git shared log --porcelain --no-receive' in ogni repository.
+
+    maps e' un programma a parte, git-shared-maps, installato accanto a
+    git-shared: git shared lo lancia per 'git shared maps'.
+
+PARTE LOCALE
     Parte da questa repository e segue i peer di ogni file shared, poi i
     peer dei peer, e mostra quello che ha trovato: una tabella con una
     riga per repository e una colonna per file, e sotto quello che non
@@ -43,23 +57,56 @@ DESCRIZIONE
                           rifiutare (git shared crown)
     invalid entry         una voce di .gitshared che non si legge
 
-    maps non cambia nulla, ne' in questa repository ne' nelle altre: non
-    riceve le versioni annunciate e non completa i comandi in attesa,
-    quindi mostra com'e' ogni repository adesso. In ognuna lancia 'git
-    shared status --porcelain --peers --no-receive', e non usa mai la
-    rete.
+PARTE REMOTA
+    Per ogni file con un creatore (git shared push --help), quello che
+    la catena delle versioni qui dice sul posto da cui arrivano le sue
+    versioni ufficiali. I file con lo stesso albero e la stessa storia
+    sono mostrati insieme. Per ogni gruppo:
 
-    maps e' un programma a parte, git-shared-maps, installato accanto a
-    git-shared: git shared lo lancia per 'git shared maps'.
+    authority             il remoto da cui arrivano le versioni e, per
+                          ogni file, com'e' la sua ultima versione qui
+                          rispetto all'ultima vista li', e quando e' stata
+                          vista
+    tree                  il creatore, i suoi eredi 1 e 2, gli eredi dei
+                          sovrani (git shared crown --help, EREDI).
+                          "sovereign" segna chi ha regnato, "authority"
+                          chi regna adesso; il numero tra parentesi quadre
+                          e' l'ordine in cui si provano gli eredi se
+                          l'autorita' non risponde. Un sovrano che non e'
+                          erede di nessuno comincia un albero suo.
+    history               quando il file ha avuto il creatore e ogni
+                          cambio di autorita', dal piu' vecchio (un
+                          intervallo di date se i file del gruppo
+                          differiscono)
+
+    Compaiono solo gli editori diventati eredi o sovrani: i lettori di un
+    file non si vedono mai.
+
+    Sotto, le anomalie: l'autorita' mai vista (git shared status
+    --remote), versioni non ancora inviate (git shared push), una
+    divergenza, un'autorita' senza il file, nessuno nella linea di
+    successione; con --remote anche un cambio di autorita' da decidere.
+
+    Con --all la parte remota copre i file di tutte le repository della
+    parte locale, ognuno visto dalla prima che lo ha ("in ../B" quando non
+    e' questa); con --remote, solo i file di questa repository. Se nessun
+    file ha un creatore, lo dice una nota.
 
 OPZIONI
+    --all
+        Tutte e due le parti. E' il valore predefinito.
+
     --local
-        Le repository su questa macchina, raggiunte attraverso i peer.
-        E' il valore predefinito e, per ora, l'unica scelta.
+        Solo la parte locale.
+
+    --remote
+        Solo la parte remota, per i file di questa repository.
 
 CODICI DI USCITA
-    0 se la mappa e' completa, 1 se una repository non si e' potuta
-    leggere, 128 se non si legge questa repository, 129 uso sbagliato.
+    0 se la mappa e' completa, 1 se non si e' potuta leggere una
+    repository o la storia di un file, 128 se non si legge questa
+    repository, 129 uso sbagliato.
 
 VEDI ANCHE
-    git shared status --help, git shared prune --help
+    git shared status --help, git shared log --help,
+    git shared crown --help, git shared prune --help

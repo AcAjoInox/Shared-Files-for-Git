@@ -24,7 +24,7 @@ put o.txt o
 
 # --- argomenti, nessun file ------------------------------------------------------------
 run git shared log -h
-expect_out "uso" "usage: git shared log [-n <number>] [--porcelain] [-z] [<path>]"
+expect_out "uso" "usage: git shared log [-n <number>] [--no-receive] [--porcelain] [-z]"
 run git shared log --help
 expect_out "manuale" "GIT-SHARED-LOG(1)"
 run git shared log --boh

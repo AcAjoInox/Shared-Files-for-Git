@@ -130,6 +130,12 @@ PORCELAIN
     authority <id> <rel> <seen> <url>   rel: same, ahead, behind,
                                         diverged, unseen, missing
     heir <id> <n> <url>                 in order of succession
+    sovereign <id> <n> <url>            in order of crowning, 1 the
+                                        oldest
+    descent <id> <k> <url>              heir of the pair k of the
+                                        heirs, in their order
+    descent-parent <id> <k> <url>       its parent (the creator or a
+                                        sovereign)
     unreachable <id> <url>              --remote: the authority
     succession <id> <kind> <n> <url>    --remote: found, other, creator,
                                         none

@@ -744,13 +744,15 @@ static const char *const msg_en[] = {
     [MSG_STATE_ABSENT] = "not declared here",
 
     [MSG_USAGE_LOG] =
-        "usage: git shared log [-n <number>] [--porcelain] [-z] [<path>]\n"
+        "usage: git shared log [-n <number>] [--no-receive] [--porcelain] [-z]\n"
+        "                      [<path>]\n"
         "\n"
         "Show the versions of a shared file, the latest first.\n"
         "\n"
-        "    -n <number>  show only the latest <number> versions\n"
-        "    --porcelain  stable output for scripts, one line per fact\n"
-        "    -z           like --porcelain, each line ending with NUL\n",
+        "    -n <number>   show only the latest <number> versions\n"
+        "    --no-receive  change nothing here: show the chain as it is\n"
+        "    --porcelain   stable output for scripts, one line per fact\n"
+        "    -z            like --porcelain, each line ending with NUL\n",
     [MSG_ERR_LOG_NONE] = "no shared file here",
     [MSG_ERR_LOG_WHICH] =
         "more than one shared file: say which one, "

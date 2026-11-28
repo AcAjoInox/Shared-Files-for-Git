@@ -50,10 +50,24 @@ static void file_init(PorcFile_t *f, const char *id, size_t id_len)
     str_init(&f->strangers);
     str_init(&f->to_merge);
     str_init(&f->pending_on);
+    str_init(&f->creator);
+    str_init(&f->authority);
+    str_init(&f->auth_cmp);
+    str_init(&f->succession);
+    str_init(&f->sovereigns);
+    str_init(&f->desc_heir);
+    str_init(&f->desc_parent);
 }
 
 static void file_free(PorcFile_t *f)
 {
+    str_free(&f->creator);
+    str_free(&f->authority);
+    str_free(&f->auth_cmp);
+    str_free(&f->succession);
+    str_free(&f->sovereigns);
+    str_free(&f->desc_heir);
+    str_free(&f->desc_parent);
     str_free(&f->state);
     str_free(&f->path);
     str_free(&f->name);
@@ -173,6 +187,25 @@ static void parse_rec(PorcRepo_t *r, const char *rec)
         f->chain_missing = 1;
     } else if (kw_is(&x, "auth-change")) {
         f->auth_changes++;
+    } else if (kw_is(&x, "creator")) {
+        str_reset(&f->creator);
+        str_add(&f->creator, x.rest);
+    } else if (kw_is(&x, "authority")) {
+        /* <confronto> <visto> <url> */
+        rest = first_field(x.rest, &f->auth_cmp);
+        rest = first_field(rest, &field);
+        f->auth_seen = strtoll(str_cstr(&field), NULL, 10);
+        str_reset(&f->authority);
+        str_add(&f->authority, rest);
+    } else if (kw_is(&x, "heir") || kw_is(&x, "sovereign") ||
+               kw_is(&x, "descent") || kw_is(&x, "descent-parent")) {
+        /* <n> <url>: le righe arrivano in ordine di n */
+        rest = first_field(x.rest, &field);
+        str_addz(kw_is(&x, "heir")        ? &f->succession
+                 : kw_is(&x, "sovereign") ? &f->sovereigns
+                 : kw_is(&x, "descent")   ? &f->desc_heir
+                                          : &f->desc_parent,
+                 rest);
     } else {
         /* riga che la mappa non usa, o sconosciuta: si ignora */
     }
