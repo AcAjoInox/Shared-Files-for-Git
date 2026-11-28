@@ -112,6 +112,7 @@ I peer lavorano in parallelo. In ognuno si applica solo una versione nuova su un
 | `git shared push [<remote>] [<file>]` | Remoto (beta): invia al creatore le versioni pubblicate; la prima volta `<remote>` diventa il creatore |
 | `git shared pull [<file>]` | Remoto (beta): riceve le versioni del creatore, poi `update` |
 | `git shared crown [<remote>] <file>` | Remoto (beta): sposta l'autorità del file su un altro remoto (di default il tuo `origin`), il creatore resta; `--restore` torna al creatore, `--accept` / `--reject` decidono un cambio ricevuto |
+| `git shared verify [--strict] [--creator <url>] [<file>...]` | Remoto (beta), per la CI: codice 1 se un file shared del commit è stato modificato su una versione vecchia (vedi [Il controllo nella CI](#il-controllo-nella-ci-git-shared-verify)) |
 | `git shared branch <file> [-a\|-rm <branch>]` | Sceglie i branch su cui il file è shared; sugli altri è un file normale |
 | `git shared prune [-n] [--one-way]` | Toglie i peer cancellati o che non condividono più il file; con `--one-way`, anche quelli che non elencano questo repository |
 | `git shared relocate [--copy]` | Avvisa i peer che la repo è stata spostata o copiata |
@@ -272,6 +273,55 @@ Gli eredi sono un suggerimento, non un obbligo. Chi può scrivere su un qualsias
 
 Il creatore può sempre ritornare. `git shared status --remote` lo segnala, e `git shared crown --restore` ti permette di tornare a seguirlo. Un sovrano che era uno dei suoi eredi può anche restituirgli la corona, e tutti i suoi lettori tornano con lui.
 
+### Il controllo nella CI: git shared verify
+
+Gli hook di git shared avvisano soltanto, e solo sulle macchine dove è installato. Il merge di una pull request avviene sull'hosting, dove nessun hook gira: una pull request può portare un file shared modificato su una versione vecchia, e nessuno se ne accorge fino al prossimo `git shared status`. `git shared verify` chiude questo buco. Aggiungilo alla CI (integrazione continua) del tuo progetto e una pull request del genere fallisce prima del merge.
+
+verify non cambia nulla nella repository e non ha bisogno di `link`: funziona nel clone appena fatto di un job di CI. Prende la catena delle versioni da `origin`, la segue fino all'autorità del file (il creatore, o il suo sovrano) e confronta:
+
+| Il file shared nel commit | verify |
+|---|---|
+| è l'ultima versione | ok |
+| è stato modificato sull'ultima versione (la pull request normale; dopo il merge, publish) | ok |
+| non è stato modificato, ma c'è una versione più nuova | ok, con un avviso |
+| è stato modificato su una versione vecchia | **fallisce**: `git shared pull -c` (unisce), poi `git shared push` |
+| è dichiarato in `.gitshared` ma manca nel commit | **fallisce** |
+| non si può controllare (nessuna catena su `origin`, autorità irraggiungibile o privata) | ok, con un avviso; **fallisce** con `--strict` |
+
+Un cambio di autorità (`git shared crown`) si segue anche se nessuno l'ha accettato nella tua repository, altrimenti la CI lavorerebbe con una versione che non aggiorna più; un avviso nomina allora la nuova autorità, perché tu decida successivamnete con `git shared crown --accept` o `--reject` prima di aggiornare.
+
+Cosa serve al tuo progetto:
+
+1. **La catena delle versioni sul tuo remote.** Dopo aver collegato il file, lancia una volta `git shared push`: copia la catena su `origin` per chi clona la repository, CI compresa. Se `origin` è il creatore stesso, non fare nulla, altrimenti di' a verify dov'è la catena: `git shared verify --creator <url>`.
+2. **Tutta la storia nel clone della CI.** verify trova nella storia del file la versione da cui parte il commit. `actions/checkout` di default scarica un solo commit: imposta `fetch-depth: 0`. In un clone superficiale verify fallisce con un errore che lo dice.
+3. **Il permesso di leggere il creatore.** Se il creatore è privato, dai al job di CI un token che possa leggerlo. verify non chiede mai una password.
+
+Esempio per GitHub Actions, in `.github/workflows/shared.yml` (un runner Windows, con l'eseguibile di [`dist/windows/`](dist/windows/); su Linux si compila dai sorgenti con `make && make install`):
+
+```yaml
+name: shared files
+on: [push, pull_request]
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0            # a verify serve la storia del file
+      - name: Installa git shared
+        shell: bash
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -sSfL -o "$HOME/bin/git-shared.exe" \
+            https://github.com/AcAjoInox/Shared-Files-for-Git/raw/main/dist/windows/git-shared.exe
+          cygpath -w "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Controlla i file shared
+        run: git shared verify
+```
+
+In GitLab CI lo stesso comando va in un job di `.gitlab-ci.yml`, con `GIT_DEPTH: 0`. Per rendere il controllo obbligatorio, segna il job come richiesto nella protezione del branch della repository. Opzioni: `--strict` trasforma ogni "non si può controllare" in un fallimento, così un token scaduto non lascia la CI verde per sempre (un file condiviso solo tra repository locali non ha una catena su `origin`: con `--strict` elenca i file da controllare, `git shared verify --strict inc/common.h`). Dettagli: `git shared verify --help`.
+
 ## Limiti della prima versione
 
 - Al massimo 32 peer per file.
@@ -301,7 +351,7 @@ Un link simbolico punta a un path di una macchina, quindi si rompe in un clone o
 
 ### Gli altri sviluppatori devono installare l'estensione?
 
-Solo chi pubblica o applica versioni nuove. Per tutti gli altri il file shared è un file normale: clonano, compilano e committano come sempre.
+Solo chi pubblica o applica versioni nuove. Per tutti gli altri il file shared è un file normale: clonano, compilano e committano come sempre. Per controllare ogni pull request senza installarla su ogni macchina, la si installa solo nella CI: vedi [Il controllo nella CI](#il-controllo-nella-ci-git-shared-verify).
 
 ### Funziona con GitHub o GitLab?
 

@@ -21,7 +21,8 @@ static const char *const msg_en[] = {
         "    push      send the published versions to the creator (remote)\n"
         "    pull      get the versions of the creator and apply them\n"
         "    crown     move the authority of a file to another remote\n"
-        "    prune     forget the peers that no longer exist\n"
+        "    verify    check the shared files in CI: exit code 1 if not ok\n"
+        "    prune    forget the peers that no longer exist\n"
         "    branch    choose the branches where a file is shared\n"
         "    relocate  tell the peers that this repository was moved\n"
         "    lang      choose the language of the manual: en or it\n"
@@ -801,6 +802,49 @@ static const char *const msg_en[] = {
         "%s: the last commit is not published, so it was not pushed; the file "
         "diverged from the latest version: run 'git shared update', "
         "'git shared publish', then 'git shared push'",
+
+    [MSG_USAGE_VERIFY] =
+        "usage: git shared verify [--strict] [--creator <url>] [--] [<path>...]\n"
+        "\n"
+        "Check, for CI, that the shared files of the commit start from the\n"
+        "latest version of their authority. Exit code 1 if one does not.\n"
+        "\n"
+        "    --strict          fail also when a file cannot be checked\n"
+        "    --creator <url>   take the version chain from <url>, the creator\n"
+        "                      or the current authority, instead of origin\n",
+    [MSG_VERIFY_NONE] = "no shared file here",
+    [MSG_VERIFY_NOT_SHARED] = "'%s' is not a file declared in .gitshared",
+    [MSG_VERIFY_ALIGNED] = "%s: ok, the latest version",
+    [MSG_VERIFY_TO_PUBLISH] =
+        "%s: ok, changed on the latest version: publish it after the merge",
+    [MSG_VERIFY_AHEAD] =
+        "%s: ok, built on the latest version; %s does not have it yet: "
+        "run 'git shared push'",
+    [MSG_VERIFY_TO_APPLY] =
+        "%s: not changed here, but %s has a newer version: "
+        "run 'git shared pull'",
+    [MSG_VERIFY_DIVERGED] =
+        "%s: changed on an old version, not on the latest of %s: run "
+        "'git shared pull -c' (it merges), then 'git shared push'",
+    [MSG_VERIFY_MISSING] = "%s: declared in .gitshared but not in the commit",
+    [MSG_VERIFY_SHALLOW] =
+        "%s: the clone is shallow, and the history of the file is needed: "
+        "clone with all the history (actions/checkout: fetch-depth: 0)",
+    [MSG_VERIFY_LOCAL_ONLY] =
+        "%s: shared only between local repositories: not checked",
+    [MSG_VERIFY_NO_COPY] =
+        "%s: no version chain on %s, so the creator is not known: run "
+        "'git shared push' once, or use --creator <url>",
+    [MSG_VERIFY_UNREACHABLE] =
+        "%s: cannot download the version chain from %s: the version of the "
+        "file is not guaranteed to be the latest",
+    [MSG_VERIFY_NOT_REMOTE_AT] =
+        "%s: the version chain of %s has no creator: not a remote authority "
+        "of this file",
+    [MSG_VERIFY_AUTH_CHANGED] =
+        "%s: checked against %s, the new authority, which replaces %s and is "
+        "not accepted here: decide with 'git shared crown --accept' or "
+        "'--reject' before 'git shared update'",
 };
 
 _Static_assert(sizeof msg_en / sizeof msg_en[0] == MSG_COUNT,

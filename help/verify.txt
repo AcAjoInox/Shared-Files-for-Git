@@ -1,0 +1,90 @@
+GIT-SHARED-VERIFY(1)
+
+NAME
+    git shared verify - check the shared files in CI
+
+SYNOPSIS
+    git shared verify [--strict] [--creator <url>] [--] [<path>...]
+
+DESCRIPTION
+    Meant for continuous integration (CI): run it in the workflow of the
+    repository, and a pull request that brings a shared file changed on
+    an old version fails, before the merge. The hooks of git shared only
+    warn, and only where git shared is installed; the merge of a pull
+    request happens on the hosting, where no hook runs. verify is the
+    check that nobody can skip, and git shared is installed only in CI.
+
+    verify changes nothing in the repository and needs no link: it works
+    in the fresh clone of a CI job. For each file declared in
+    .gitshared (or for each <path> given):
+
+    1. It fetches the version chain from origin, where
+       'git shared push' copies it for whoever clones the repository.
+       If origin is the creator, that is already the official chain.
+       Without a copy on origin, the local chain is used, if there is one
+       (verify run by hand).
+    2. It reads the authority of the file from the chain (the creator,
+       or its sovereign: git shared crown --help) and fetches the latest
+       version from there. A change of authority found there is followed,
+       even if nobody accepted it in this repository: otherwise CI would
+       compare with a version that no longer moves. When the result
+       depends on such a change, a warning names the new authority: decide
+       with 'git shared crown --accept' or '--reject' before running
+       'git shared update'.
+    3. It finds the version the commit starts from, as status does, and
+       compares it with the latest one.
+
+    Result for each file:
+
+    ok, the latest version                         exit code 0
+    ok, changed on the latest version              exit code 0: the
+                                                   normal pull request;
+                                                   publish after the merge
+    not changed, a newer version exists            exit code 0, warning
+    changed on an old version                      exit code 1: pull
+                                                   (it merges), then commit
+    declared in .gitshared, not in the commit      exit code 1
+    shared only between local repositories         not checked
+
+    A file that cannot be checked gives a warning and exit code 0, or 1
+    with --strict: no chain on origin (run 'git shared push' once, or
+    use --creator), or the authority cannot be reached (no permission,
+    repository made private, network). In that case the version of the
+    file is not guaranteed to be the latest.
+
+    The history of the commit is needed to find the version it starts
+    from: in a shallow clone (actions/checkout fetches one commit by
+    default) verify fails with an error that says so, instead of calling
+    the file diverged. Clone with all the history (fetch-depth: 0).
+
+    verify never asks for a password: it uses the credentials git
+    already has. If the creator is private, give the CI job a token that
+    can read it.
+
+OPTIONS
+    --strict
+        A file that cannot be checked is an error, not a warning: an
+        expired token does not leave CI green forever. A file shared only
+        between local repositories has no chain on origin: with --strict
+        name the files to check.
+
+    --creator <url>
+        Take the version chain from <url>, the creator or the current
+        authority, instead of the copy on origin. <url> can be the name
+        of a remote.
+
+EXAMPLES
+    In GitHub Actions, after git shared is installed in the job:
+
+        - uses: actions/checkout@v4
+          with:
+            fetch-depth: 0
+        - run: git shared verify
+
+    Only some files, failing when they cannot be checked:
+
+        git shared verify --strict inc/config.h
+
+SEE ALSO
+    git shared status --help, git shared push --help,
+    git shared pull --help, git shared crown --help

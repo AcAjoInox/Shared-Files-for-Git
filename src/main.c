@@ -49,6 +49,7 @@ static const CmdDef_t commands[] = {
     { "status", cmd_status, MSG_USAGE_STATUS },
     { "unlink", cmd_unlink, MSG_USAGE_UNLINK },
     { "update", cmd_update, MSG_USAGE_UPDATE },
+    { "verify", cmd_verify, MSG_USAGE_VERIFY },
 };
 
 static const CmdDef_t *find_command(const char *name)

@@ -1,0 +1,90 @@
+GIT-SHARED-VERIFY(1)
+
+NOME
+    git shared verify - controlla i file shared nella CI
+
+SINTASSI
+    git shared verify [--strict] [--creator <url>] [--] [<path>...]
+
+DESCRIZIONE
+    Pensato per l'integrazione continua (CI): lo si lancia nel workflow
+    della repository, e una pull request che porta un file shared
+    modificato su una versione vecchia fallisce, prima del merge. Gli
+    hook di git shared avvisano soltanto, e solo dove git shared e'
+    installato; il merge di una pull request avviene sull'hosting, dove
+    nessun hook gira. verify e' il controllo che nessuno puo' saltare, e
+    git shared si installa solo nella CI.
+
+    verify non cambia nulla nella repository e non ha bisogno di link:
+    funziona nel clone appena fatto di un job di CI. Per ogni file
+    dichiarato in .gitshared (o per ogni <path> dato):
+
+    1. Scarica la catena delle versioni da origin, dove
+       'git shared push' la copia per chi clona la repository. Se origin
+       e' il creatore, quella e' gia' la catena ufficiale. Senza una copia
+       su origin usa la catena locale, se c'e' (verify lanciato a mano).
+    2. Legge dalla catena l'autorita' del file (il creatore, o il suo
+       sovrano: git shared crown --help) e da li' scarica l'ultima
+       versione. Un cambio di autorita' trovato li' si segue, anche se
+       nessuno l'ha accettato in questa repository: altrimenti la CI
+       confronterebbe con una versione che non si muove piu'. Quando il
+       risultato dipende da un cambio del genere, un avviso nomina la
+       nuova autorita': decidi con 'git shared crown --accept' o
+       '--reject' prima di lanciare 'git shared update'.
+    3. Trova la versione da cui parte il commit, come status, e la
+       confronta con l'ultima.
+
+    Risultato per ogni file:
+
+    ok, l'ultima versione                          codice 0
+    ok, modificato sull'ultima versione            codice 0: la pull
+                                                   request normale; dopo
+                                                   il merge, publish
+    non modificato, c'e' una versione piu' nuova   codice 0, avviso
+    modificato su una versione vecchia             codice 1: pull (unisce),
+                                                   poi commit
+    dichiarato in .gitshared, assente nel commit   codice 1
+    condiviso solo tra repository locali           non controllato
+
+    Un file che non si puo' controllare da' un avviso e codice 0, oppure
+    1 con --strict: nessuna catena su origin (lancia una volta
+    'git shared push', oppure usa --creator), oppure l'autorita' non si
+    raggiunge (permessi mancanti, repository resa privata, rete). In quel
+    caso la versione del file non e' garantita essere l'ultima.
+
+    Per trovare la versione da cui parte il commit serve la sua storia:
+    in un clone superficiale (actions/checkout di default scarica un solo
+    commit) verify fallisce con un errore che lo dice, invece di dire che
+    il file e' divergente. Clona con tutta la storia (fetch-depth: 0).
+
+    verify non chiede mai una password: usa le credenziali che git ha
+    gia'. Se il creatore e' privato, dai al job di CI un token che possa
+    leggerlo.
+
+OPZIONI
+    --strict
+        Un file che non si puo' controllare e' un errore, non un avviso:
+        un token scaduto non lascia la CI verde per sempre. Un file
+        condiviso solo tra repository locali non ha una catena su origin:
+        con --strict elenca i file da controllare.
+
+    --creator <url>
+        Prende la catena delle versioni da <url>, il creatore o
+        l'autorita' attuale, invece che dalla copia su origin. <url> puo'
+        essere il nome di un remote.
+
+ESEMPI
+    In GitHub Actions, dopo aver installato git shared nel job:
+
+        - uses: actions/checkout@v4
+          with:
+            fetch-depth: 0
+        - run: git shared verify
+
+    Solo alcuni file, con errore se non si possono controllare:
+
+        git shared verify --strict inc/config.h
+
+VEDI ANCHE
+    git shared status --help, git shared push --help,
+    git shared pull --help, git shared crown --help

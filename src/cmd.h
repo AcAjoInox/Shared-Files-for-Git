@@ -25,5 +25,6 @@ int cmd_set(int argc, char **argv);
 int cmd_status(int argc, char **argv);
 int cmd_unlink(int argc, char **argv);
 int cmd_update(int argc, char **argv);
+int cmd_verify(int argc, char **argv);
 
 #endif /* GS_CMD_H */

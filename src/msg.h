@@ -379,6 +379,23 @@ typedef enum {
     MSG_PUSH_UNPUBLISHED,    /* file (U-19) */
     MSG_PUSH_UNPUBLISHED_DIVERGED, /* file (U-19) */
 
+    /* git shared verify (A-03, D-129) */
+    MSG_USAGE_VERIFY,
+    MSG_VERIFY_NONE,
+    MSG_VERIFY_NOT_SHARED,   /* path */
+    MSG_VERIFY_ALIGNED,      /* file */
+    MSG_VERIFY_TO_PUBLISH,   /* file */
+    MSG_VERIFY_AHEAD,        /* file, url */
+    MSG_VERIFY_TO_APPLY,     /* file, url */
+    MSG_VERIFY_DIVERGED,     /* file, url */
+    MSG_VERIFY_MISSING,      /* file */
+    MSG_VERIFY_SHALLOW,      /* file */
+    MSG_VERIFY_LOCAL_ONLY,   /* file */
+    MSG_VERIFY_NO_COPY,      /* file, url di origin */
+    MSG_VERIFY_UNREACHABLE,  /* file, url */
+    MSG_VERIFY_NOT_REMOTE_AT, /* file, url */
+    MSG_VERIFY_AUTH_CHANGED, /* file, url nuova, url di prima */
+
     MSG_COUNT
 } eMsgId_t;
 

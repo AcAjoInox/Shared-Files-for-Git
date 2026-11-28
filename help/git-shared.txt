@@ -38,6 +38,7 @@ COMMANDS
     push       send the published versions to the creator (remote)
     pull       get the versions of the creator and apply them (remote)
     crown      move the authority of a file to another remote (remote)
+    verify     check the shared files in CI: exit code 1 if not ok (remote)
     branch     choose the branches where a file is shared
     prune      forget the peers that no longer exist
     relocate   tell the peers that this repository was moved or copied
