@@ -19,7 +19,7 @@ Il file resta un file normale: chi usa la repo senza l'estensione lo vede, lo co
 
 ```bash
 make            # compila
-make install    # copia git-shared in ~/bin (Windows: %USERPROFILE%\bin)
+make install    # copia git-shared e git-shared-maps in ~/bin (Windows: %USERPROFILE%\bin)
 git shared -h   # verifica
 ```
 
@@ -105,7 +105,7 @@ I peer lavorano in parallelo. In ognuno si applica solo una versione nuova su un
 | `git shared link <file-in-altra-repo> [<dest>]` | Collega un file shared di un'altra repo; una copia che esiste già resta com'è e `update` la allinea |
 | `git shared unlink <file>` | Smette di condividere il file, che resta come file normale |
 | `git shared mv <file> <dest>` | Rinomina un file shared, solo in questa repo |
-| `git shared status [--peers] [--remote] [--porcelain] [-z]` | Stato di ogni file shared; con `--peers`, anche quello dei peer; con `--remote`, prima chiede ai creatori; con `--porcelain`, un formato stabile per gli script |
+| `git shared status [--peers] [--remote] [--porcelain] [-z]` | Stato di ogni file shared; con `--peers`, anche quello dei peer; con `--remote`, prima chiede ai creatori; con `--porcelain`, un formato stabile per gli script; con `--no-receive`, senza cambiare nulla |
 | `git shared log [-n <num>] [<file>]` | Le versioni di un file shared, dalla più recente, con il grafo delle unioni, l'autore dichiarato e i cambi di autorità; `--porcelain` per gli script |
 | `git shared publish [<file>]` | Crea una versione nuova e avvisa i peer |
 | `git shared update [<repo>] [<file>]` | Riceve e applica l'ultima versione, anche in un'altra repo (`<repo>`); `--peers` aggiorna e committa anche tutti i peer; `--ours` / `--theirs` tiene una versione, `--abort` rinuncia a un'unione |
@@ -116,6 +116,9 @@ I peer lavorano in parallelo. In ognuno si applica solo una versione nuova su un
 | `git shared prune [-n] [--one-way]` | Toglie i peer cancellati o che non condividono più il file; con `--one-way`, anche quelli che non elencano questo repository |
 | `git shared relocate [--copy]` | Avvisa i peer che la repo è stata spostata o copiata |
 | `git shared lang [en\|it]` | Lingua del manuale |
+| `git shared maps [--local]` | Le repo che condividono file con questa, trovate attraverso i peer: stato e versione di ogni file in ognuna, e quello che non va (peer da una parte sola, peer spariti, avvisi non ricevuti, commit in attesa). Non cambia nulla. È un programma a parte, `git-shared-maps`, accanto a `git-shared` |
+
+Se `git-shared` non ha un comando, `git shared <nome>` lancia il programma a parte `git-shared-<nome>` dal `PATH`, come fa git con `git-<nome>`: così `maps` si aggiunge sopra il core.
 
 Ogni comando ha la sua pagina: `git shared <comando> --help`. Le stesse pagine sono nella cartella [`help/`](help/) (in italiano in [`help/it/`](help/it/)).
 

@@ -31,8 +31,8 @@ put o.txt o
 run git shared status --porcelain=2
 expect_rc "formato sconosciuto: codice 129" 129
 run git shared status -h
-expect_out "uso: --porcelain" "--porcelain  stable output for scripts, one line per fact"
-expect_out "uso: -z" "-z           like --porcelain, each line ending with NUL"
+expect_out "uso: --porcelain" "--porcelain   stable output for scripts, one line per fact"
+expect_out "uso: -z" "-z            like --porcelain, each line ending with NUL"
 run git shared status --help
 expect_out "manuale: --porcelain" "--porcelain"
 

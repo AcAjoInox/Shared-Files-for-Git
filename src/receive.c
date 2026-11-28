@@ -980,3 +980,64 @@ exit:
     str_free(&ref);
     return err;
 }
+
+/* 1 se v e' la versione di un cambio di autorita' (da decidere o
+ * rifiutato): la riga "auth-change" di status, non un avviso. */
+static int is_auth_change(const Received_t *rv, const Oid_t *v)
+{
+    size_t i;
+    int found = 0;
+
+    for (i = 0U; (i < rv->nchanges) && (found == 0); i++) {
+        found = oid_eq(&rv->changes[i].version, v);
+    }
+    return found;
+}
+
+eGsErr_t receive_peek(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                      Received_t *rv)
+{
+    Inbox_t in = INBOX_INIT;
+    Str_t ref = STR_INIT;
+    const char *who;
+    Oid_t t;
+    size_t k;
+    int have;
+    eGsErr_t err;
+
+    /* Autorita' e cambi da decidere, senza scrivere nulla (come gli
+     * hook). Senza catena GS_ERR_GIT: niente ricostruzione (B-51). */
+    err = receive_pending_auth(r, e, b, rv);
+    if (err != GS_OK) {
+        goto exit;
+    }
+    chain_ref(&ref, e->id);
+    if (git_batch_query(b, str_cstr(&ref), &t) != GIT_OBJ_COMMIT) {
+        err = GS_ERR_GIT;
+        goto exit;
+    }
+    inbox_read(r, e->id, &in);
+    for (k = 0U, who = str_znext(&in.from, NULL); k < in.oids.n;
+         k++, who = str_znext(&in.from, who)) {
+        have = have_commit(b, &in.oids.v[k]);
+        if (oid_eq(&in.oids.v[k], &t) || is_auth_change(rv, &in.oids.v[k])) {
+            /* T stessa (l'avviso si cancellerebbe), o la riga auth-change */
+        } else if (have && merge_is_ancestor(&t, &in.oids.v[k])) {
+            add_once(&rv->missing, who); /* la ricezione farebbe avanzare T */
+        } else if (have && merge_is_ancestor(&in.oids.v[k], &t)) {
+            /* gia' contenuta in T */
+        } else if (have) {
+            add_once(&rv->to_merge, who);
+        } else if (str_zhas(&e->peers, who) ||
+                   ((rv->authority.len > 0U) && str_eq(&rv->authority, who))) {
+            add_once(&rv->missing, who);
+        } else {
+            add_once(&rv->strangers, who);
+        }
+    }
+
+exit:
+    inbox_free(&in);
+    str_free(&ref);
+    return err;
+}

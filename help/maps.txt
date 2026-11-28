@@ -1,0 +1,63 @@
+GIT-SHARED-MAPS(1)
+
+NAME
+    git shared maps - show the repositories that share files with this one
+
+SYNOPSIS
+    git shared maps [--local]
+
+DESCRIPTION
+    Starts from this repository and follows the peers of each shared
+    file, then the peers of the peers, and shows what it found: a table
+    with one row per repository and one column per file, and below it
+    what looks wrong.
+
+    Each cell is the state of the file in that repository, as 'git
+    shared status' says it (aligned, to-apply, to-publish, diverged...),
+    followed by its latest version, the short name that 'git shared log'
+    shows: two repositories with the same name have the same version.
+    "-" means the repository does not share that file, "?" that it could
+    not be read. The row marked with * is this repository; the others
+    are shown relative to it.
+
+    Below the table, the anomalies:
+
+    a peer that does not list it back
+                          one repository lists the other as a peer, but
+                          not the other way round: a notice was lost, or
+                          the other one does not want to be a peer
+    no longer exists      the path of a peer is gone (git shared prune)
+    no longer shares      the peer stopped sharing the file
+                          (git shared prune)
+    not received yet      a version announced by a peer that is still
+                          waiting (git shared update)
+    not a peer            a version announced by a repository that is
+                          not among the peers
+    to merge              a version of a peer to merge (git shared update)
+    waiting for a commit  a set, link, unlink or mv not committed yet
+    missing the version chain
+                          the versions of the file are missing
+    change of authority   a remote change of authority to accept or
+                          reject (git shared crown)
+    invalid entry         an entry of .gitshared that cannot be read
+
+    maps changes nothing, in this repository or in the others: it does
+    not receive the announced versions and does not complete the
+    pending commands, so what it shows is how each repository is now.
+    It runs 'git shared status --porcelain --peers --no-receive' in each
+    of them and never uses the network.
+
+    maps is a separate program, git-shared-maps, installed next to
+    git-shared: git shared runs it for 'git shared maps'.
+
+OPTIONS
+    --local
+        The repositories on this machine, reached through the peers.
+        It is the default, and for now the only choice.
+
+EXIT STATUS
+    0 if the map is complete, 1 if a repository could not be read, 128
+    if this repository cannot be read, 129 on wrong usage.
+
+SEE ALSO
+    git shared status --help, git shared prune --help

@@ -4,7 +4,7 @@ NAME
     git shared status - show the state of each shared file
 
 SYNOPSIS
-    git shared status [--peers] [--remote] [--porcelain] [-z]
+    git shared status [--peers] [--remote | --no-receive] [--porcelain] [-z]
 
 DESCRIPTION
     Shows each shared file with its path, ID and state, and what to do.
@@ -85,6 +85,14 @@ OPTIONS
         does, but without applying anything. If a creator cannot be
         reached a note says so, and the state uses the last version
         seen.
+
+    --no-receive
+        Changes nothing in this repository: the announced versions are
+        not received (they stay as notes: not received yet, to merge),
+        pending commands are not completed and a missing version chain
+        is not rebuilt. It shows how the repository is now, for a
+        program that looks at the repositories of others, such as
+        'git shared maps'. Not with --remote.
 
     --porcelain, --porcelain=1
         Writes the same information for a program, in a format that does

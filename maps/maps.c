@@ -1,0 +1,902 @@
+/*
+ * maps.c - git-shared-maps (D-123): la mappa delle repo che condividono
+ * file con questa ("git shared maps", con il dispatch di D-124).
+ *
+ * Un eseguibile a parte, sopra il core, che il core non conosce
+ * (frontiera.md, "Git shared maps"). Non ricava stati: in ogni repo lancia
+ * "git-shared status --porcelain -z --peers --no-receive" e legge le
+ * righe (porc.h). --no-receive: guardare la mappa non cambia nessuna
+ * repo (niente fetch, niente attese completate).
+ *
+ * --local, l'unico ambito per ora: si parte dalla repo corrente e si
+ * seguono i peer di ogni file, un livello alla volta, con fino a
+ * MAPS_PARALLEL repo lette insieme. Le repo si riconoscono dal path in
+ * forma normale (separatore '/', minuscole su Windows): quello con cui si
+ * raggiungono e la radice che dicono di avere.
+ *
+ * Uscita: una matrice repo x file con lo stato e la versione (T, il
+ * commit di refs/shared/<id>, abbreviato come in git shared log), poi le
+ * anomalie: peer da una parte sola (A-13), peer spariti o usciti (prune),
+ * avvisi fermi, attese da committare, catene mancanti, voci non valide,
+ * cambi di autorita' da decidere. Testo scritto da altre repo (nomi, path)
+ * stampato solo nei caratteri sicuri (S-07).
+ */
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "err.h"
+#include "help_text.h"
+#include "mem.h"
+#include "porc.h"
+#include "proc.h"
+#include "str.h"
+#include "sys.h"
+
+/* Repo al piu' nella mappa: 32 peer per file (REQ-NF-011) per qualche
+ * file bastano a riempirla. */
+#define MAPS_MAX_REPOS 256U
+/* Repo lette insieme: un processo ciascuna. */
+#define MAPS_PARALLEL 16U
+/* Cifre della versione nella matrice, come git shared log. */
+#define MAPS_TIP_SHORT 7U
+/* Livelli di ".." oltre i quali si mostra il path assoluto. */
+#define MAPS_MAX_UP 3U
+
+#ifdef _WIN32
+#define EXE_SUFFIX ".exe"
+#else
+#define EXE_SUFFIX ""
+#endif
+
+static const char usage_text[] =
+    "usage: git shared maps [--local]\n"
+    "\n"
+    "Show the repositories that share files with this one, following the\n"
+    "peers, with the state and the version of each file in each of them,\n"
+    "and what looks wrong. Nothing is changed in any repository.\n"
+    "\n"
+    "    --local   the repositories on this machine (the default)\n";
+
+typedef struct {
+    Str_t via;     /* path con cui la si raggiunge; "" per la prima */
+    Str_t key;     /* via in forma normale */
+    Str_t top_key; /* "# repo" in forma normale, dopo la lettura */
+    Str_t label;   /* come si mostra */
+    PorcRepo_t porc;
+    int ok;        /* status ha risposto con il formato atteso */
+    int dup;       /* la stessa repo di una prima, raggiunta da un altro path */
+} MapRepo_t;
+
+typedef struct {
+    MapRepo_t *v;
+    size_t n;
+    int truncated; /* altre repo oltre MAPS_MAX_REPOS */
+} Map_t;
+
+/* Colonna della matrice: un file. */
+typedef struct {
+    const char *id;
+    Str_t head;
+} Col_t;
+
+/* ------------------------------------------------------------------------
+ * Path
+ * ------------------------------------------------------------------------ */
+
+/* Forma normale per i confronti: '/', senza '/' finali, minuscole su
+ * Windows (come i path dei peer in REQ-F-024). */
+static void norm_path(const char *p, Str_t *out)
+{
+    char c;
+
+    str_reset(out);
+    for (; *p != '\0'; p++) {
+        c = (*p == '\\') ? '/' : *p;
+#ifdef _WIN32
+        if ((c >= 'A') && (c <= 'Z')) {
+            c = (char)(c - 'A' + 'a');
+        }
+#endif
+        str_addch(out, c);
+    }
+    while ((out->len > 1U) && (out->buf[out->len - 1U] == '/')) {
+        str_setlen(out, out->len - 1U);
+    }
+}
+
+/* Inizio e lunghezza dei componenti di p (separati da '/'). */
+static size_t split_comps(const char *p, const char **start, size_t *len,
+                          size_t max)
+{
+    size_t n = 0U;
+    const char *s = p;
+    const char *slash;
+
+    while (n < max) {
+        slash = strchr(s, '/');
+        start[n] = s;
+        len[n] = (slash != NULL) ? (size_t)(slash - s) : strlen(s);
+        n++;
+        if (slash == NULL) {
+            break;
+        }
+        s = slash + 1;
+    }
+    return n;
+}
+
+#define MAX_COMPS 128U
+
+/*
+ * target come lo si vede da base (entrambi assoluti): "." se coincidono,
+ * "../B" per una cartella vicina, il path assoluto se sono su radici
+ * diverse o troppo lontani. Confronto in forma normale, uscita con le
+ * maiuscole di target.
+ */
+static void rel_path(const char *base, const char *target, Str_t *out)
+{
+    static const char *bs[MAX_COMPS];
+    static size_t bl[MAX_COMPS];
+    static const char *ts[MAX_COMPS];
+    static size_t tl[MAX_COMPS];
+    static const char *os[MAX_COMPS];
+    static size_t ol[MAX_COMPS];
+    Str_t nb = STR_INIT;
+    Str_t nt = STR_INIT;
+    Str_t orig = STR_INIT;
+    size_t nbc;
+    size_t ntc;
+    size_t common = 0U;
+    size_t i;
+
+    norm_path(base, &nb);
+    norm_path(target, &nt);
+    /* target con '/' e senza '/' finali, maiuscole com'erano */
+    for (i = 0U; target[i] != '\0'; i++) {
+        str_addch(&orig, (target[i] == '\\') ? '/' : target[i]);
+    }
+    while ((orig.len > 1U) && (orig.buf[orig.len - 1U] == '/')) {
+        str_setlen(&orig, orig.len - 1U);
+    }
+    nbc = split_comps(str_cstr(&nb), bs, bl, MAX_COMPS);
+    ntc = split_comps(str_cstr(&nt), ts, tl, MAX_COMPS);
+    (void)split_comps(str_cstr(&orig), os, ol, MAX_COMPS);
+    while ((common < nbc) && (common < ntc) && (bl[common] == tl[common]) &&
+           (memcmp(bs[common], ts[common], bl[common]) == 0)) {
+        common++;
+    }
+    str_reset(out);
+    if ((common == 0U) || ((nbc - common) > MAPS_MAX_UP)) {
+        str_add_printable(out, str_cstr(&orig)); /* radici diverse, o lontano */
+        goto exit;
+    }
+    for (i = common; i < nbc; i++) {
+        str_add(out, (out->len > 0U) ? "/.." : "..");
+    }
+    for (i = common; i < ntc; i++) {
+        if (out->len > 0U) {
+            str_addch(out, '/');
+        }
+        str_addn(out, os[i], ol[i]);
+    }
+    if (out->len == 0U) {
+        str_addch(out, '.');
+    }
+
+exit:
+    str_free(&nb);
+    str_free(&nt);
+    str_free(&orig);
+}
+
+/* Larghezza a schermo di un testo UTF-8: un carattere per sequenza. */
+static size_t width_of(const char *s)
+{
+    size_t w = 0U;
+
+    for (; *s != '\0'; s++) {
+        if ((((unsigned char)*s) & 0xC0U) != 0x80U) {
+            w++;
+        }
+    }
+    return w;
+}
+
+/* ------------------------------------------------------------------------
+ * La mappa
+ * ------------------------------------------------------------------------ */
+
+static MapRepo_t *map_add(Map_t *m, const char *via)
+{
+    static const PorcRepo_t empty = PORCREPO_INIT;
+    MapRepo_t *r;
+
+    m->v = xrealloc(m->v, (m->n + 1U) * sizeof *m->v);
+    r = &m->v[m->n];
+    m->n++;
+    str_init(&r->via);
+    str_init(&r->key);
+    str_init(&r->top_key);
+    str_init(&r->label);
+    r->porc = empty;
+    r->ok = 0;
+    r->dup = 0;
+    str_add(&r->via, via);
+    norm_path(via, &r->key);
+    return r;
+}
+
+static void map_free(Map_t *m)
+{
+    size_t i;
+
+    for (i = 0U; i < m->n; i++) {
+        str_free(&m->v[i].via);
+        str_free(&m->v[i].key);
+        str_free(&m->v[i].top_key);
+        str_free(&m->v[i].label);
+        porc_free(&m->v[i].porc);
+    }
+    free(m->v);
+    m->v = NULL;
+    m->n = 0U;
+}
+
+/* La repo con quel path (in forma normale), o NULL. */
+static MapRepo_t *map_find(const Map_t *m, const char *path)
+{
+    Str_t k = STR_INIT;
+    MapRepo_t *found = NULL;
+    size_t i;
+
+    norm_path(path, &k);
+    for (i = 0U; (i < m->n) && (found == NULL); i++) {
+        if (!m->v[i].dup && (str_eq(&m->v[i].key, str_cstr(&k)) ||
+                             str_eq(&m->v[i].top_key, str_cstr(&k)))) {
+            found = &m->v[i];
+        }
+    }
+    str_free(&k);
+    return found;
+}
+
+/* Da visitare: i peer che esistono come repo (non gone ne' unreachable). */
+static int peer_worth_visit(const char *state)
+{
+    return (strcmp(state, "gone") != 0) && (strcmp(state, "unreachable") != 0);
+}
+
+/* I peer di r non ancora nella mappa, in coda. */
+static void map_discover(Map_t *m, size_t ri)
+{
+    const PorcFile_t *f;
+    const char *st;
+    const char *path;
+    size_t i;
+
+    for (i = 0U; i < m->v[ri].porc.n; i++) {
+        f = &m->v[ri].porc.files[i];
+        for (st = str_znext(&f->peer_state, NULL),
+            path = str_znext(&f->peer_path, NULL);
+             (st != NULL) && (path != NULL);
+             st = str_znext(&f->peer_state, st),
+            path = str_znext(&f->peer_path, path)) {
+            if (!peer_worth_visit(st) || (map_find(m, path) != NULL)) {
+                continue;
+            }
+            if (m->n >= MAPS_MAX_REPOS) {
+                m->truncated = 1;
+                continue;
+            }
+            (void)map_add(m, path);
+        }
+    }
+}
+
+/* Avvia status in una repo. dir = NULL: la cartella corrente. */
+static eGsErr_t start_status(const char *exe, const char *dir, unsigned flags,
+                             Proc_t *p)
+{
+    const char *args[] = { exe, "status", "--porcelain", "-z", "--peers",
+                           "--no-receive", NULL };
+    eGsErr_t err = GS_ERR_SYS;
+
+    if ((dir == NULL) || (sys_chdir(dir) == 0)) {
+        err = proc_start(p, args, PROC_CLEAN_ENV | flags);
+    }
+    return err;
+}
+
+/* Legge l'uscita di status in r; il codice di uscita in *code. */
+static void finish_status(Proc_t *p, int started, MapRepo_t *r, int *code)
+{
+    Str_t out = STR_INIT;
+
+    *code = GS_EXIT_FATAL;
+    if (started && (proc_collect(p, &out, code) == GS_OK) &&
+        porc_parse(out.buf, out.len, &r->porc)) {
+        r->ok = 1;
+        norm_path(str_cstr(&r->porc.top), &r->top_key);
+    }
+    str_free(&out);
+}
+
+/* Segna come doppione una repo gia' raggiunta da un altro path. */
+static void mark_dup(Map_t *m, size_t ri)
+{
+    size_t i;
+
+    for (i = 0U; (i < ri) && !m->v[ri].dup; i++) {
+        if (!m->v[i].dup && m->v[i].ok &&
+            str_eq(&m->v[i].top_key, str_cstr(&m->v[ri].top_key))) {
+            m->v[ri].dup = 1;
+        }
+    }
+}
+
+/*
+ * Visita: la repo corrente, poi un livello di peer alla volta. GS_OK se la
+ * repo corrente ha risposto; *code e' il codice di status se non ha
+ * risposto.
+ */
+static eGsErr_t map_explore(Map_t *m, const char *exe, int *code)
+{
+    Proc_t procs[MAPS_PARALLEL];
+    int started[MAPS_PARALLEL];
+    size_t next;
+    size_t end;
+    size_t i;
+    int c;
+    eGsErr_t err = GS_ERR_GIT;
+
+    /* La prima: errori di status a schermo, sono della repo dell'utente. */
+    (void)map_add(m, "");
+    started[0] = (start_status(exe, NULL, 0U, &procs[0]) == GS_OK);
+    finish_status(&procs[0], started[0], &m->v[0], code);
+    if (!m->v[0].ok) {
+        goto exit;
+    }
+    str_reset(&m->v[0].via);
+    str_add(&m->v[0].via, str_cstr(&m->v[0].porc.top));
+    str_reset(&m->v[0].key);
+    str_add(&m->v[0].key, str_cstr(&m->v[0].top_key));
+    map_discover(m, 0U);
+    err = GS_OK;
+
+    for (next = 1U; next < m->n; next = end) {
+        end = ((m->n - next) > MAPS_PARALLEL) ? (next + MAPS_PARALLEL) : m->n;
+        for (i = next; i < end; i++) {
+            started[i - next] = (start_status(exe, str_cstr(&m->v[i].via),
+                                              PROC_STDERR_NULL,
+                                              &procs[i - next]) == GS_OK);
+        }
+        for (i = next; i < end; i++) {
+            finish_status(&procs[i - next], started[i - next], &m->v[i], &c);
+            if (m->v[i].ok) {
+                mark_dup(m, i);
+            }
+        }
+        for (i = next; i < end; i++) {
+            if (m->v[i].ok && !m->v[i].dup) {
+                map_discover(m, i);
+            }
+        }
+    }
+
+exit:
+    return err;
+}
+
+/* Come si mostra una repo: relativa alla prima. */
+static void map_labels(Map_t *m)
+{
+    const char *base = str_cstr(&m->v[0].porc.top);
+    size_t i;
+
+    for (i = 0U; i < m->n; i++) {
+        rel_path(base, m->v[i].ok ? str_cstr(&m->v[i].porc.top)
+                                  : str_cstr(&m->v[i].via),
+                 &m->v[i].label);
+    }
+}
+
+/* Nome di una repo nelle anomalie: "this repository" per la prima, che
+ * nella matrice e' ".". */
+static const char *repo_name(const Map_t *m, const MapRepo_t *r)
+{
+    return (r == &m->v[0]) ? "this repository" : str_cstr(&r->label);
+}
+
+/* Un path di peer come lo si mostra: il nome della repo se e' nella
+ * mappa, altrimenti relativo alla prima. */
+static void peer_label(const Map_t *m, const char *path, Str_t *out)
+{
+    const MapRepo_t *r = map_find(m, path);
+
+    str_reset(out);
+    if (r != NULL) {
+        str_add(out, repo_name(m, r));
+    } else {
+        rel_path(str_cstr(&m->v[0].porc.top), path, out);
+    }
+}
+
+/* ------------------------------------------------------------------------
+ * Colonne e matrice
+ * ------------------------------------------------------------------------ */
+
+/* Intestazione di un file: il nome, o l'ultimo componente del path, o
+ * l'inizio dell'ID; il primo che una repo dichiara, dalla prima repo. */
+static void col_head(const Map_t *m, const char *id, Str_t *out)
+{
+    const PorcFile_t *f;
+    const char *slash;
+    const char *src = NULL;
+    size_t i;
+
+    for (i = 0U; (i < m->n) && (src == NULL); i++) {
+        f = (m->v[i].ok && !m->v[i].dup) ? porc_find(&m->v[i].porc, id) : NULL;
+        if ((f != NULL) && (f->name.len > 0U)) {
+            src = str_cstr(&f->name);
+        }
+    }
+    for (i = 0U; (i < m->n) && (src == NULL); i++) {
+        f = (m->v[i].ok && !m->v[i].dup) ? porc_find(&m->v[i].porc, id) : NULL;
+        if ((f != NULL) && (f->path.len > 0U)) {
+            slash = strrchr(str_cstr(&f->path), '/');
+            src = (slash != NULL) ? (slash + 1) : str_cstr(&f->path);
+        }
+    }
+    str_reset(out);
+    if (src != NULL) {
+        str_add_printable(out, src);
+    } else {
+        str_addn(out, id, 8U);
+    }
+}
+
+/* I file della mappa, nell'ordine in cui compaiono (prima repo prima). */
+static Col_t *map_cols(const Map_t *m, size_t *ncols)
+{
+    Col_t *cols = NULL;
+    const PorcFile_t *f;
+    size_t n = 0U;
+    size_t i;
+    size_t k;
+    size_t c;
+    int seen;
+
+    for (i = 0U; i < m->n; i++) {
+        if (!m->v[i].ok || m->v[i].dup) {
+            continue;
+        }
+        for (k = 0U; k < m->v[i].porc.n; k++) {
+            f = &m->v[i].porc.files[k];
+            if (f->invalid) {
+                continue; /* solo tra le anomalie */
+            }
+            seen = 0;
+            for (c = 0U; (c < n) && !seen; c++) {
+                seen = (strcmp(cols[c].id, f->id) == 0);
+            }
+            if (!seen) {
+                cols = xrealloc(cols, (n + 1U) * sizeof *cols);
+                cols[n].id = f->id;
+                str_init(&cols[n].head);
+                col_head(m, f->id, &cols[n].head);
+                n++;
+            }
+        }
+    }
+    /* Due file con la stessa intestazione: l'inizio dell'ID li distingue. */
+    for (c = 0U; c < n; c++) {
+        seen = 0;
+        for (k = 0U; k < n; k++) {
+            seen = seen || ((k != c) && (strcmp(str_cstr(&cols[k].head),
+                                                str_cstr(&cols[c].head)) == 0));
+        }
+        if (seen) {
+            str_addf(&cols[c].head, " (%.7s)", cols[c].id);
+        }
+    }
+    *ncols = n;
+    return cols;
+}
+
+/* Il testo di una cella: stato e versione, "-" se la repo non ha il file,
+ * "?" se non si e' potuta leggere. */
+static void cell_text(const MapRepo_t *r, const char *id, Str_t *out)
+{
+    const PorcFile_t *f = r->ok ? porc_find(&r->porc, id) : NULL;
+
+    str_reset(out);
+    if (!r->ok) {
+        str_addch(out, '?');
+    } else if (f == NULL) {
+        str_addch(out, '-');
+    } else {
+        str_add_printable(out, f->suspended ? "suspended" : str_cstr(&f->state));
+        if (f->tip[0] != '\0') {
+            str_addf(out, " %.*s", (int)MAPS_TIP_SHORT, f->tip);
+        }
+    }
+}
+
+static void pad(size_t n)
+{
+    for (; n > 0U; n--) {
+        putchar(' ');
+    }
+}
+
+static void print_matrix(const Map_t *m, const Col_t *cols, size_t ncols)
+{
+    size_t *w = xmalloc(((ncols > 0U) ? ncols : 1U) * sizeof *w);
+    Str_t cell = STR_INIT;
+    size_t lw = 0U;
+    size_t c;
+    size_t i;
+    size_t x;
+
+    for (i = 0U; i < m->n; i++) {
+        if (!m->v[i].dup && (width_of(str_cstr(&m->v[i].label)) > lw)) {
+            lw = width_of(str_cstr(&m->v[i].label));
+        }
+    }
+    for (c = 0U; c < ncols; c++) {
+        w[c] = width_of(str_cstr(&cols[c].head));
+        for (i = 0U; i < m->n; i++) {
+            if (!m->v[i].dup) {
+                cell_text(&m->v[i], cols[c].id, &cell);
+                x = width_of(str_cstr(&cell));
+                w[c] = (x > w[c]) ? x : w[c];
+            }
+        }
+    }
+    pad(lw + 2U);
+    for (c = 0U; c < ncols; c++) {
+        printf("  %s", str_cstr(&cols[c].head));
+        if ((c + 1U) < ncols) {
+            pad(w[c] - width_of(str_cstr(&cols[c].head)));
+        }
+    }
+    putchar('\n');
+    for (i = 0U; i < m->n; i++) {
+        if (m->v[i].dup) {
+            continue;
+        }
+        printf("%c %s", (i == 0U) ? '*' : ' ', str_cstr(&m->v[i].label));
+        pad(lw - width_of(str_cstr(&m->v[i].label)));
+        for (c = 0U; c < ncols; c++) {
+            cell_text(&m->v[i], cols[c].id, &cell);
+            printf("  %s", str_cstr(&cell));
+            if ((c + 1U) < ncols) {
+                pad(w[c] - width_of(str_cstr(&cell)));
+            }
+        }
+        putchar('\n');
+    }
+    str_free(&cell);
+    free(w);
+}
+
+/* ------------------------------------------------------------------------
+ * Anomalie
+ * ------------------------------------------------------------------------ */
+
+/* 1 se il file f della repo r elenca come peer la repo me. */
+static int lists_back(const PorcFile_t *f, const MapRepo_t *me)
+{
+    Str_t k = STR_INIT;
+    const char *p;
+    int found = 0;
+
+    for (p = str_znext(&f->peer_path, NULL); (p != NULL) && !found;
+         p = str_znext(&f->peer_path, p)) {
+        norm_path(p, &k);
+        found = str_eq(&k, str_cstr(&me->top_key)) || str_eq(&k, str_cstr(&me->key));
+    }
+    str_free(&k);
+    return found;
+}
+
+/* Una riga di anomalia: "  <file>: <testo>". */
+static void anomaly(size_t *count, const char *head, const char *fmt, ...)
+    GS_PRINTF(3, 4);
+
+static void anomaly(size_t *count, const char *head, const char *fmt, ...)
+{
+    va_list ap;
+
+    if (*count == 0U) {
+        puts("\nanomalies:");
+    }
+    (*count)++;
+    printf("  %s: ", head);
+    va_start(ap, fmt);
+    (void)vprintf(fmt, ap);
+    va_end(ap);
+    putchar('\n');
+}
+
+/* Le anomalie dei peer di un file in una repo. */
+static void peer_anomalies(const Map_t *m, const MapRepo_t *r,
+                           const PorcFile_t *f, const char *head,
+                           size_t *count)
+{
+    Str_t lab = STR_INIT;
+    const MapRepo_t *pr;
+    const PorcFile_t *pf;
+    const char *st;
+    const char *path;
+
+    for (st = str_znext(&f->peer_state, NULL),
+        path = str_znext(&f->peer_path, NULL);
+         (st != NULL) && (path != NULL); st = str_znext(&f->peer_state, st),
+        path = str_znext(&f->peer_path, path)) {
+        peer_label(m, path, &lab);
+        pr = map_find(m, path);
+        if (strcmp(st, "gone") == 0) {
+            anomaly(count, head,
+                    "%s lists %s as a peer, which no longer exists "
+                    "(git shared prune)",
+                    repo_name(m, r), str_cstr(&lab));
+        } else if (strcmp(st, "left") == 0) {
+            anomaly(count, head,
+                    "%s lists %s as a peer, which no longer shares the file "
+                    "(git shared prune)",
+                    repo_name(m, r), str_cstr(&lab));
+        } else if (strcmp(st, "unreachable") == 0) {
+            anomaly(count, head, "%s lists %s as a peer, which cannot be read",
+                    repo_name(m, r), str_cstr(&lab));
+        } else if ((pr != NULL) && pr->ok &&
+                   ((pf = porc_find(&pr->porc, f->id)) != NULL) &&
+                   (pf->pending_on.len == 0U) &&
+                   (strcmp(str_cstr(&pf->state), "pending") != 0) &&
+                   !lists_back(pf, r)) {
+            /* A-13: un annuncio perso, o un peer che non vuole esserlo */
+            anomaly(count, head, "%s lists %s as a peer, which does not list it back",
+                    repo_name(m, r), str_cstr(&lab));
+        } else {
+            /* peer in ordine */
+        }
+    }
+    str_free(&lab);
+}
+
+/* Avvisi rimasti: elenco compatto di repo, una riga ciascuna. */
+static void notice_anomalies(const Map_t *m, const MapRepo_t *r,
+                             const Str_t *list, const char *head,
+                             const char *fmt, size_t *count)
+{
+    Str_t lab = STR_INIT;
+    const char *p;
+
+    for (p = str_znext(list, NULL); p != NULL; p = str_znext(list, p)) {
+        peer_label(m, p, &lab);
+        anomaly(count, head, fmt, repo_name(m, r), str_cstr(&lab));
+    }
+    str_free(&lab);
+}
+
+static size_t print_anomalies(const Map_t *m, const Col_t *cols, size_t ncols)
+{
+    Str_t name = STR_INIT;
+    const MapRepo_t *r;
+    const PorcFile_t *f;
+    const char *b;
+    size_t count = 0U;
+    size_t i;
+    size_t c;
+    size_t k;
+
+    for (i = 0U; i < m->n; i++) {
+        if (!m->v[i].ok) {
+            anomaly(&count, str_cstr(&m->v[i].label),
+                    "cannot be read (try git shared status there)");
+        }
+    }
+    if (m->truncated) {
+        anomaly(&count, "map", "more than %u repositories: the map stops here",
+                (unsigned)MAPS_MAX_REPOS);
+    }
+    for (i = 0U; i < m->n; i++) {
+        r = &m->v[i];
+        for (k = 0U; r->ok && !r->dup && (k < r->porc.n); k++) {
+            f = &r->porc.files[k];
+            if (f->invalid) {
+                str_reset(&name);
+                str_add_printable(&name, str_cstr(&f->name));
+                anomaly(&count, ".gitshared", "%s has an invalid entry '%s'",
+                        repo_name(m, r), str_cstr(&name));
+            }
+        }
+    }
+    for (c = 0U; c < ncols; c++) {
+        for (i = 0U; i < m->n; i++) {
+            r = &m->v[i];
+            f = (r->ok && !r->dup) ? porc_find(&r->porc, cols[c].id) : NULL;
+            if (f == NULL) {
+                continue;
+            }
+            peer_anomalies(m, r, f, str_cstr(&cols[c].head), &count);
+            notice_anomalies(m, r, &f->announced, str_cstr(&cols[c].head),
+                             "%s has a version announced by %s, not received "
+                             "yet (git shared update)",
+                             &count);
+            notice_anomalies(m, r, &f->strangers, str_cstr(&cols[c].head),
+                             "%s has a version announced by %s, which is not "
+                             "a peer",
+                             &count);
+            notice_anomalies(m, r, &f->to_merge, str_cstr(&cols[c].head),
+                             "%s has a version of %s to merge "
+                             "(git shared update)",
+                             &count);
+            if (strcmp(str_cstr(&f->state), "pending") == 0) {
+                anomaly(&count, str_cstr(&cols[c].head),
+                        "%s is waiting for a commit (set, link, unlink or mv)",
+                        repo_name(m, r));
+            }
+            for (b = str_znext(&f->pending_on, NULL); b != NULL;
+                 b = str_znext(&f->pending_on, b)) {
+                str_reset(&name);
+                str_add_printable(&name, b);
+                anomaly(&count, str_cstr(&cols[c].head),
+                        "%s is waiting for a commit on branch %s",
+                        repo_name(m, r), str_cstr(&name));
+            }
+            if (f->chain_missing) {
+                anomaly(&count, str_cstr(&cols[c].head),
+                        "%s is missing the version chain (git shared status)",
+                        repo_name(m, r));
+            }
+            if (f->auth_changes > 0U) {
+                anomaly(&count, str_cstr(&cols[c].head),
+                        "%s has a change of authority to accept or reject "
+                        "(git shared crown)",
+                        repo_name(m, r));
+            }
+        }
+    }
+    if (count == 0U) {
+        puts("\nno anomalies");
+    }
+    str_free(&name);
+    return count;
+}
+
+/* ------------------------------------------------------------------------
+ * main
+ * ------------------------------------------------------------------------ */
+
+/* git-shared accanto a questo eseguibile, se c'e'; altrimenti dal PATH. */
+static void core_exe(Str_t *exe)
+{
+    Str_t self = STR_INIT;
+    FILE *f;
+    size_t i;
+    size_t cut = 0U;
+
+    str_reset(exe);
+    if (sys_self_exe(&self) == GS_OK) {
+        for (i = 0U; i < self.len; i++) {
+            if ((self.buf[i] == '/') || (self.buf[i] == '\\')) {
+                cut = i + 1U;
+            }
+        }
+        str_addn(exe, self.buf, cut);
+        str_add(exe, "git-shared" EXE_SUFFIX);
+        f = (cut > 0U) ? sys_fopen(str_cstr(exe), "rb") : NULL;
+        if (f != NULL) {
+            (void)fclose(f);
+        } else {
+            str_reset(exe);
+        }
+    }
+    if (exe->len == 0U) {
+        str_add(exe, "git-shared"); /* dal PATH */
+    }
+    str_free(&self);
+}
+
+/* La pagina di aiuto nella lingua di shared.lang (come il core, D-088). */
+static void print_help(void)
+{
+    const char *args[] = { "git", "config", "--get", "shared.lang", NULL };
+    const HelpPage_t *page = NULL;
+    Str_t out = STR_INIT;
+    const char *lang = "en";
+    size_t i;
+    int code = 1;
+
+    if ((proc_capture(args, PROC_STDERR_NULL, &out, &code) == GS_OK) &&
+        (code == 0)) {
+        str_trim_eol(&out);
+        if (str_eq(&out, "it")) {
+            lang = "it";
+        }
+    }
+    for (i = 0U; i < help_page_count; i++) {
+        if ((strcmp(help_pages[i].lang, lang) == 0) ||
+            ((page == NULL) && (strcmp(help_pages[i].lang, "en") == 0))) {
+            page = &help_pages[i];
+        }
+    }
+    for (i = 0U; (page != NULL) && (page->parts[i] != NULL); i++) {
+        fputs(page->parts[i], stdout);
+    }
+    str_free(&out);
+}
+
+int main(int argc, char **argv)
+{
+    Map_t m = { NULL, 0U, 0 };
+    Str_t exe = STR_INIT;
+    Col_t *cols = NULL;
+    size_t ncols = 0U;
+    size_t c;
+    size_t i;
+    size_t shown = 0U;
+    int code = 0;
+    int unread = 0;
+    int rc = GS_EXIT_USAGE;
+
+    sys_init(&argc, &argv);
+    for (i = 1U; i < (size_t)argc; i++) {
+        if (strcmp(argv[i], "--local") == 0) {
+            /* l'unico ambito, per ora */
+        } else if (strcmp(argv[i], "-h") == 0) {
+            fputs(usage_text, stdout);
+            rc = GS_EXIT_OK;
+            goto exit;
+        } else if (strcmp(argv[i], "--help") == 0) {
+            print_help();
+            rc = GS_EXIT_OK;
+            goto exit;
+        } else {
+            fprintf(stderr, "error: %s: '%s'\n",
+                    (argv[i][0] == '-') ? "unknown option" : "unexpected argument",
+                    argv[i]);
+            fputs(usage_text, stderr);
+            goto exit;
+        }
+    }
+
+    core_exe(&exe);
+    if (map_explore(&m, str_cstr(&exe), &code) != GS_OK) {
+        /* status ha gia' detto perche' (fuori da una repo, ...) */
+        rc = (code >= GS_EXIT_FATAL) ? code : GS_EXIT_FATAL;
+        goto exit;
+    }
+    map_labels(&m);
+    cols = map_cols(&m, &ncols);
+    for (i = 0U; i < m.n; i++) {
+        shown += m.v[i].dup ? 0U : 1U;
+        unread = unread || !m.v[i].ok;
+    }
+    if (ncols == 0U) {
+        puts("No shared files in this repository.");
+        rc = GS_EXIT_OK;
+        goto exit;
+    }
+    printf("%u repositor%s, %u shared file%s, from %s\n\n", (unsigned)shown,
+           (shown == 1U) ? "y" : "ies", (unsigned)ncols, (ncols == 1U) ? "" : "s",
+           str_cstr(&m.v[0].porc.top));
+    print_matrix(&m, cols, ncols);
+    (void)print_anomalies(&m, cols, ncols);
+    rc = unread ? GS_EXIT_ERROR : GS_EXIT_OK;
+
+exit:
+    for (c = 0U; c < ncols; c++) {
+        str_free(&cols[c].head);
+    }
+    free(cols);
+    map_free(&m);
+    str_free(&exe);
+    if (fflush(stdout) != 0) {
+        rc = GS_EXIT_FATAL;
+    }
+    return rc;
+}

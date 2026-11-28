@@ -24,7 +24,7 @@ int proc_read(Proc_t *p, int delim, Str_t *rec)
     int got = 0;
 
     str_reset(rec);
-    while ((c = getc(p->out)) != EOF) {
+    while ((p->out != NULL) && ((c = getc(p->out)) != EOF)) {
         got = 1;
         if (c == delim) {
             break;
@@ -48,7 +48,8 @@ eGsErr_t proc_collect(Proc_t *p, Str_t *out, int *exit_code)
     size_t n;
 
     str_reset(out);
-    while ((n = fread(chunk, 1U, sizeof chunk, p->out)) > 0U) {
+    while ((p->out != NULL) &&
+           ((n = fread(chunk, 1U, sizeof chunk, p->out)) > 0U)) {
         str_addn(out, chunk, n);
     }
     return proc_finish(p, exit_code);

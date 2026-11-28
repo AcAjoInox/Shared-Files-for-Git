@@ -1,0 +1,236 @@
+/*
+ * porc.c - lettura di status --porcelain -z (porc.h).
+ */
+#include "porc.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "mem.h"
+
+/* Un record "<tipo> <id> <resto>": i tre pezzi, senza copiarli. */
+typedef struct {
+    const char *kw;
+    size_t kw_len;
+    const char *id;
+    size_t id_len;
+    const char *rest; /* terminato da '\0' (il NUL del record) */
+} Rec_t;
+
+static void split_rec(const char *rec, Rec_t *r)
+{
+    const char *sp = strchr(rec, ' ');
+
+    r->kw = rec;
+    r->kw_len = (sp != NULL) ? (size_t)(sp - rec) : strlen(rec);
+    r->id = (sp != NULL) ? (sp + 1) : (rec + r->kw_len);
+    sp = strchr(r->id, ' ');
+    r->id_len = (sp != NULL) ? (size_t)(sp - r->id) : strlen(r->id);
+    r->rest = (sp != NULL) ? (sp + 1) : (r->id + r->id_len);
+}
+
+static int kw_is(const Rec_t *r, const char *kw)
+{
+    return (strlen(kw) == r->kw_len) && (memcmp(r->kw, kw, r->kw_len) == 0);
+}
+
+static void file_init(PorcFile_t *f, const char *id, size_t id_len)
+{
+    size_t n = (id_len <= PORC_ID_LEN) ? id_len : PORC_ID_LEN;
+
+    memset(f, 0, sizeof *f);
+    memcpy(f->id, id, n);
+    f->id[n] = '\0';
+    str_init(&f->state);
+    str_init(&f->path);
+    str_init(&f->name);
+    str_init(&f->peer_state);
+    str_init(&f->peer_path);
+    str_init(&f->announced);
+    str_init(&f->strangers);
+    str_init(&f->to_merge);
+    str_init(&f->pending_on);
+}
+
+static void file_free(PorcFile_t *f)
+{
+    str_free(&f->state);
+    str_free(&f->path);
+    str_free(&f->name);
+    str_free(&f->peer_state);
+    str_free(&f->peer_path);
+    str_free(&f->announced);
+    str_free(&f->strangers);
+    str_free(&f->to_merge);
+    str_free(&f->pending_on);
+}
+
+/* Il file con quell'ID; con create = 1 lo aggiunge se manca. */
+static PorcFile_t *file_get(PorcRepo_t *r, const char *id, size_t id_len,
+                            int create)
+{
+    PorcFile_t *f = NULL;
+    size_t i;
+
+    for (i = 0U; (i < r->n) && (f == NULL); i++) {
+        if ((strlen(r->files[i].id) == id_len) &&
+            (memcmp(r->files[i].id, id, id_len) == 0)) {
+            f = &r->files[i];
+        }
+    }
+    if ((f == NULL) && (create != 0)) {
+        r->files = xrealloc(r->files, (r->n + 1U) * sizeof *r->files);
+        f = &r->files[r->n];
+        r->n++;
+        file_init(f, id, id_len);
+    }
+    return f;
+}
+
+/* Primo campo di s (fino allo spazio) in out; ritorna il resto. */
+static const char *first_field(const char *s, Str_t *out)
+{
+    const char *sp = strchr(s, ' ');
+    size_t n = (sp != NULL) ? (size_t)(sp - s) : strlen(s);
+
+    str_reset(out);
+    str_addn(out, s, n);
+    return (sp != NULL) ? (sp + 1) : (s + n);
+}
+
+static void parse_file_line(PorcFile_t *f, const char *rest)
+{
+    Str_t mode = STR_INIT;
+
+    rest = first_field(rest, &f->state);
+    rest = first_field(rest, &mode);
+    f->suspended = str_eq(&mode, "suspended");
+    str_reset(&f->path);
+    str_add(&f->path, rest);
+    str_free(&mode);
+}
+
+static void parse_rec(PorcRepo_t *r, const char *rec)
+{
+    Rec_t x;
+    PorcFile_t *f;
+    Str_t field = STR_INIT;
+    const char *rest;
+
+    if (strncmp(rec, "# repo ", 7U) == 0) {
+        str_reset(&r->top);
+        str_add(&r->top, rec + 7);
+        goto exit;
+    }
+    if (strncmp(rec, "# branch ", 9U) == 0) {
+        str_reset(&r->branch);
+        str_add(&r->branch, rec + 9);
+        goto exit;
+    }
+    if (strcmp(rec, "# detached") == 0) {
+        r->detached = 1;
+        goto exit;
+    }
+    if (rec[0] == '#') {
+        goto exit; /* altre intestazioni: non servono */
+    }
+    split_rec(rec, &x);
+    if (x.id_len == 0U) {
+        goto exit;
+    }
+    /* La riga file viene per prima (patto D-119); le altre la seguono. */
+    f = file_get(r, x.id, x.id_len, kw_is(&x, "file") || kw_is(&x, "invalid"));
+    if (f == NULL) {
+        goto exit;
+    }
+    if (kw_is(&x, "file")) {
+        parse_file_line(f, x.rest);
+    } else if (kw_is(&x, "invalid")) {
+        f->invalid = 1;
+        str_reset(&f->name);
+        str_add(&f->name, x.rest);
+    } else if (kw_is(&x, "name")) {
+        str_reset(&f->name);
+        str_add(&f->name, x.rest);
+    } else if (kw_is(&x, "tip")) {
+        (void)first_field(x.rest, &field);
+        if (field.len <= PORC_OID_MAX) {
+            memcpy(f->tip, str_cstr(&field), field.len + 1U);
+        }
+    } else if (kw_is(&x, "peer")) {
+        rest = first_field(x.rest, &field);
+        str_addz(&f->peer_state, str_cstr(&field));
+        str_addz(&f->peer_path, rest);
+    } else if (kw_is(&x, "announced")) {
+        str_addz(&f->announced, x.rest);
+    } else if (kw_is(&x, "stranger")) {
+        str_addz(&f->strangers, x.rest);
+    } else if (kw_is(&x, "to-merge")) {
+        str_addz(&f->to_merge, x.rest);
+    } else if (kw_is(&x, "pending-on")) {
+        str_addz(&f->pending_on, x.rest);
+    } else if (kw_is(&x, "chain-missing")) {
+        f->chain_missing = 1;
+    } else if (kw_is(&x, "auth-change")) {
+        f->auth_changes++;
+    } else {
+        /* riga che la mappa non usa, o sconosciuta: si ignora */
+    }
+
+exit:
+    str_free(&field);
+}
+
+int porc_parse(const char *buf, size_t len, PorcRepo_t *r)
+{
+    static const char head[] = "# porcelain 1";
+    const char *p = buf;
+    const char *end = buf + len;
+    const char *nul;
+    Str_t rec = STR_INIT;
+    int ok = 0;
+
+    while (p < end) {
+        nul = memchr(p, '\0', (size_t)(end - p));
+        str_reset(&rec);
+        str_addn(&rec, p, (nul != NULL) ? (size_t)(nul - p) : (size_t)(end - p));
+        if (ok == 0) {
+            ok = str_eq(&rec, head);
+            if (ok == 0) {
+                break; /* la prima riga dice il formato */
+            }
+        } else {
+            parse_rec(r, str_cstr(&rec));
+        }
+        p = (nul != NULL) ? (nul + 1) : end;
+    }
+    str_free(&rec);
+    return ok && (r->top.len > 0U);
+}
+
+void porc_free(PorcRepo_t *r)
+{
+    size_t i;
+
+    for (i = 0U; i < r->n; i++) {
+        file_free(&r->files[i]);
+    }
+    free(r->files);
+    r->files = NULL;
+    r->n = 0U;
+    str_free(&r->top);
+    str_free(&r->branch);
+}
+
+const PorcFile_t *porc_find(const PorcRepo_t *r, const char *id)
+{
+    const PorcFile_t *f = NULL;
+    size_t i;
+
+    for (i = 0U; (i < r->n) && (f == NULL); i++) {
+        if (strcmp(r->files[i].id, id) == 0) {
+            f = &r->files[i];
+        }
+    }
+    return f;
+}

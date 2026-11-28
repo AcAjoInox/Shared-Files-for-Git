@@ -3,14 +3,25 @@
  *
  * git lancia questo eseguibile per "git shared <args>" (§6.1). Qui si
  * gestiscono le opzioni comuni e si passa il controllo al sottocomando.
+ *
+ * Strati sopra il core (D-124): un sottocomando che non c'e' qui si cerca
+ * come eseguibile git-shared-<nome> nel PATH, come fa git con git-<nome>
+ * ("git shared maps" -> git-shared-maps). Il core non li conosce.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cmd.h"
 #include "err.h"
+#include "mem.h"
 #include "msg.h"
+#include "proc.h"
+#include "str.h"
 #include "sys.h"
+
+/* Lunghezza massima del nome di uno strato (git-shared-<nome>). */
+#define EXT_NAME_MAX 64U
 
 typedef int (*cmd_fn_t)(int argc, char **argv);
 
@@ -55,6 +66,55 @@ static const CmdDef_t *find_command(const char *name)
     return found;
 }
 
+/* 1 se name puo' essere uno strato: minuscole, cifre e '-', non in
+ * testa. Niente separatori ne' punti: si cerca solo nel PATH. */
+static int ext_name_ok(const char *name)
+{
+    size_t i;
+    int ok = (name[0] >= 'a') && (name[0] <= 'z');
+
+    for (i = 0U; ok && (name[i] != '\0'); i++) {
+        ok = (i < EXT_NAME_MAX) &&
+             (((name[i] >= 'a') && (name[i] <= 'z')) ||
+              ((name[i] >= '0') && (name[i] <= '9')) || (name[i] == '-'));
+    }
+    return ok;
+}
+
+/*
+ * D-124: lancia git-shared-<argv[1]> dal PATH con gli argomenti che
+ * seguono, con stdin, stdout e stderr di questo processo, e ne restituisce
+ * il codice di uscita. -1 se non c'e'.
+ */
+static int run_extension(int argc, char **argv)
+{
+    const char **args;
+    Str_t exe = STR_INIT;
+    Proc_t p;
+    int code = -1;
+    int i;
+
+    if (!ext_name_ok(argv[1])) {
+        return -1;
+    }
+    str_addf(&exe, "git-shared-%s", argv[1]);
+    args = (const char **)xmalloc((size_t)argc * sizeof *args);
+    args[0] = str_cstr(&exe);
+    for (i = 2; i < argc; i++) {
+        args[i - 1] = argv[i];
+    }
+    args[argc - 1] = NULL;
+    (void)fflush(stdout);
+    if (proc_start(&p, args, PROC_STDIO_INHERIT) == GS_OK) {
+        if (proc_finish(&p, &code) != GS_OK) {
+            code = GS_EXIT_FATAL;
+        }
+    }
+    free(args);
+    str_free(&exe);
+    return code;
+}
+
 int main(int argc, char **argv)
 {
     static char help_name[] = "help";
@@ -76,6 +136,11 @@ int main(int argc, char **argv)
     }
     cmd = find_command(argv[1]);
     if (cmd == NULL) {
+        rc = run_extension(argc, argv);
+        if (rc >= 0) {
+            goto exit; /* uno strato: il suo codice di uscita */
+        }
+        rc = GS_EXIT_USAGE;
         msg_error(MSG_ERR_UNKNOWN_CMD, argv[1]);
         fputs(msg(MSG_USAGE_MAIN), stderr);
         goto exit;

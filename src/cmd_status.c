@@ -23,6 +23,12 @@
  * completi e date in secondi dal 1970; al piu' un campo libero (nome, path,
  * URL), sempre l'ultimo. Con -z ogni riga finisce con NUL. Il calcolo e'
  * lo stesso: cambia solo la stampa.
+ *
+ * --no-receive (D-123): nessuna scrittura nella repo. Niente ricezione
+ * (receive_peek al posto di receive_entry: gli avvisi diventano righe
+ * announced, stranger, to-merge), niente completamento delle attese,
+ * shared.selfPath non scritto, catena assente non ricostruita. Per chi
+ * guarda le repo degli altri: git-shared-maps.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -504,6 +510,7 @@ int cmd_status(int argc, char **argv)
     int suspended;
     int with_peers = 0;
     int with_remote = 0;
+    int no_receive = 0;
     int received;
     Received_t rv = RECEIVED_INIT;
     StateInfo_t si;
@@ -517,6 +524,8 @@ int cmd_status(int argc, char **argv)
             with_peers = 1;
         } else if (strcmp(argv[i], "--remote") == 0) {
             with_remote = 1;
+        } else if (strcmp(argv[i], "--no-receive") == 0) {
+            no_receive = 1;
         } else if ((strcmp(argv[i], "--porcelain") == 0) ||
                    (strcmp(argv[i], "--porcelain=1") == 0)) {
             s_porc = 1;
@@ -534,6 +543,12 @@ int cmd_status(int argc, char **argv)
             goto exit;
         }
     }
+    if (no_receive && with_remote) {
+        msg_error(MSG_ERR_NO_RECEIVE_REMOTE);
+        fputs(msg(MSG_USAGE_STATUS), stderr);
+        rc = GS_EXIT_USAGE;
+        goto exit;
+    }
     err = repo_open(&repo);
     if (err != GS_OK) {
         msg_fatal((err == GS_ERR_NOT_REPO)  ? MSG_ERR_NOT_REPO
@@ -548,11 +563,15 @@ int cmd_status(int argc, char **argv)
     }
     batch_open = 1;
     rc = GS_EXIT_OK;
-    if (cmd_complete(&repo, &batch, 1) != GS_OK) {
-        msg_error(MSG_ERR_PENDING);
-        rc = GS_EXIT_ERROR; /* si mostra comunque lo stato */
+    if (no_receive) {
+        /* niente da scrivere: attese e selfPath restano come sono */
+    } else {
+        if (cmd_complete(&repo, &batch, 1) != GS_OK) {
+            msg_error(MSG_ERR_PENDING);
+            rc = GS_EXIT_ERROR; /* si mostra comunque lo stato */
+        }
+        repo_check_self(&repo);
     }
-    repo_check_self(&repo);
     if (s_porc != 0) {
         sys_stdout_binary(); /* solo LF, anche su Windows */
         porc_header(&repo);
@@ -625,7 +644,9 @@ int cmd_status(int argc, char **argv)
              * Una catena assente la segnala lo stato. */
             received = e->in_config && (e->pending == SHARED_PENDING_NONE) &&
                        (e->id[0] != '\0') &&
-                       (receive_entry(&repo, e, &batch, 0, &rv) == GS_OK);
+                       ((no_receive ? receive_peek(&repo, e, &batch, &rv)
+                                    : receive_entry(&repo, e, &batch, 0, &rv)) ==
+                        GS_OK);
             if (state_derive(&repo, e, &batch, &st, &si) != GS_OK) {
                 msg_fatal(MSG_ERR_PROC, "git");
                 rc = GS_EXIT_FATAL;

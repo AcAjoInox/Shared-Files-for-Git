@@ -284,11 +284,18 @@ eGsErr_t proc_start(Proc_t *p, const char *const argv[], unsigned flags)
 
     /* Le estremita' del padre non sono ereditabili: un figlio avviato dopo
      * non le riceve, e chiudere le nostre basta a dare la fine dei dati. */
-    if (!CreatePipe(&out_rd, &out_wr, &sa, 65536U)) { /* vedi proc_exited */
+    if ((flags & PROC_STDIO_INHERIT) != 0U) {
+        /* i descrittori del padre, in copie ereditabili (D-124) */
+        out_wr = inheritable(GetStdHandle(STD_OUTPUT_HANDLE));
+        in_rd = inheritable(GetStdHandle(STD_INPUT_HANDLE));
+    } else if (!CreatePipe(&out_rd, &out_wr, &sa, 65536U)) { /* vedi proc_exited */
         goto exit;
+    } else {
+        (void)SetHandleInformation(out_rd, HANDLE_FLAG_INHERIT, 0);
     }
-    (void)SetHandleInformation(out_rd, HANDLE_FLAG_INHERIT, 0);
-    if ((flags & PROC_STDIN_PIPE) != 0U) {
+    if ((flags & PROC_STDIO_INHERIT) != 0U) {
+        /* gia' fatto */
+    } else if ((flags & PROC_STDIN_PIPE) != 0U) {
         if (!CreatePipe(&in_rd, &in_wr, &sa, 0)) {
             goto exit;
         }
@@ -296,7 +303,8 @@ eGsErr_t proc_start(Proc_t *p, const char *const argv[], unsigned flags)
     } else {
         in_rd = open_null();
     }
-    if ((flags & PROC_STDERR_OUT) != 0U) {
+    if (((flags & PROC_STDERR_OUT) != 0U) &&
+        ((flags & PROC_STDIO_INHERIT) == 0U)) {
         errh = NULL; /* hStdError = out_wr, chiusa sotto */
     } else if ((flags & PROC_STDERR_NULL) != 0U) {
         errh = open_null();
@@ -309,7 +317,7 @@ eGsErr_t proc_start(Proc_t *p, const char *const argv[], unsigned flags)
     si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdInput = in_rd;
     si.hStdOutput = out_wr;
-    si.hStdError = ((flags & PROC_STDERR_OUT) != 0U) ? out_wr : errh;
+    si.hStdError = (errh == NULL) ? out_wr : errh;
     if ((flags & PROC_CLEAN_ENV) != 0U) {
         wenv = clean_env_block();
     }
@@ -321,9 +329,11 @@ eGsErr_t proc_start(Proc_t *p, const char *const argv[], unsigned flags)
     (void)CloseHandle(pi.hThread);
     child = pi.hProcess;
 
-    p->out = wrap_handle(&out_rd, _O_RDONLY, "rb");
-    if (p->out == NULL) {
-        goto exit;
+    if ((flags & PROC_STDIO_INHERIT) == 0U) {
+        p->out = wrap_handle(&out_rd, _O_RDONLY, "rb");
+        if (p->out == NULL) {
+            goto exit;
+        }
     }
     if (in_wr != NULL) {
         p->in = wrap_handle(&in_wr, _O_WRONLY, "wb");
@@ -369,8 +379,10 @@ eGsErr_t proc_finish(Proc_t *p, int *exit_code)
     eGsErr_t err = GS_ERR_PROC;
 
     proc_close_in(p);
-    (void)fclose(p->out);
-    p->out = NULL;
+    if (p->out != NULL) {
+        (void)fclose(p->out);
+        p->out = NULL;
+    }
     if (WaitForSingleObject(h, INFINITE) != WAIT_OBJECT_0) {
         goto exit;
     }

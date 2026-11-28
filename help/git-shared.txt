@@ -44,6 +44,11 @@ COMMANDS
     lang       choose the language of the manual: en or it
     hook       install the hooks (set and link do it by themselves)
 
+    Separate programs, installed next to git-shared, add commands of
+    their own: 'git shared <name>' runs git-shared-<name> from the PATH,
+    as git does with git-<name>.
+    maps       show the repositories that share files with this one
+
     Each command has its own page:
         git shared <command> --help
     and a short summary of its options:

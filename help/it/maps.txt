@@ -1,0 +1,65 @@
+GIT-SHARED-MAPS(1)
+
+NOME
+    git shared maps - mostra le repository che condividono file con questa
+
+SINTASSI
+    git shared maps [--local]
+
+DESCRIZIONE
+    Parte da questa repository e segue i peer di ogni file shared, poi i
+    peer dei peer, e mostra quello che ha trovato: una tabella con una
+    riga per repository e una colonna per file, e sotto quello che non
+    va.
+
+    Ogni cella e' lo stato del file in quella repository, come lo dice
+    'git shared status' (aligned, to-apply, to-publish, diverged...),
+    seguito dalla sua ultima versione, il nome breve che mostra 'git
+    shared log': due repository con lo stesso nome hanno la stessa
+    versione. "-" vuol dire che la repository non condivide quel file,
+    "?" che non si e' potuta leggere. La riga segnata con * e' questa
+    repository; le altre sono mostrate rispetto a lei.
+
+    Sotto la tabella, le anomalie (in inglese, come le stampa il
+    comando):
+
+    does not list it back una repository elenca l'altra come peer, ma
+                          non viceversa: un avviso perso, oppure l'altra
+                          non vuole essere un peer
+    no longer exists      il path di un peer non c'e' piu'
+                          (git shared prune)
+    no longer shares      il peer ha smesso di condividere il file
+                          (git shared prune)
+    not received yet      una versione annunciata da un peer che aspetta
+                          ancora (git shared update)
+    not a peer            una versione annunciata da una repository che
+                          non e' tra i peer
+    to merge              una versione di un peer da unire
+                          (git shared update)
+    waiting for a commit  un set, link, unlink o mv non ancora committato
+    missing the version chain
+                          mancano le versioni del file
+    change of authority   un cambio di autorita' remoto da accettare o
+                          rifiutare (git shared crown)
+    invalid entry         una voce di .gitshared che non si legge
+
+    maps non cambia nulla, ne' in questa repository ne' nelle altre: non
+    riceve le versioni annunciate e non completa i comandi in attesa,
+    quindi mostra com'e' ogni repository adesso. In ognuna lancia 'git
+    shared status --porcelain --peers --no-receive', e non usa mai la
+    rete.
+
+    maps e' un programma a parte, git-shared-maps, installato accanto a
+    git-shared: git shared lo lancia per 'git shared maps'.
+
+OPZIONI
+    --local
+        Le repository su questa macchina, raggiunte attraverso i peer.
+        E' il valore predefinito e, per ora, l'unica scelta.
+
+CODICI DI USCITA
+    0 se la mappa e' completa, 1 se una repository non si e' potuta
+    leggere, 128 se non si legge questa repository, 129 uso sbagliato.
+
+VEDI ANCHE
+    git shared status --help, git shared prune --help

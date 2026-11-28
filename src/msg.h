@@ -66,6 +66,7 @@ typedef enum {
     MSG_ERR_DEST_SHARED,     /* path, nome */
     MSG_ERR_ADOPT_NOT_SHARED, /* path */
     MSG_ERR_FORCE_MERGE,
+    MSG_ERR_NO_RECEIVE_REMOTE,
     MSG_ERR_LINK_NO_BASE,    /* path */
     MSG_ERR_MV_SAME,         /* path */
     MSG_ERR_MV_NO_DIR,       /* cartella */

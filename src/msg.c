@@ -27,6 +27,10 @@ static const char *const msg_en[] = {
         "    lang      choose the language of the manual: en or it\n"
         "    help      show the manual\n"
         "\n"
+        "Other commands come from separate programs in the PATH:\n"
+        "'git shared <name>' runs git-shared-<name>, for example\n"
+        "'git shared maps' (git-shared-maps).\n"
+        "\n"
         "'git shared <command> -h' shows the options of a command.\n"
         "\n"
         "The manual:\n"
@@ -147,14 +151,16 @@ static const char *const msg_en[] = {
         "    --theirs          finish the merge taking the other version\n"
         "    --abort           give up the merge in progress\n",
     [MSG_USAGE_STATUS] =
-        "usage: git shared status [--peers] [--remote] [--porcelain] [-z]\n"
+        "usage: git shared status [--peers] [--remote | --no-receive]\n"
+        "                         [--porcelain] [-z]\n"
         "\n"
         "Show the state of each shared file.\n"
         "\n"
-        "    --peers      also show whether each peer has the same version\n"
-        "    --remote     first get the latest versions from the creators\n"
-        "    --porcelain  stable output for scripts, one line per fact\n"
-        "    -z           like --porcelain, each line ending with NUL\n",
+        "    --peers       also show whether each peer has the same version\n"
+        "    --remote      first get the latest versions from the creators\n"
+        "    --no-receive  change nothing here: announced versions stay notes\n"
+        "    --porcelain   stable output for scripts, one line per fact\n"
+        "    -z            like --porcelain, each line ending with NUL\n",
     [MSG_USAGE_PUSH] =
         "usage: git shared push [<remote>] [--] [<path>]\n"
         "\n"
@@ -289,6 +295,8 @@ static const char *const msg_en[] = {
     [MSG_ERR_ADOPT_NOT_SHARED] =
         "'%s' is not shared here: --adopt is not needed",
     [MSG_ERR_FORCE_MERGE] = "-f and --merge cannot be used together",
+    [MSG_ERR_NO_RECEIVE_REMOTE] =
+        "--no-receive and --remote cannot be used together",
     [MSG_ERR_LINK_NO_BASE] =
         "'%s' already exists and has nothing in common with the shared "
         "file: use --merge to link it and merge them with 'git shared "

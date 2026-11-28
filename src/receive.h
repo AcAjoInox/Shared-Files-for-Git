@@ -115,6 +115,19 @@ eGsErr_t receive_restore_chain(const SharedEntry_t *e, GitBatch_t *b, Oid_t *t);
 eGsErr_t receive_pending_auth(const Repo_t *r, const SharedEntry_t *e,
                               GitBatch_t *b, Received_t *rv);
 
+/*
+ * status --no-receive (D-123): come receive_entry, ma senza fetch e senza
+ * cambiare nulla (ref, avvisi, config, catena assente non ricostruita).
+ * Riempie gli stessi campi di Received_t con quello che la ricezione
+ * troverebbe: missing = repo che hanno annunciato una versione non
+ * ancora in T (non arrivata, oppure arrivata e che farebbe avanzare T);
+ * strangers = repo non peer con una versione non arrivata; to_merge =
+ * versioni presenti da unire; changes come receive_pending_auth. T non
+ * avanza (advanced = 0). GS_ERR_GIT se la catena non c'e'.
+ */
+eGsErr_t receive_peek(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                      Received_t *rv);
+
 /* Quanti cambi di autorita' aspettano una decisione (rejected = 0). */
 size_t receive_pending_changes(const Received_t *rv);
 

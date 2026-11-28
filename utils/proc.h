@@ -40,6 +40,11 @@ typedef struct {
 /* Lo stderr del figlio va nella stessa pipe dello stdout: il padre
  * raccoglie tutto il testo di un figlio insieme (update --peers, D-115). */
 #define PROC_STDERR_OUT  0x8U
+/* Il figlio usa stdin, stdout e stderr del padre: p->out resta NULL e si
+ * attende con proc_finish (git-shared-<nome>, D-124). Esclude gli altri
+ * flag sui descrittori. Un programma che non si trova fa fallire
+ * proc_start anche su POSIX, dove l'exec avviene dopo il fork. */
+#define PROC_STDIO_INHERIT 0x10U
 
 /* Variabili tolte da PROC_CLEAN_ENV; l'elenco termina con NULL. */
 extern const char *const proc_repo_env[];

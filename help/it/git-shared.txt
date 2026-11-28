@@ -44,6 +44,11 @@ COMANDI
     lang       sceglie la lingua del manuale: en o it
     hook       installa gli hook (set e link lo fanno da soli)
 
+    Programmi a parte, installati accanto a git-shared, aggiungono
+    comandi propri: 'git shared <nome>' lancia git-shared-<nome> dal
+    PATH, come fa git con git-<nome>.
+    maps       mostra le repository che condividono file con questa
+
     Ogni comando ha la sua pagina:
         git shared <comando> --help
     e un breve riassunto delle opzioni:

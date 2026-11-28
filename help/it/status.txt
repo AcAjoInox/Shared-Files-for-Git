@@ -4,7 +4,7 @@ NOME
     git shared status - mostra lo stato di ogni file shared
 
 SINTASSI
-    git shared status [--peers] [--remote] [--porcelain] [-z]
+    git shared status [--peers] [--remote | --no-receive] [--porcelain] [-z]
 
 DESCRIZIONE
     Mostra ogni file shared con path, ID, stato e cosa fare. Gli stati
@@ -88,6 +88,14 @@ OPZIONI
         condiviso attraverso un remoto, un fetch per creatore, come pull,
         ma senza applicare nulla. Se un creatore non risponde lo dice una
         nota, e lo stato si ricava dall'ultima versione vista.
+
+    --no-receive
+        Non cambia nulla in questa repository: le versioni annunciate non
+        si ricevono (restano come note: non ancora ricevuta, da unire),
+        i comandi in attesa non si completano e una catena delle
+        versioni mancante non si ricostruisce. Mostra com'e' la
+        repository adesso, per un programma che guarda le repository
+        degli altri, come 'git shared maps'. Non con --remote.
 
     --porcelain, --porcelain=1
         Scrive le stesse informazioni per un programma, in un formato che
