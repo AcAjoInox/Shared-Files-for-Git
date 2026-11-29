@@ -114,7 +114,7 @@ I peer lavorano in parallelo. In ognuno si applica solo una versione nuova su un
 | `git shared crown [<remote>] <file>` | Remoto (beta): sposta l'autorità del file su un altro remoto (di default il tuo `origin`), il creatore resta; `--restore` torna al creatore, `--accept` / `--reject` decidono un cambio ricevuto |
 | `git shared verify [--strict] [--creator <url>] [<file>...]` | Remoto (beta), per la CI: codice 1 se un file shared del commit è stato modificato su una versione vecchia (vedi [Il controllo nella CI](#il-controllo-nella-ci-git-shared-verify)) |
 | `git shared branch <file> [-a\|-rm <branch>]` | Sceglie i branch su cui il file è shared; sugli altri è un file normale |
-| `git shared prune [-n] [--one-way]` | Toglie i peer cancellati o che non condividono più il file; con `--one-way`, anche quelli che non elencano questo repository |
+| `git shared prune [-n] [--one-way]` | Toglie i peer cancellati o che non condividono più il file; con `--one-way`, anche quelli che non elencano questa repo |
 | `git shared relocate [--copy]` | Avvisa i peer che la repo è stata spostata o copiata |
 | `git shared lang [en\|it]` | Lingua del manuale |
 
@@ -227,7 +227,7 @@ git shared push
 git shared pull -c
 ```
 
-Chi non può scrivere sul creatore è un lettore: la sua versione resta da lui, in locale e sul suo remote, e git shared non la consegna. Per proporre una modifica, il lettore apre una pull request sul repository dell'autorità, come per qualunque altro file di quel repository; dopo il merge, `git shared publish` (a mano o dalla CI) ne fa una versione nuova. Manca ancora il supporto a: collegare per nome, le firme.
+Chi non può scrivere sul creatore è un lettore: la sua versione resta da lui, in locale e sul suo remote, e git shared non la consegna. Per proporre una modifica, il lettore apre una pull request sulla repository dell'autorità, come per qualunque altro file di quella repository; dopo il merge, `git shared publish` (a mano o dalla CI) ne fa una versione nuova. Manca ancora il supporto a: collegare per nome, le firme.
 
 ### Quando il creatore sparisce
 
@@ -235,7 +235,7 @@ Il creatore non cambia mai: è l'identità del file. Può capitare però che la 
 
 Tre regole lo fanno funzionare:
 
-- **Gli eredi si conoscono prima.** Le prime due repo che fanno push del file sull'autorità dal proprio remote, e che hanno i permessi per scrivere, diventano i suoi **eredi** (Adamo ed Eva). I loro indirizzi viaggiano nella storia delle versioni, quindi ogni repository li conosce prima che servano, e `git shared status` li elenca. I due eredi sono di **casate** diverse: una casata è un proprietario su un hosting, per esempio `github.com/tu/A` e `github.com/tu/B` sono una casata, e di solito spariscono insieme (es. caso di eliminazione di un account). Ogni nuovo sovrano ha i suoi eredi allo stesso modo. Per escludere il tuo remote dagli eredi: `git config shared.heir false`.
+- **Gli eredi si conoscono prima.** Le prime due repo che fanno push del file sull'autorità dal proprio remote, e che hanno i permessi per scrivere, diventano i suoi **eredi** (Adamo ed Eva). I loro indirizzi viaggiano nella storia delle versioni, quindi ogni repository li conosce prima che servano, e `git shared status` li elenca. I due eredi sono di **casate** diverse: una casata è un proprietario su un hosting, per esempio `github.com/tu/A` e `github.com/tu/B` sono una casata, e di solito spariscono insieme (per esempio quando un account viene cancellato). Ogni nuovo sovrano ha i suoi eredi allo stesso modo. Per escludere il tuo remote dagli eredi: `git config shared.heir false`.
 - **Decide l'utente.** Non si può distinguere un remoto sparito da uno che momentaneamente non risponde, quindi nessun remoto diventa autorità da solo. Quando l'autorità smette di rispondere, `push` dice a un erede che può prenderne il posto con `git shared crown <file>` (senza remoto, `crown` incorona il tuo `origin`).
 - **Gli altri trovano il nuovo sovrano da soli.** `git shared pull` prova l'autorità, poi gli eredi nell'ordine di successione. Quando uno di loro si è incoronato, `pull` lo segue senza chiedere, perché quell'erede è scritto nella storia che il lettore ha già.
 
@@ -288,7 +288,7 @@ verify non cambia nulla nella repository e non ha bisogno di `link`: funziona ne
 | è dichiarato in `.gitshared` ma manca nel commit | **fallisce** |
 | non si può controllare (nessuna catena su `origin`, autorità irraggiungibile o privata) | ok, con un avviso; **fallisce** con `--strict` |
 
-Un cambio di autorità (`git shared crown`) si segue anche se nessuno l'ha accettato nella tua repository, altrimenti la CI lavorerebbe con una versione che non aggiorna più; un avviso nomina allora la nuova autorità, perché tu decida successivamnete con `git shared crown --accept` o `--reject` prima di aggiornare.
+Un cambio di autorità (`git shared crown`) si segue anche se nessuno l'ha accettato nella tua repository, altrimenti la CI lavorerebbe con una versione che non si aggiorna più; un avviso nomina allora la nuova autorità, perché tu decida successivamente con `git shared crown --accept` o `--reject` prima di aggiornare.
 
 Cosa serve al tuo progetto:
 

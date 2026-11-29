@@ -230,7 +230,7 @@ git shared push
 git shared pull -c
 ```
 
-Who cannot write to the creator is a reader: their version stays with them, locally and on their own remote, and git shared does not deliver it. To propose a change, a reader opens a pull request on the authority's repository, like for any other file there; after the merge, `git shared publish` (by hand or from CI) makes it a new version. Not supported yet: linking by name, signatures.
+Whoever cannot write to the creator is a reader: their version stays with them, locally and on their own remote, and git shared does not deliver it. To propose a change, a reader opens a pull request on the authority's repository, like for any other file there; after the merge, `git shared publish` (by hand or from CI) makes it a new version. Not supported yet: linking by name, signatures.
 
 ### When the creator is gone
 
@@ -260,7 +260,7 @@ sequenceDiagram
     H->>Y: the new versions
 ```
 
-The order of succession is that of an inheritance: first the heirs of the authority, then its brothers, then up the tree to the creator.
+The order of succession is that of an inheritance: first the heirs of the authority, then its siblings, then up the tree to the creator.
 
 ```mermaid
 flowchart TD
