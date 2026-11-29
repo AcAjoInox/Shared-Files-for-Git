@@ -5,11 +5,11 @@
 
 Un **file condiviso** in più repository Git™, sempre allineato.
 
-Un header comune, un file di configurazione, uno script: spesso servono a più progetti, e copiarli a mano porta prima o poi a copie diverse. `git shared` è un'estensione di git che tiene **lo stesso file allineato in più repository**. Modifichi il file in un progetto qualsiasi e lo pubblichi; gli altri progetti vengono a sapere che c'è una versione nuova e la adottano quando vogliono, con un comando.
+Un header comune, un file di configurazione, uno script: spesso servono a più progetti, e copiarli a mano porta prima o poi a copie divergenti. `git shared` è un'estensione di git che mantiene **lo stesso file allineato in più repository**. Modifichi il file in un progetto qualsiasi e lo pubblichi; gli altri progetti vengono a conoscenza che esiste una versione nuova e la adottano quando vogliono, con un comando.
 
-Il file resta un file normale: chi usa la repo senza l'estensione lo vede, lo compila e lo usa come sempre.
+Il file resta un file normale: chi usa la repo senza l'estensione installata lo vede, lo compila e lo usa come sempre.
 
-> **Stato:** prima versione, tra repository sulla **stessa macchina**. L'uso tra repository remote (GitHub, GitLab) è in **beta**: vedi [Repository remote](#repository-remote-beta).
+> **Stato:** prima versione, sharing tra repository sulla **stessa macchina**. L'uso tra repository remote (GitHub, GitLab) è in **beta**: vedi [Repository remote](#repository-remote-beta).
 
 ## Installazione
 
@@ -28,14 +28,14 @@ Se `git shared` non viene trovato, aggiungi quella cartella al `PATH`. Su Window
 ## In due minuti
 
 ```bash
-# Progetto A: dichiaro shared l'header
+# Progetto A: dichiaro shared un header file
 cd ~/progetti/A
 git shared set include/common.h
 git commit -m "common.h diventa shared"
 
 # Progetto B: lo collego (il path può essere diverso)
 cd ~/progetti/B
-git shared link ~/progetti/A/include/common.h inc/common.h
+git shared link ~/progetti/A/include/common.h inc/common.h # il file è copiato fisicamente in B.
 git commit -m "collego common.h"      # da qui A e B si conoscono
 
 # In B modifico l'header e pubblico
@@ -44,7 +44,7 @@ git shared publish                    # A riceve un avviso
 
 # In A adotto la versione nuova
 cd ~/progetti/A
-git shared status                     # common.h: versione nuova da applicare
+git shared status                     # opzionale, common.h: notifica versione nuova da applicare
 git shared update
 git commit -m "aggiorno common.h"
 ```
@@ -73,7 +73,7 @@ git shared update ../A include/common.h   # solo common.h (path relativo ad A)
 
 Il primo argomento è una cartella, quindi è la repo da aggiornare: è come `git -C ../A shared update`. Senza `-c` resta da fare il commit in A.
 
-**Tutte le repo insieme.** Con `--peers` aggiorni questa repo e tutti i peer dei suoi file, e in ognuna fai il commit:
+**Tutte le repo insieme.** Con `--peers` aggiorni questa repo e tutti i peer dei suoi file, commit incluso:
 
 ```bash
 # Da B, dopo il publish: A e ogni altro peer passano alla versione nuova
@@ -95,7 +95,7 @@ I peer lavorano in parallelo. In ognuno si applica solo una versione nuova su un
 2. **Decidi tu quando.** Si pubblica solo con `git shared publish`, e i comandi non fanno commit da soli. Con `-c` o `-m "messaggio"` committano subito, e così `update --peers` in ogni repo, ma solo il file shared e `.gitshared`: il resto dello staging non entra nel commit.
 3. **Il tuo lavoro non si perde.** `update` non sovrascrive modifiche non committate, nemmeno quelle in staging. Per forzare serve `-f`.
 4. **Nessuna modifica viene scartata.** Se due repo modificano il file ognuna per conto suo, `update` unisce le versioni come `git merge`. In caso di conflitto risolvi i marker, fai `git add` e rilanci `git shared update`, oppure tieni una delle due versioni, intera, con `git shared update --ours` o `--theirs`. Un file binario non si unisce mai: il file resta la tua versione e scegli con `--ours` o `--theirs`. Per rinunciare c'è `git shared update --abort`.
-5. **Nessun blocco.** Puoi modificare il file anche se la tua copia è indietro: il file risulta *divergente* e `update` unisce.
+5. **Nessun blocco.** Puoi modificare il file anche se la tua copia è indietro per tua scelta: il file risulta *divergente* e, nel caso lo volessi, `update` unisce.
 
 ## I comandi
 
@@ -137,7 +137,7 @@ Ogni comando ha la sua pagina: `git shared <comando> --help`. Le stesse pagine s
 
 ## La mappa: git shared maps
 
-Quando un file è condiviso da tante repo, `git shared maps` mostra il quadro intero da dove sei. Parte da questa repo, segue i peer di ogni file shared, poi i peer dei peer, e stampa una riga per repo e una colonna per file: lo stato del file lì e la sua ultima versione, il nome breve che mostra `git shared log`. Due repo con lo stesso nome hanno la stessa versione; `-` vuol dire che la repo non condivide quel file.
+Quando un file è condiviso da tante repo, `git shared maps` mostra il quadro intero della situazione. Parte da questa repo, segue i peer di ogni file shared, poi i peer dei peer, e stampa una riga per repo e una colonna per file: lo stato del file lì e la sua ultima versione, il nome breve che mostra `git shared log`. Due repo con lo stesso nome hanno la stessa versione; `-` vuol dire che la repo non condivide quel file.
 
 ```
 $ git shared maps --local
@@ -153,9 +153,9 @@ anomalies:
   common.h: ../C has a version announced by ../B, not received yet (git shared update)
 ```
 
-Sotto la tabella elenca quello che non va: un peer che non elenca l'altro in risposta, un peer che non esiste più o non condivide più il file (`git shared prune`), versioni annunciate e non ricevute, versioni da unire, comandi in attesa di un commit, catene delle versioni mancanti, cambi di autorità da decidere.
+Sotto la tabella elenca indicazioni che potrebbero risultare possibili anomalie: un peer che non elenca l'altro in risposta, un peer che non esiste più o non condivide più il file (`git shared prune`), versioni annunciate e non ricevute, versioni da unire, comandi in attesa di un commit, catene delle versioni mancanti, cambi di autorità da decidere.
 
-Per i file condivisi attraverso un remoto, la parte remota mostra da dove arrivano le loro versioni ufficiali, come lo dice la catena delle versioni qui: l'autorità e quando è stata vista l'ultima volta, l'albero di creatore, sovrani ed eredi con l'ordine in cui si provano gli eredi se l'autorità non risponde, e la storia dei cambi di autorità. I file con lo stesso albero sono mostrati insieme.
+Per i file condivisi attraverso un remoto, shared maps remota mostra da dove arrivano le versioni ufficiali, come lo dice la catena delle versioni qui: l'autorità e quando è stata vista l'ultima volta, l'albero della dinastia creatore, sovrani ed eredi (vedi [Repository remote](#repository-remote-beta) per i dettagli) con l'ordine in cui si provano gli eredi se l'autorità non risponde, e la storia dei cambi di autorità. I file con lo stesso albero sono mostrati insieme.
 
 ```
 $ git shared maps --remote
@@ -176,7 +176,7 @@ p.h
 no anomalies
 ```
 
-Senza opzioni `git shared maps` mostra tutte e due le parti (`--all`); `--local` e `--remote` ne chiedono una. Se nessun file ha ancora un creatore, la parte remota è una nota alla fine.
+Senza opzioni `git shared maps` mostra sia la mappa locale che remota (opzione `--all` di default); `--local` e `--remote` ne chiedono una. Se nessun file ha ancora un creatore, la parte remota è solamente una nota finale che ricorda che il creatore non esiste ancora.
 
 Non cambia nulla, né qui né nelle altre repo: legge soltanto, con `git shared status --porcelain --no-receive` e `git shared log --porcelain --no-receive` in ognuna, e non usa mai la rete. I lettori di un file remoto restano invisibili: compaiono solo gli editori diventati eredi o sovrani.
 
@@ -189,11 +189,11 @@ Il file e la sua storia anche in remoto con i classici comandi _push_ e _pull_.
 Non c'è un server, è tutto distribuito: git shared usa il trasporto di git e i permessi dell'hosting. Viaggia solo la storia delle versioni del file, mai il progetto.
 
 > [!Note]
-> Su GitHub il flusso principale è provato: `push`, `pull` e `status --remote`. Sovrani ed eredi, descritti sotto, sono provati solo tra repository sulla stessa macchina; permessi, credenziali e GitLab non sono ancora provati. C'è nell'eseguibile Windows di `dist/windows/` (v0.15.0) e nei sorgenti.
+> Su GitHub il flusso principale è stato testato: `push`, `pull` e `status --remote`. Sovrani ed eredi, descritti sotto, sono testati solo tra repository sulla stessa macchina; permessi, credenziali e GitLab non sono ancora provati.
 
 ### Il creatore
 
-Ogni file ha un **creatore**: la repository remota del suo primo `git shared push`. Il suo URL sta nella storia delle versioni del file, quindi chi ha il file sa da dove arrivano le versioni nuove. Chi può scrivere sul creatore ci invia le versioni; tutti ricevono da lui.
+Ogni file ha un **creatore**: la repository remota del suo primo `git shared push`. Il suo URL è presente nella storia delle versioni del file, quindi chi ha il file sa da dove arrivano le versioni nuove. Chi può scrivere sulla repo creatore, invia lì anche le nuove versioni; tutti ricevono da lui.
 
 ```mermaid
 flowchart LR
@@ -208,7 +208,7 @@ flowchart LR
     C -- "git shared pull" --> R
 ```
 
-Come in git, la rete si usa solo quando la chiedi: `publish`, `update` e `status` restano locali; `push` invia al creatore, `pull` riceve da lui e applica, `status --remote` controlla se c'è qualcosa di nuovo.
+Come in git, la rete si usa solo quando la chiedi: `publish`, `update` e `status` restano locali; `push` invia al creatore, `pull` riceve da lui e applica. Il comando `status --remote` permette di controllare se c'è qualcosa di nuovo.
 
 ```bash
 # Repository A: il suo remote diventa il creatore di common.h
@@ -227,16 +227,19 @@ git shared push
 git shared pull -c
 ```
 
-Chi non può scrivere sul creatore è un lettore: la sua versione resta da lui, in locale e sul suo remote, e git shared non la consegna. Per proporre una modifica, il lettore apre una pull request sulla repository dell'autorità, come per qualunque altro file di quella repository; dopo il merge, `git shared publish` (a mano o dalla CI) ne fa una versione nuova. Manca ancora il supporto a: collegare per nome, le firme.
+Chi non può scrivere sul creatore è un **lettore**: la sua personale versione resta con lui, in locale e sul suo remote, e git shared non la consegna al creatore. Per proporre una modifica, il lettore può aprire una pull request sulla repository del creatore, come per qualunque altro file di quella repository; dopo il merge, `git shared publish` (a mano o dalla CI) ne fa una versione nuova.
 
-### Quando il creatore sparisce
+> [!Note]
+> Manca ancora il supporto a: collegare per nome, le firme.
 
-Il creatore non cambia mai: è l'identità del file. Può capitare però che la sua repository venga cancellata, o che tu non riesca più a raggiungerla. Non si perde nulla, perché ogni repository che usa il file conserva tutta la storia; si perde solo il punto d'incontro. git shared ti permette di sceglierne uno nuovo: il **sovrano**, mentre il creatore resta immutato. Il remoto da cui arrivano e verso cui vanno le versioni, il creatore o l'ultimo sovrano, rappresenta l'**autorità** del file.
+### E se il creatore sparisce?
+
+Il creatore non cambia mai: è l'identità remota immutabile del file. Può capitare però che la sua repository venga cancellata, o che tu non riesca più a raggiungerla. Non si perde nulla, perché ogni repository che usa il file conserva tutta la storia; si perde solo il punto d'incontro. git shared ti permette di sceglierne uno nuovo: il **sovrano**, mentre il creatore resta immutato. Il remoto da cui arrivano e verso cui vanno le versioni, il creatore o l'ultimo sovrano, rappresenta l'**autorità** del file.
 
 Tre regole lo fanno funzionare:
 
-- **Gli eredi si conoscono prima.** Le prime due repo che fanno push del file sull'autorità dal proprio remote, e che hanno i permessi per scrivere, diventano i suoi **eredi** (Adamo ed Eva). I loro indirizzi viaggiano nella storia delle versioni, quindi ogni repository li conosce prima che servano, e `git shared status` li elenca. I due eredi sono di **casate** diverse: una casata è un proprietario su un hosting, per esempio `github.com/tu/A` e `github.com/tu/B` sono una casata, e di solito spariscono insieme (per esempio quando un account viene cancellato). Ogni nuovo sovrano ha i suoi eredi allo stesso modo. Per escludere il tuo remote dagli eredi: `git config shared.heir false`.
-- **Decide l'utente.** Non si può distinguere un remoto sparito da uno che momentaneamente non risponde, quindi nessun remoto diventa autorità da solo. Quando l'autorità smette di rispondere, `push` dice a un erede che può prenderne il posto con `git shared crown <file>` (senza remoto, `crown` incorona il tuo `origin`).
+- **Gli eredi si conoscono prima.** Le prime due repo che fanno push del file sull'autorità dal proprio remote, e che hanno i permessi per scrivere, diventano i suoi **eredi** (Adamo ed Eva). I loro indirizzi viaggiano nella storia delle versioni, quindi ogni repository li conosce prima che servano, e `git shared status` li elenca. Si definisce **casata** un proprietario su un hosting, per esempio le repo`github.com/tu/A` e `github.com/tu/B` appartengono ad una stessa casata. I due eredi sono di casate diverse per prevenire il caso più grave  della sparizione delle repo in seguito ad una cancellazione di un account. Ogni nuovo sovrano ha i suoi eredi allo stesso modo. Per escludere il tuo remote dagli eredi: `git config shared.heir false`.
+- **Decide l'utente.** Non si può distinguere un remoto sparito da uno che momentaneamente non risponde, quindi nessun remoto diventa autorità in maniera automatica. Quando l'autorità smette di rispondere, `push` dice a un erede che può prenderne il posto con `git shared crown <file>` (senza remoto, `crown` incorona il tuo `origin`).
 - **Gli altri trovano il nuovo sovrano da soli.** `git shared pull` prova l'autorità, poi gli eredi nell'ordine di successione. Quando uno di loro si è incoronato, `pull` lo segue senza chiedere, perché quell'erede è scritto nella storia che il lettore ha già.
 
 ```mermaid
@@ -271,7 +274,7 @@ Se D smette di rispondere, `pull` prova G, poi H, poi B.
 
 Gli eredi sono un suggerimento, non un obbligo. Chi può scrivere su un qualsiasi altro remoto può farne il sovrano con `git shared crown <remote> <file>`; gli altri lo seguono con lo stesso comando e il suo URL, senza permessi di scrittura. Un sovrano che non è un erede `pull` lo segnala, con il comando per seguirlo, ma non lo segue da solo. Un cambio di autorità che ti arriva da un peer locale, o dall'autorità stessa, aspetta che tu lo accetti (`git shared crown --accept`) o lo rifiuti (`--reject`).
 
-Il creatore può sempre ritornare. `git shared status --remote` lo segnala, e `git shared crown --restore` ti permette di tornare a seguirlo. Un sovrano che era uno dei suoi eredi può anche restituirgli la corona, e tutti i suoi lettori tornano con lui.
+Attenzione, Il creatore può sempre ritornare. `git shared status --remote` lo segnala, e `git shared crown --restore` ti permette di tornare a seguirlo. Un sovrano che era uno dei suoi eredi può anche restituirgli la corona, e tutti i suoi lettori tornano con lui.
 
 ### Il controllo nella CI: git shared verify
 
@@ -322,16 +325,16 @@ jobs:
 
 In GitLab CI lo stesso comando va in un job di `.gitlab-ci.yml`, con `GIT_DEPTH: 0`. Per rendere il controllo obbligatorio, segna il job come richiesto nella protezione del branch della repository. Opzioni: `--strict` trasforma ogni "non si può controllare" in un fallimento, così un token scaduto non lascia la CI verde per sempre (un file condiviso solo tra repository locali non ha una catena su `origin`: con `--strict` elenca i file da controllare, `git shared verify --strict inc/common.h`). Dettagli: `git shared verify --help`.
 
-## Limiti della prima versione
+## Limiti di Shared Files for Git
 
-- Al massimo 32 peer per file.
+- Al massimo 32 peer locali per file.
 - L'estensione va installata su ogni macchina che pubblica o applica versioni. Chi non ce l'ha usa la repo normalmente.
 
 ## Domande frequenti e alternative
 
 ### Come condivido un singolo file tra più repository Git?
 
-Lo dichiari shared in una repository con `git shared set <file>`, lo colleghi dalle altre con `git shared link`, e da lì in poi `git shared publish` e `git shared update` fanno girare le versioni nuove. Vedi [In due minuti](#in-due-minuti). Il path può essere diverso in ogni repository.
+Lo dichiari shared in una repository con `git shared set <file>`, lo colleghi dalle altre con `git shared link`, ricevendo una copia fisica del file, e da lì in poi `git shared publish` e `git shared update` fanno girare le versioni nuove. Vedi [In due minuti](#in-due-minuti). Il path può essere diverso in ogni repository.
 
 ### Perché non un git submodule?
 
@@ -355,7 +358,7 @@ Solo chi pubblica o applica versioni nuove. Per tutti gli altri il file shared �
 
 ### Funziona con GitHub o GitLab?
 
-La prima versione funziona tra repository sulla stessa macchina. L'uso tra repository remote è in beta: vedi [Repository remote](#repository-remote-beta).
+La prima versione funziona tra repository sulla stessa macchina. L'uso tra repository remote è in beta: vedi [Repository remote](#repository-remote-beta). Di base l'architettura remota è stata progettata per funzionare, ma aspetto un vostro feedback.
 
 ## Come è stato fatto
 

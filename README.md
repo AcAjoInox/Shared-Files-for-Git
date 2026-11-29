@@ -9,7 +9,7 @@ A common header, a configuration file, a script: they are often needed by more t
 
 The file stays a regular file: anyone using the repository without the extension sees it, builds it and uses it as always.
 
-> **Status:** first release, for repositories on the **same machine**. Support for remote repositories (GitHub, GitLab) is in **beta**: see [Remote repositories](#remote-repositories-beta).
+> **Status:** first release, sharing between repositories on the **same machine**. Support for remote repositories (GitHub, GitLab) is in **beta**: see [Remote repositories](#remote-repositories-beta).
 
 ## Installation
 
@@ -38,7 +38,7 @@ git commit -m "common.h becomes shared"
 
 # Project B: link it (the path can be different)
 cd ~/projects/B
-git shared link ~/projects/A/include/common.h inc/common.h
+git shared link ~/projects/A/include/common.h inc/common.h   # B gets a real copy of the file
 git commit -m "link common.h"         # from now on A and B know each other
 
 # In B, change the header and publish
@@ -47,7 +47,7 @@ git shared publish                    # A gets a notice
 
 # In A, adopt the new version
 cd ~/projects/A
-git shared status                     # common.h: new version to apply
+git shared status                     # optional; common.h: new version to apply
 git shared update
 git commit -m "update common.h"
 ```
@@ -98,7 +98,7 @@ The peers work in parallel. In each one, only a new version on a file with no lo
 2. **You decide when.** Nothing is published except by `git shared publish`, and the commands never commit by themselves. With `-c` or `-m "message"` they commit right away, and so does `update --peers`, in every repository, but only the shared file and `.gitshared`: the rest of the staging area stays out of the commit.
 3. **Your work is never lost.** `update` does not overwrite uncommitted changes, staged ones included. Forcing it takes `-f`.
 4. **No change is thrown away.** If two repositories change the file independently, `update` merges the versions like `git merge`. On a conflict, resolve the markers, `git add` and run `git shared update` again, or keep one of the two versions, whole, with `git shared update --ours` or `--theirs`. A binary file is never merged: the file keeps your version and you choose with `--ours` or `--theirs`. To give up, use `git shared update --abort`.
-5. **Nothing is locked.** You can change the file even if your copy is behind: the file is *diverged* and `update` merges.
+5. **Nothing is locked.** You can change the file even if your copy is behind: the file is *diverged*, and `update` merges when you want it to.
 
 ## Commands
 
@@ -140,7 +140,7 @@ Each command has its own page: `git shared <command> --help`. The same pages are
 
 ## The map: git shared maps
 
-When a file is shared by many repositories, `git shared maps` shows the whole picture from where you are. It starts from this repository, follows the peers of each shared file, then the peers of the peers, and prints one row per repository and one column per file: the state of the file there and its latest version, the short name that `git shared log` shows. Two repositories with the same name have the same version; `-` means the repository does not share that file.
+When a file is shared by many repositories, `git shared maps` shows the whole picture. It starts from this repository, follows the peers of each shared file, then the peers of the peers, and prints one row per repository and one column per file: the state of the file there and its latest version, the short name that `git shared log` shows. Two repositories with the same name have the same version; `-` means the repository does not share that file.
 
 ```
 $ git shared maps --local
@@ -156,9 +156,9 @@ anomalies:
   common.h: ../C has a version announced by ../B, not received yet (git shared update)
 ```
 
-Below the table it lists what looks wrong: a peer that does not list the other one back, a peer that no longer exists or no longer shares the file (`git shared prune`), versions announced and not received, versions to merge, commands waiting for a commit, missing version chains, changes of authority to decide.
+Below the table it lists what may be wrong: a peer that does not list the other one back, a peer that no longer exists or no longer shares the file (`git shared prune`), versions announced and not received, versions to merge, commands waiting for a commit, missing version chains, changes of authority to decide.
 
-For the files shared through a remote, the remote part shows where their official versions come from, as the version chain here says it: the authority and when it was last seen, the tree of creator, sovereigns and heirs with the order in which the heirs are tried if the authority stops answering, and the history of the changes of authority. Files with the same tree are shown together.
+For the files shared through a remote, the remote part shows where their official versions come from, as the version chain here says it: the authority and when it was last seen, the tree of creator, sovereigns and heirs (see [Remote repositories](#remote-repositories-beta)) with the order in which the heirs are tried if the authority stops answering, and the history of the changes of authority. Files with the same tree are shown together.
 
 ```
 $ git shared maps --remote
@@ -179,7 +179,7 @@ p.h
 no anomalies
 ```
 
-Without options `git shared maps` shows both parts (`--all`); `--local` and `--remote` ask for one. If no file has a creator yet, the remote part is a note at the end.
+Without options `git shared maps` shows both parts (`--all` is the default); `--local` and `--remote` ask for one. If no file has a creator yet, the remote part is only a note at the end that says so.
 
 It changes nothing, here or in the other repositories: it only reads, with `git shared status --porcelain --no-receive` and `git shared log --porcelain --no-receive` in each of them, and never uses the network. The readers of a remote file stay invisible: only the editors that became heirs or sovereigns appear.
 
@@ -192,11 +192,11 @@ The file and its history on a remote too, with the familiar _push_ and _pull_.
 There is no server, everything is distributed: git shared uses the transport of git and the permissions of the hosting. Only the version history of the file travels, never the project.
 
 > [!Note]
-> On GitHub the main flow is tested: `push`, `pull` and `status --remote`. Sovereigns and heirs, described below, are tested only between repositories on the same machine; permissions, credentials and GitLab are not tested yet. It is in the Windows executable of `dist/windows/` (v0.15.0) and in the sources.
+> On GitHub the main flow is tested: `push`, `pull` and `status --remote`. Sovereigns and heirs, described below, are tested only between repositories on the same machine; permissions, credentials and GitLab are not tested yet.
 
 ### The creator
 
-Each file gets a **creator**: the remote repository of its first `git shared push`. Its URL is stored in the version history of the file, so whoever has the file knows where new versions come from. Whoever can write to the creator sends versions there; everyone receives from it.
+Each file gets a **creator**: the remote repository of its first `git shared push`. Its URL is stored in the version history of the file, so whoever has the file knows where new versions come from. Whoever can write to the creator sends new versions there; everyone receives from it.
 
 ```mermaid
 flowchart LR
@@ -230,16 +230,19 @@ git shared push
 git shared pull -c
 ```
 
-Whoever cannot write to the creator is a reader: their version stays with them, locally and on their own remote, and git shared does not deliver it. To propose a change, a reader opens a pull request on the authority's repository, like for any other file there; after the merge, `git shared publish` (by hand or from CI) makes it a new version. Not supported yet: linking by name, signatures.
+Whoever cannot write to the creator is a **reader**: their version stays with them, locally and on their own remote, and git shared does not deliver it. To propose a change, a reader can open a pull request on the authority's repository (the creator, or its sovereign: see below), like for any other file there; after the merge, `git shared publish` (by hand or from CI) makes it a new version.
 
-### When the creator is gone
+> [!Note]
+> Not supported yet: linking by name, signatures.
 
-The creator never changes: it is the identity of the file. But its repository may get deleted, or you may no longer reach it. Nothing is lost, because every repository that uses the file keeps its whole history; only the meeting point is lost. git shared lets you choose a new one: the **sovereign**, while the creator stays unchanged. The remote the versions come from and go to, the creator or the last sovereign, is the **authority** of the file.
+### What if the creator is gone?
+
+The creator never changes: it is the fixed remote identity of the file. But its repository may get deleted, or you may no longer reach it. Nothing is lost, because every repository that uses the file keeps its whole history; only the meeting point is lost. git shared lets you choose a new one: the **sovereign**, while the creator stays unchanged. The remote the versions come from and go to, the creator or the last sovereign, is the **authority** of the file.
 
 Three rules make this work:
 
-- **The heirs are known in advance.** The first two repositories that push the file to the authority from their own remote, and have write permission there, become its **heirs** (Adam and Eve). Their addresses travel in the version history, so every repository knows them before they are needed, and `git shared status` lists them. The two heirs belong to different **houses**: a house is an owner on a hosting, for example `github.com/you/A` and `github.com/you/B` are one house, and they usually disappear together (when an account is deleted, for instance). Each new sovereign gets its own heirs in the same way. To exclude your remote from the heirs: `git config shared.heir false`.
-- **The user decides.** There is no way to tell a remote that is gone from one that is temporarily not answering, so no remote becomes the authority by itself. When the authority stops answering, `push` tells an heir that it can take over with `git shared crown <file>` (without a remote, `crown` crowns your own `origin`).
+- **The heirs are known in advance.** The first two repositories that push the file to the authority from their own remote, and have write permission there, become its **heirs** (Adam and Eve). Their addresses travel in the version history, so every repository knows them before they are needed, and `git shared status` lists them. The two heirs belong to different **houses**: a house is an owner on a hosting, for example `github.com/you/A` and `github.com/you/B` are one house. Repositories of one house usually disappear together, for example when an account is deleted: two heirs in different houses protect against this. Each new sovereign gets its own heirs in the same way. To exclude your remote from the heirs: `git config shared.heir false`.
+- **The user decides.** There is no way to tell a remote that is gone from one that is temporarily not answering, so no remote becomes the authority automatically. When the authority stops answering, `push` tells an heir that it can take over with `git shared crown <file>` (without a remote, `crown` crowns your own `origin`).
 - **The others find the new sovereign by themselves.** `git shared pull` tries the authority, then the heirs in order of succession. When one of them has crowned itself, `pull` follows it without asking, because that heir is written in the history the reader already has.
 
 ```mermaid
@@ -274,7 +277,7 @@ If D stops answering, `pull` tries G, then H, then B.
 
 The heirs are a suggestion, not an obligation. Whoever can write to any other remote can make it the sovereign with `git shared crown <remote> <file>`; the others follow it with the same command and its URL, without write permission. `pull` points out a sovereign that is not an heir, with the command to follow it, but does not follow it by itself. A change of authority that reaches you from a local peer, or from the authority itself, waits until you accept it (`git shared crown --accept`) or refuse it (`--reject`).
 
-The creator can always come back. `git shared status --remote` points it out, and `git shared crown --restore` lets you follow it again. A sovereign that was one of its heirs can also give the crown back, and all its readers go back with it.
+Note that the creator can always come back. `git shared status --remote` points it out, and `git shared crown --restore` lets you follow it again. A sovereign that was one of its heirs can also give the crown back, and all its readers go back with it.
 
 ### Checking in CI: git shared verify
 
@@ -325,16 +328,16 @@ jobs:
 
 In GitLab CI the same command goes in a job of `.gitlab-ci.yml`, with `GIT_DEPTH: 0`. To make the check mandatory, mark the job as required in the branch protection of the repository. Options: `--strict` turns every "cannot be checked" into a failure, so that an expired token does not leave CI green forever (a file shared only between local repositories has no chain on `origin`: with `--strict`, name the files to check, `git shared verify --strict inc/common.h`). Details: `git shared verify --help`.
 
-## Limits of the first release
+## Limits of Shared Files for Git
 
-- At most 32 peers per file.
+- At most 32 local peers per file.
 - The extension must be installed on every machine that publishes or applies versions. Anyone without it uses the repository as usual.
 
 ## FAQ and alternatives
 
 ### How do I share a single file between multiple Git repositories?
 
-Make it shared in one repository with `git shared set <file>`, link it from the others with `git shared link`, and from then on use `git shared publish` and `git shared update` to move new versions around. See the [two-minute tour](#two-minute-tour). The path can be different in each repository.
+Make it shared in one repository with `git shared set <file>`, link it from the others with `git shared link`, which gives them a real copy of the file, and from then on use `git shared publish` and `git shared update` to move new versions around. See the [two-minute tour](#two-minute-tour). The path can be different in each repository.
 
 ### Why not a git submodule?
 
@@ -358,7 +361,7 @@ Only those who publish or apply new versions. For everyone else the shared file 
 
 ### Does it work with GitHub or GitLab?
 
-The first release works between repositories on the same machine. Support for remote repositories is in beta: see [Remote repositories](#remote-repositories-beta).
+The first release works between repositories on the same machine. Support for remote repositories is in beta: see [Remote repositories](#remote-repositories-beta). The remote design is meant to work, but feedback is welcome.
 
 ## How it was made
 
