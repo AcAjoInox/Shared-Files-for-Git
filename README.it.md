@@ -135,52 +135,7 @@ Ogni comando ha la sua pagina: `git shared <comando> --help`. Le stesse pagine s
 | scollegato | La repo dichiara il file ma non conosce i peer (es. un clone) | `git shared link` |
 | incoerente | File rinominato senza `git shared mv` o cancellato, o `.gitshared` modificato a mano | `git shared mv`, `git shared unlink` o `git restore .gitshared` |
 
-## La mappa: git shared maps
 
-Quando un file è condiviso da tante repo, `git shared maps` mostra il quadro intero della situazione. Parte da questa repo, segue i peer di ogni file shared, poi i peer dei peer, e stampa una riga per repo e una colonna per file: lo stato del file lì e la sua ultima versione, il nome breve che mostra `git shared log`. Due repo con lo stesso nome hanno la stessa versione; `-` vuol dire che la repo non condivide quel file.
-
-```
-$ git shared maps --local
-3 repositories, 2 shared files, from C:/lavoro/A
-
-            common.h          util.h
-* .         aligned 25ee2ca   aligned 82a93d9
-  ../B      aligned adfc732   -
-  ../C      aligned 25ee2ca   to-publish 82a93d9
-
-anomalies:
-  common.h: this repository has a version announced by ../B, not received yet (git shared update)
-  common.h: ../C has a version announced by ../B, not received yet (git shared update)
-```
-
-Sotto la tabella elenca indicazioni che potrebbero risultare possibili anomalie: un peer che non elenca l'altro in risposta, un peer che non esiste più o non condivide più il file (`git shared prune`), versioni annunciate e non ricevute, versioni da unire, comandi in attesa di un commit, catene delle versioni mancanti, cambi di autorità da decidere.
-
-Per i file condivisi attraverso un remoto, shared maps remota mostra da dove arrivano le versioni ufficiali, come lo dice la catena delle versioni qui: l'autorità e quando è stata vista l'ultima volta, l'albero della dinastia creatore, sovrani ed eredi (vedi [Repository remote](#repository-remote-beta) per i dettagli) con l'ordine in cui si provano gli eredi se l'autorità non risponde, e la storia dei cambi di autorità. I file con lo stesso albero sono mostrati insieme.
-
-```
-$ git shared maps --remote
-remote: 1 shared file with a creator, 1 authority tree
-
-p.h
-    authority  github.com/anna/D
-        p.h  same version, seen 2026-11-28 19:55
-    tree
-        creator github.com/luca/A
-        |-- 1 github.com/luca/B [2]
-        `-- 2 github.com/anna/D (sovereign, authority)
-            `-- 1 gitlab.com/marco/G [1]
-    history
-        2026-11-21  creator github.com/luca/A
-        2026-11-24  authority -> github.com/anna/D
-
-no anomalies
-```
-
-Senza opzioni `git shared maps` mostra sia la mappa locale che remota (opzione `--all` di default); `--local` e `--remote` ne chiedono una. Se nessun file ha ancora un creatore, la parte remota è solamente una nota finale che ricorda che il creatore non esiste ancora.
-
-Non cambia nulla, né qui né nelle altre repo: legge soltanto, con `git shared status --porcelain --no-receive` e `git shared log --porcelain --no-receive` in ognuna, e non usa mai la rete. I lettori di un file remoto restano invisibili: compaiono solo gli editori diventati eredi o sovrani.
-
-`maps` è un programma a parte, `git-shared-maps`, installato accanto a `git-shared`: se `git-shared` non ha un comando, `git shared <nome>` lancia `git-shared-<nome>` dal `PATH`, come fa git con `git-<nome>`. Il core non lo conosce. La sua pagina: `git shared maps --help`.
 
 ## Repository remote (beta)
 
@@ -324,6 +279,53 @@ jobs:
 ```
 
 In GitLab CI lo stesso comando va in un job di `.gitlab-ci.yml`, con `GIT_DEPTH: 0`. Per rendere il controllo obbligatorio, segna il job come richiesto nella protezione del branch della repository. Opzioni: `--strict` trasforma ogni "non si può controllare" in un fallimento, così un token scaduto non lascia la CI verde per sempre (un file condiviso solo tra repository locali non ha una catena su `origin`: con `--strict` elenca i file da controllare, `git shared verify --strict inc/common.h`). Dettagli: `git shared verify --help`.
+
+## La mappa: git shared maps
+
+Quando un file è condiviso da tante repo, `git shared maps` mostra il quadro intero della situazione. Parte da questa repo, segue i peer di ogni file shared, poi i peer dei peer, e stampa una riga per repo e una colonna per file: lo stato del file lì e la sua ultima versione, il nome breve che mostra `git shared log`. Due repo con lo stesso nome hanno la stessa versione; `-` vuol dire che la repo non condivide quel file.
+
+```
+$ git shared maps --local
+3 repositories, 2 shared files, from C:/lavoro/A
+
+            common.h          util.h
+* .         aligned 25ee2ca   aligned 82a93d9
+  ../B      aligned adfc732   -
+  ../C      aligned 25ee2ca   to-publish 82a93d9
+
+anomalies:
+  common.h: this repository has a version announced by ../B, not received yet (git shared update)
+  common.h: ../C has a version announced by ../B, not received yet (git shared update)
+```
+
+Sotto la tabella elenca indicazioni che potrebbero risultare possibili anomalie: un peer che non elenca l'altro in risposta, un peer che non esiste più o non condivide più il file (`git shared prune`), versioni annunciate e non ricevute, versioni da unire, comandi in attesa di un commit, catene delle versioni mancanti, cambi di autorità da decidere.
+
+Per i file condivisi attraverso un remoto, shared maps remota mostra da dove arrivano le versioni ufficiali, come lo dice la catena delle versioni qui: l'autorità e quando è stata vista l'ultima volta, l'albero della dinastia creatore, sovrani ed eredi (vedi [Repository remote](#repository-remote-beta) per i dettagli) con l'ordine in cui si provano gli eredi se l'autorità non risponde, e la storia dei cambi di autorità. I file con lo stesso albero sono mostrati insieme.
+
+```
+$ git shared maps --remote
+remote: 1 shared file with a creator, 1 authority tree
+
+p.h
+    authority  github.com/anna/D
+        p.h  same version, seen 2026-11-28 19:55
+    tree
+        creator github.com/luca/A
+        |-- 1 github.com/luca/B [2]
+        `-- 2 github.com/anna/D (sovereign, authority)
+            `-- 1 gitlab.com/marco/G [1]
+    history
+        2026-11-21  creator github.com/luca/A
+        2026-11-24  authority -> github.com/anna/D
+
+no anomalies
+```
+
+Senza opzioni `git shared maps` mostra sia la mappa locale che remota (opzione `--all` di default); `--local` e `--remote` ne chiedono una. Se nessun file ha ancora un creatore, la parte remota è solamente una nota finale che ricorda che il creatore non esiste ancora.
+
+Non cambia nulla, né qui né nelle altre repo: legge soltanto, con `git shared status --porcelain --no-receive` e `git shared log --porcelain --no-receive` in ognuna, e non usa mai la rete. I lettori di un file remoto restano invisibili: compaiono solo gli editori diventati eredi o sovrani.
+
+`maps` è un programma a parte, `git-shared-maps`, installato accanto a `git-shared`: se `git-shared` non ha un comando, `git shared <nome>` lancia `git-shared-<nome>` dal `PATH`, come fa git con `git-<nome>`. Il core non lo conosce. La sua pagina: `git shared maps --help`.
 
 ## Limiti di Shared Files for Git
 
