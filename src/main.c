@@ -7,6 +7,9 @@
  * Strati sopra il core (D-124): un sottocomando che non c'e' qui si cerca
  * come eseguibile git-shared-<nome> nel PATH, come fa git con git-<nome>
  * ("git shared maps" -> git-shared-maps). Il core non li conosce.
+ *
+ * Un sottocomando che non c'e' ne' qui ne' nel PATH: errore come quello di
+ * git, con i comandi piu' simili (utils/suggest.h).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +21,7 @@
 #include "msg.h"
 #include "proc.h"
 #include "str.h"
+#include "suggest.h"
 #include "sys.h"
 
 /* Lunghezza massima del nome di uno strato (git-shared-<nome>). */
@@ -29,42 +33,79 @@ typedef struct {
     const char *name;
     cmd_fn_t fn;
     eMsgId_t usage;
+    int hidden; /* 1: interno, mai suggerito */
 } CmdDef_t;
 
 static const CmdDef_t commands[] = {
-    { "branch", cmd_branch, MSG_USAGE_BRANCH },
-    { "crown", cmd_crown, MSG_USAGE_CROWN },
-    { "help", cmd_help, MSG_USAGE_HELP },
-    { "hook", cmd_hook, MSG_USAGE_HOOK }, /* interno: lo chiamano gli hook */
-    { "lang", cmd_lang, MSG_USAGE_LANG },
-    { "link", cmd_link, MSG_USAGE_LINK },
-    { "log", cmd_log, MSG_USAGE_LOG },
-    { "mv", cmd_mv, MSG_USAGE_MV },
-    { "prune", cmd_prune, MSG_USAGE_PRUNE },
-    { "publish", cmd_publish, MSG_USAGE_PUBLISH },
-    { "pull", cmd_pull, MSG_USAGE_PULL },
-    { "push", cmd_push, MSG_USAGE_PUSH },
-    { "relocate", cmd_relocate, MSG_USAGE_RELOCATE },
-    { "set", cmd_set, MSG_USAGE_SET },
-    { "status", cmd_status, MSG_USAGE_STATUS },
-    { "unlink", cmd_unlink, MSG_USAGE_UNLINK },
-    { "update", cmd_update, MSG_USAGE_UPDATE },
-    { "verify", cmd_verify, MSG_USAGE_VERIFY },
+    { "branch", cmd_branch, MSG_USAGE_BRANCH, 0 },
+    { "crown", cmd_crown, MSG_USAGE_CROWN, 0 },
+    { "help", cmd_help, MSG_USAGE_HELP, 0 },
+    /* interno: lo chiamano gli hook */
+    { "hook", cmd_hook, MSG_USAGE_HOOK, 1 },
+    { "lang", cmd_lang, MSG_USAGE_LANG, 0 },
+    { "link", cmd_link, MSG_USAGE_LINK, 0 },
+    { "log", cmd_log, MSG_USAGE_LOG, 0 },
+    { "mv", cmd_mv, MSG_USAGE_MV, 0 },
+    { "prune", cmd_prune, MSG_USAGE_PRUNE, 0 },
+    { "publish", cmd_publish, MSG_USAGE_PUBLISH, 0 },
+    { "pull", cmd_pull, MSG_USAGE_PULL, 0 },
+    { "push", cmd_push, MSG_USAGE_PUSH, 0 },
+    { "relocate", cmd_relocate, MSG_USAGE_RELOCATE, 0 },
+    { "set", cmd_set, MSG_USAGE_SET, 0 },
+    { "status", cmd_status, MSG_USAGE_STATUS, 0 },
+    { "unlink", cmd_unlink, MSG_USAGE_UNLINK, 0 },
+    { "update", cmd_update, MSG_USAGE_UPDATE, 0 },
+    { "verify", cmd_verify, MSG_USAGE_VERIFY, 0 },
 };
+
+#define N_COMMANDS (sizeof commands / sizeof commands[0])
 
 static const CmdDef_t *find_command(const char *name)
 {
     const CmdDef_t *found = NULL;
     size_t i;
 
-    for (i = 0U; (i < (sizeof commands / sizeof commands[0])) &&
-                 (found == NULL);
-         i++) {
+    for (i = 0U; (i < N_COMMANDS) && (found == NULL); i++) {
         if (strcmp(name, commands[i].name) == 0) {
             found = &commands[i];
         }
     }
     return found;
+}
+
+/*
+ * Sottocomando sconosciuto, come git per "git <typo>":
+ *
+ *   shared: 'stauts' is not a git command. See 'git shared -h'.
+ *
+ *   The most similar command is
+ *           status
+ */
+static void unknown_command(const char *name)
+{
+    const char *names[N_COMMANDS];
+    size_t idx[N_COMMANDS];
+    size_t n = 0U;
+    size_t nsim;
+    size_t i;
+
+    for (i = 0U; i < N_COMMANDS; i++) {
+        if (!commands[i].hidden) {
+            names[n] = commands[i].name;
+            n++;
+        }
+    }
+    fputs("shared: ", stderr);
+    (void)fprintf(stderr, msg(MSG_ERR_UNKNOWN_CMD), name);
+    fputc('\n', stderr);
+    nsim = suggest_pick(name, names, n, idx, N_COMMANDS);
+    if (nsim > 0U) {
+        fputs(msg((nsim == 1U) ? MSG_SIMILAR_CMD : MSG_SIMILAR_CMDS),
+              stderr);
+        for (i = 0U; i < nsim; i++) {
+            (void)fprintf(stderr, "\t%s\n", names[idx[i]]);
+        }
+    }
 }
 
 /* 1 se name puo' essere uno strato: minuscole, cifre e '-', non in
@@ -142,8 +183,7 @@ int main(int argc, char **argv)
             goto exit; /* uno strato: il suo codice di uscita */
         }
         rc = GS_EXIT_USAGE;
-        msg_error(MSG_ERR_UNKNOWN_CMD, argv[1]);
-        fputs(msg(MSG_USAGE_MAIN), stderr);
+        unknown_command(argv[1]);
         goto exit;
     }
     /* "git shared <command> --help": git lo passa a noi, solo

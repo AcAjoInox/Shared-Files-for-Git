@@ -29,7 +29,9 @@ typedef enum {
     MSG_USAGE_CROWN,
     MSG_USAGE_HOOK,
 
-    MSG_ERR_UNKNOWN_CMD,     /* sottocomando */
+    MSG_ERR_UNKNOWN_CMD,     /* sottocomando (dopo "shared: ") */
+    MSG_SIMILAR_CMD,         /* un suggerimento */
+    MSG_SIMILAR_CMDS,        /* piu' suggerimenti a pari distanza */
     MSG_ERR_UNKNOWN_TOPIC,   /* argomento di help */
     MSG_ERR_UNKNOWN_OPT,     /* opzione */
     MSG_ERR_OPT_VALUE,       /* opzione */

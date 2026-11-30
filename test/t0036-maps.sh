@@ -34,11 +34,11 @@ run git shared-maps -h
 expect_out "git shared-maps: lo lancia git" "usage: git shared maps"
 run git shared nonce
 expect_rc "sottocomando che non c'e': codice 129" 129
-expect_err "sottocomando che non c'e': messaggio" "unknown subcommand: 'nonce'"
+expect_err "sottocomando che non c'e': messaggio" "shared: 'nonce'"
 run git shared Maps
-expect_err "maiuscole: non e' uno strato" "unknown subcommand: 'Maps'"
+expect_err "maiuscole: non e' uno strato" "shared: 'Maps'"
 run git shared ../maps
-expect_err "separatore: non e' uno strato" "unknown subcommand: '../maps'"
+expect_err "separatore: non e' uno strato" "shared: '../maps'"
 run git shared -h
 expect_out "uso generale: gli strati" "'git shared <name>' runs git-shared-<name>"
 run git shared help

@@ -201,7 +201,9 @@ static const char *const msg_en[] = {
         "               have none yet, and remove the ones no longer used\n"
         "    <event>    called by the hooks; not meant to be run by hand\n",
 
-    [MSG_ERR_UNKNOWN_CMD] = "unknown subcommand: '%s'",
+    [MSG_ERR_UNKNOWN_CMD] = "'%s' is not a git command. See 'git shared -h'.",
+    [MSG_SIMILAR_CMD] = "\nThe most similar command is\n",
+    [MSG_SIMILAR_CMDS] = "\nThe most similar commands are\n",
     [MSG_ERR_UNKNOWN_TOPIC] = "no help for '%s'",
     [MSG_ERR_UNKNOWN_OPT] = "unknown option: '%s'",
     [MSG_ERR_OPT_VALUE] = "option '%s' requires a value",

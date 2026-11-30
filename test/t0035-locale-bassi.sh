@@ -52,12 +52,6 @@ cd "$TRASH/B" || exit 1
 put x.txt x
 run git shared link -c ../A/p.h
 expect_rc "B-44: sorgente allineata: codice 0" 0
-expect_err_none() { # stderr senza il testo
-	case "$ERR" in
-	*"$2"*) not_ok "$1" "stderr: $ERR" ;;
-	*) ok "$1" ;;
-	esac
-}
 expect_err_none "B-44: sorgente allineata: nessun avviso" "not the latest published version"
 cd "$TRASH/A" || exit 1
 printf 'locale\n' >>q.h
@@ -209,7 +203,7 @@ MINGW* | MSYS* | CYGWIN*)
 	else
 		not_ok "C-10: senza PATH: errore" "codice 0"
 	fi
-	expect_err_none "C-10: il git.exe della cartella non e' partito" "unknown subcommand"
+	expect_err_none "C-10: il git.exe della cartella non e' partito" "is not a git command"
 	rm -f "$TRASH/H/git.exe"
 	;;
 *)

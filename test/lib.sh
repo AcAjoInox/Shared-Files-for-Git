@@ -127,6 +127,14 @@ make_repo() {
 }
 
 # expect_eq <descrizione> <ottenuto> <atteso>
+# stderr senza il testo
+expect_err_none() {
+	case "$ERR" in
+	*"$2"*) not_ok "$1" "stderr: $ERR" ;;
+	*) ok "$1" ;;
+	esac
+}
+
 expect_eq() {
 	if [ "$2" = "$3" ]; then
 		ok "$1"
