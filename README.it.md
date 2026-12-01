@@ -112,7 +112,7 @@ I peer lavorano in parallelo. In ognuno si applica solo una versione nuova su un
 | `git shared push [<remote>] [<file>]` | Remoto (beta): invia al creatore le versioni pubblicate; la prima volta `<remote>` diventa il creatore |
 | `git shared pull [<file>]` | Remoto (beta): riceve le versioni del creatore, poi `update` |
 | `git shared crown [<remote>] <file>` | Remoto (beta): sposta l'autorità del file su un altro remoto (di default il tuo `origin`), il creatore resta; `--restore` torna al creatore, `--accept` / `--reject` decidono un cambio ricevuto |
-| `git shared verify [--strict] [--creator <url>] [<file>...]` | Remoto (beta), per la CI: codice 1 se un file shared del commit è stato modificato su una versione vecchia (vedi [Il controllo nella CI](#il-controllo-nella-ci-git-shared-verify)) |
+| `git shared verify [--strict] [--creator <url>] [--base <rev>] [<file>...]` | Remoto (beta), per la CI: codice 1 se un file shared del commit è stato modificato su una versione vecchia (vedi [Il controllo nella CI](#il-controllo-nella-ci-git-shared-verify)) |
 | `git shared branch <file> [-a\|-rm <branch>]` | Sceglie i branch su cui il file è shared; sugli altri è un file normale |
 | `git shared prune [-n] [--one-way]` | Toglie i peer cancellati o che non condividono più il file; con `--one-way`, anche quelli che non elencano questa repo |
 | `git shared relocate [--copy]` | Avvisa i peer che la repo è stata spostata o copiata |
@@ -243,7 +243,9 @@ verify non cambia nulla nella repository e non ha bisogno di `link`: funziona ne
 | Il file shared nel commit | verify |
 |---|---|
 | è l'ultima versione | ok |
-| è stato modificato sull'ultima versione (la pull request normale; dopo il merge, publish) | ok |
+| è stato modificato sull'ultima versione (la pull request normale; dopo il merge, publish) | ok, con un avviso che la modifica andrà all'autorità; **fallisce** con `--strict` |
+| sta in una catena che non ha la nascita scritta in `.gitshared` (un altro file con lo stesso ID) | **fallisce** |
+| ha in `.gitshared` un ID o una nascita diversi dal branch base (con `--base`) | **fallisce** |
 | non è stato modificato, ma c'è una versione più nuova | ok, con un avviso |
 | è stato modificato su una versione vecchia | **fallisce**: `git shared pull -c` (unisce), poi `git shared push` |
 | è dichiarato in `.gitshared` ma manca nel commit | **fallisce** |
@@ -278,7 +280,14 @@ jobs:
             https://github.com/AcAjoInox/Shared-Files-for-Git/raw/main/dist/windows/git-shared.exe
           cygpath -w "$HOME/bin" >> "$GITHUB_PATH"
       - name: Controlla i file shared
-        run: git shared verify
+        run: git shared verify --base origin/${{ github.base_ref || 'main' }}
+```
+
+**Proteggi `.gitshared` e i file shared.** Chi cambia `.gitshared` in una pull request potrebbe far puntare il file a un'altra catena, e chi cambia il file shared cambia ciò che va all'autorità al push successivo. `verify --base` ferma il primo caso; per entrambi chiedi all'hosting l'approvazione di qualcuno di fiducia, con `CODEOWNERS`:
+
+```
+.gitshared         @tu
+inc/common.h       @tu
 ```
 
 In GitLab CI lo stesso comando va in un job di `.gitlab-ci.yml`, con `GIT_DEPTH: 0`. Per rendere il controllo obbligatorio, segna il job come richiesto nella protezione del branch della repository. Opzioni: `--strict` trasforma ogni "non si può controllare" in un fallimento, così un token scaduto non lascia la CI verde per sempre (un file condiviso solo tra repository locali non ha una catena su `origin`: con `--strict` elenca i file da controllare, `git shared verify --strict inc/common.h`). Dettagli: `git shared verify --help`.

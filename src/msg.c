@@ -56,12 +56,15 @@ static const char *const msg_en[] = {
         "usage: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
         "                       [--] <source-file> [<destination>]\n"
         "   or: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
-        "                       [--] <url> <uuid>:<birth> [<destination>]\n"
+        "                       [--from-copy] [--] <url> <uuid>:<birth>\n"
+        "                       [<destination>]\n"
         "\n"
         "    <source-file>     the shared file in the other repository\n"
         "    <url> <uuid>:<birth>\n"
         "                      a file published to a remote: its creator\n"
         "                      (or a copy) and the signed ID of the file\n"
+        "    --from-copy       from a copy, take its content as it is\n"
+        "                      instead of the authority's\n"
         "    <destination>     path in this repository "
         "(default: as in the source)\n"
         "    -c, --commit      commit right away\n"
@@ -454,6 +457,27 @@ static const char *const msg_en[] = {
     [MSG_ERR_LINK_BIRTH_DIFFERS] =
         "%s: .gitshared says the birth is %s: a different file with the "
         "same ID",
+    [MSG_ERR_LINK_COPY_NO_AUTH] =
+        "%s is a copy, and its authority %s does not answer or no longer "
+        "has the file: link from the authority, or take the copy as it "
+        "is with --from-copy",
+    [MSG_WARN_LINK_COPY_EXTRA] =
+        "%lu versions of %s are not on the authority: not taken",
+    [MSG_VERIFY_MODIFIES] =
+        "%s: this change modifies the shared file: it will go to the "
+        "authority %s with the next 'git shared publish' and push",
+    [MSG_VERIFY_MODIFIES_NOT_AUTH] =
+        "%s: this change modifies the shared file: it will go to the "
+        "authority %s with the next 'git shared publish' and push, if you "
+        "can write there; otherwise propose it there with a pull request",
+    [MSG_VERIFY_ID_CHANGED] =
+        "%s: the ID in .gitshared changed from %s to %s",
+    [MSG_VERIFY_BIRTH_CHANGED] =
+        "%s: the birth in .gitshared changed from %s to %s",
+    [MSG_VERIFY_BAD_BASE] = "%s: not a commit of this repository",
+    [MSG_WARN_BIRTH_CHANGED] =
+        "%s: birth changed in .gitshared, from %s to %s: the chain here "
+        "wins, see 'git shared status'",
     [MSG_VERIFY_NOT_FAMILY] =
         "%s: the chain at %s is a different file with the same ID (not "
         "the birth in .gitshared)",
@@ -848,14 +872,17 @@ static const char *const msg_en[] = {
         "'git shared publish', then 'git shared push'",
 
     [MSG_USAGE_VERIFY] =
-        "usage: git shared verify [--strict] [--creator <url>] [--] [<path>...]\n"
+        "usage: git shared verify [--strict] [--creator <url>] [--base <rev>]\n"
+        "                         [--] [<path>...]\n"
         "\n"
         "Check, for CI, that the shared files of the commit start from the\n"
         "latest version of their authority. Exit code 1 if one does not.\n"
         "\n"
         "    --strict          fail also when a file cannot be checked\n"
         "    --creator <url>   take the version chain from <url>, the creator\n"
-        "                      or the current authority, instead of origin\n",
+        "                      or the current authority, instead of origin\n"
+        "    --base <rev>      the base branch of the pull request: the ID\n"
+        "                      and the birth in .gitshared must not change\n",
     [MSG_VERIFY_NONE] = "no shared file here",
     [MSG_VERIFY_NOT_SHARED] = "'%s' is not a file declared in .gitshared",
     [MSG_VERIFY_ALIGNED] = "%s: ok, the latest version",

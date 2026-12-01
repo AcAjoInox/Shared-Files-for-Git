@@ -7,7 +7,8 @@ SYNOPSIS
     git shared link [-c | -m <message>] [-f | --merge] [--adopt]
                     [--] <source-file> [<destination>]
     git shared link [-c | -m <message>] [-f | --merge] [--adopt]
-                    [--] <url> <uuid>:<birth> [<destination>]
+                    [--from-copy] [--] <url> <uuid>:<birth>
+                    [<destination>]
 
 DESCRIPTION
     Links to this repository a file that another repository shares.
@@ -62,10 +63,15 @@ REMOTE (BETA)
     nothing: new versions come from the creator with 'git shared pull',
     and yours go there with 'git shared push'.
 
+    From a copy (a repository that is not the authority of the file),
+    link uses the copy only as an address: it takes the version chain
+    from the authority, and the versions of the copy that the authority
+    does not have stay out, with a warning. If the authority does not
+    answer, link stops; --from-copy takes the copy as it is.
+
     After cloning a repository that uses a remote file, link it again
-    from the URL of the clone: the chain there tells who the creator is.
-    The birth is already in .gitshared, so the UUID alone is enough
-    (<url> <uuid>).
+    from the URL of the clone, with the signed ID: the chain there tells
+    who the creator is, and the birth must be the one in .gitshared.
 
 OPTIONS
     -c, --commit
@@ -87,12 +93,17 @@ OPTIONS
         The destination is already shared with another ID: take the ID
         of the source.
 
+    --from-copy
+        From a copy, take its version chain as it is, also the versions
+        the authority does not have. Only if you know why: the authority
+        does not answer, or you want the work of that copy.
+
 EXAMPLES
     git shared link -c ../firmware-a/include/common.h
     git shared link -c ../firmware-a/include/common.h inc/common.h
     git shared link --adopt -c ../firmware-a/include/common.h
-    git shared link -c https://github.com/luca/A \
-                    0f8c3e5a9b2d4c71a6e0d9b8c7f61234 inc/common.h
+    # $ID: the signed ID <uuid>:<birth> that 'git shared status' shows
+    git shared link -c https://github.com/luca/A "$ID" inc/common.h
 
 SEE ALSO
     git shared set --help, git shared unlink --help, git shared mv --help

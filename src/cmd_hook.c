@@ -140,6 +140,15 @@ static void hook_warn(void)
                     msg_warning(MSG_UPD_STRANGER, str_cstr(&e->path), who);
                 }
             }
+            /* D-130: un merge, un rebase o un checkout ha portato in
+             * .gitshared una nascita diversa da quella della catena: un
+             * confronto di stringhe, nessun processo. Comodita' (D-041):
+             * la difesa e' che vince la catena. */
+            if (is_live(&repo, e) && !shared_birth_is_zero(e->birth) &&
+                (e->birth_seen[0] != '\0') && (strcmp(e->birth, e->birth_seen) != 0)) {
+                msg_warning(MSG_WARN_BIRTH_CHANGED, str_cstr(&e->path), e->birth_seen,
+                            e->birth);
+            }
             /* Cambio di autorita' da decidere (D-111): una nota, senza
              * rete ne' domande. */
             if (is_live(&repo, e) &&

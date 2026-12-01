@@ -25,6 +25,7 @@
 /* --peers e l'interna --as-peer <id>[,<id>...] (update, D-115) */
 #define CMD_OPT_PEERS  0x200U
 #define CMD_OPT_ONE_WAY 0x400U /* --one-way (prune, D-118) */
+#define CMD_OPT_FROM_COPY 0x800U /* --from-copy (link, S-04, D-130) */
 
 typedef struct {
     const char *message; /* -m; NULL = messaggio standard */
@@ -41,6 +42,7 @@ typedef struct {
     unsigned ours : 1U;
     unsigned theirs : 1U;
     unsigned one_way : 1U;
+    unsigned from_copy : 1U;
     unsigned dashdash : 1U; /* le opzioni sono finite con "--" */
 } CmdOpts_t;
 

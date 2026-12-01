@@ -31,6 +31,15 @@
  *      file parte da li', e' costruito sull'ultima versione: 0.
  * Un clone superficiale (fetch-depth: 1) non ha la storia per trovare la
  * base: se serve, errore con il rimedio, invece di un falso divergente.
+ *
+ * .gitshared alterato (D-130): la catena deve avere la nascita scritta in
+ * .gitshared; con --base <rev> (il branch base della pull request) id e
+ * nascita di un file non devono cambiare rispetto a quel commit (una
+ * nascita a zero puo' diventare quella vera: e' il commit della nascita).
+ * Un commit che modifica il file shared lo dice: un avviso (errore con
+ * --strict), perche' andra' all'autorita' al prossimo push; fuori dalla
+ * repo dell'autorita' l'avviso dice anche che, senza permessi, la modifica
+ * si propone con una pull request sull'autorita' (D-128).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,6 +66,7 @@ typedef struct {
     Str_t origin;       /* URL di origin, "" se non c'e' */
     Str_t creator;      /* --creator risolto, "" se non dato */
     Str_t tmps;         /* ref temporanee da cancellare, elenco compatto */
+    Repo_t base;        /* .gitshared di --base (D-130); vuoto senza */
     int strict;
     int shallow;        /* -1 non ancora chiesto, 0 no, 1 si' */
     int rc;
@@ -287,9 +297,27 @@ static void verify_entry(Verify_t *v, const SharedEntry_t *e)
     Oid_t start;
     Oid_t h;
     Oid_t birth;
+    SharedEntry_t *be;
+    eMsgId_t id;
     eVerdict_t vd;
     eVerdict_t vc;
 
+    /* D-130: id e nascita come nel branch base */
+    if (v->base.n > 0U) {
+        be = repo_find_name(&v->base, str_cstr(&e->name));
+        if ((be != NULL) && be->valid && (strcmp(be->id, e->id) != 0)) {
+            msg_error(MSG_VERIFY_ID_CHANGED, label, be->id, e->id);
+            v->rc = GS_EXIT_ERROR;
+            goto exit;
+        }
+        if ((be != NULL) && be->valid && !shared_birth_is_zero(be->birth) &&
+            (strcmp(be->birth, e->birth) != 0)) {
+            msg_error(MSG_VERIFY_BIRTH_CHANGED, label, be->birth,
+                      shared_birth_is_zero(e->birth) ? "0" : e->birth);
+            v->rc = GS_EXIT_ERROR;
+            goto exit;
+        }
+    }
     if (!find_latest(v, e, &tip, &start, &auth)) {
         goto exit;
     }
@@ -329,8 +357,19 @@ static void verify_entry(Verify_t *v, const SharedEntry_t *e)
         putchar('\n');
         break;
     case VERDICT_TO_PUBLISH:
-        printf(msg(MSG_VERIFY_TO_PUBLISH), label);
-        putchar('\n');
+        /* D-130: il commit modifica il file shared. Avviso, errore con
+         * --strict. Fuori dalla repo dell'autorita' l'avviso dice anche
+         * della pull request: chi lavora qui puo' avere o no i permessi
+         * sull'autorita', e verify non lo sa. */
+        id = ((v->origin.len > 0U) && !remote_same(str_cstr(&v->origin), str_cstr(&auth)))
+                 ? MSG_VERIFY_MODIFIES_NOT_AUTH
+                 : MSG_VERIFY_MODIFIES;
+        if (v->strict != 0) {
+            msg_error(id, label, str_cstr(&auth));
+            v->rc = GS_EXIT_ERROR;
+        } else {
+            msg_warning(id, label, str_cstr(&auth));
+        }
         break;
     case VERDICT_TO_APPLY:
         msg_warning(MSG_VERIFY_TO_APPLY, label, str_cstr(&auth));
@@ -365,7 +404,9 @@ int cmd_verify(int argc, char **argv)
     Str_t cwd = STR_INIT;
     Str_t rel = STR_INIT;
     const char *creator = NULL;
+    const char *base = NULL;
     SharedEntry_t *e;
+    Oid_t base_commit;
     unsigned char *sel = NULL;
     size_t n;
     size_t i;
@@ -379,6 +420,11 @@ int cmd_verify(int argc, char **argv)
     str_init(&v.origin);
     str_init(&v.creator);
     str_init(&v.tmps);
+    {
+        Repo_t empty = REPO_INIT;
+
+        v.base = empty;
+    }
     v.shallow = -1;
     v.rc = GS_EXIT_USAGE;
 
@@ -397,6 +443,15 @@ int cmd_verify(int argc, char **argv)
             creator = argv[++first];
         } else if (strncmp(argv[first], "--creator=", 10U) == 0) {
             creator = argv[first] + 10;
+        } else if (strcmp(argv[first], "--base") == 0) {
+            if ((first + 1) >= argc) {
+                msg_error(MSG_ERR_OPT_VALUE, "--base");
+                fputs(msg(MSG_USAGE_VERIFY), stderr);
+                goto exit;
+            }
+            base = argv[++first];
+        } else if (strncmp(argv[first], "--base=", 7U) == 0) {
+            base = argv[first] + 7;
         } else {
             msg_error(MSG_ERR_UNKNOWN_OPT, argv[first]);
             fputs(msg(MSG_USAGE_VERIFY), stderr);
@@ -433,6 +488,20 @@ int cmd_verify(int argc, char **argv)
     }
     if (remote_url(str_cstr(&repo.top), "origin", &v.origin) != GS_OK) {
         str_reset(&v.origin);
+    }
+    /* --base: il .gitshared del branch base (D-130). Una revisione che non
+     * c'e' e' un errore: altrimenti il controllo passerebbe in silenzio. */
+    if (base != NULL) {
+        str_reset(&rel);
+        str_addf(&rel, "%s^{commit}", base);
+        if (git_batch_query(&batch, str_cstr(&rel), &base_commit) != GIT_OBJ_COMMIT) {
+            msg_error(MSG_VERIFY_BAD_BASE, base);
+            v.rc = GS_EXIT_ERROR;
+            goto exit;
+        }
+        str_reset(&rel);
+        str_addf(&rel, "%s:.gitshared", base);
+        (void)repo_load_gitshared(&v.base, str_cstr(&rel), 1, 0);
     }
 
     /* I file: quelli dichiarati in .gitshared, o i path dati. */
@@ -474,6 +543,7 @@ exit:
         repo_close(&repo);
     }
     free(sel);
+    repo_close(&v.base);
     str_free(&rel);
     str_free(&cwd);
     str_free(&v.tmps);

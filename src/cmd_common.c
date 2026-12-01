@@ -46,6 +46,7 @@ int cmd_parse(int argc, char **argv, unsigned allowed, eMsgId_t usage,
     o->ours = 0U;
     o->theirs = 0U;
     o->one_way = 0U;
+    o->from_copy = 0U;
     o->dashdash = 0U;
     while ((i < argc) && (end_opts == 0) && (argv[i][0] == '-') &&
            (argv[i][1] != '\0')) {
@@ -101,6 +102,9 @@ int cmd_parse(int argc, char **argv, unsigned allowed, eMsgId_t usage,
         } else if (((allowed & CMD_OPT_ADOPT) != 0U) &&
                    (strcmp(argv[i], "--adopt") == 0)) {
             o->adopt = 1U;
+        } else if (((allowed & CMD_OPT_FROM_COPY) != 0U) &&
+                   (strcmp(argv[i], "--from-copy") == 0)) {
+            o->from_copy = 1U;
         } else if (((allowed & CMD_OPT_CHOOSE) != 0U) &&
                    (strcmp(argv[i], "--ours") == 0)) {
             o->ours = 1U;

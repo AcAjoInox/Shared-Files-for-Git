@@ -53,14 +53,17 @@ expect_eq "link: la nascita in .gitshared" "$(git config -f .gitshared shared.p.
 run git shared status
 expect_out "link: l'ID firmato in status" "    id     $ID:$N"
 
-# --- ri-aggancio dopo un clone: la nascita da .gitshared -----------------------------
+# --- ri-aggancio dopo un clone: sempre l'ID firmato ----------------------------------
 git clone -q "$TRASH/R" "$TRASH/K"
 cd "$TRASH/K" || exit 1
 run git shared link "$A" "$ID:$FAKE_BIRTH"
 expect_rc "clone, nascita diversa da .gitshared: codice 1" 1
 expect_err "clone, nascita diversa: lo dice" ".gitshared says the birth is $N"
 run git shared link "$A" "$ID"
-expect_rc "clone, solo l'UUID: codice 0" 0
+expect_rc "clone, solo l'UUID: uso (serve l'ID firmato)" 129
+expect_err "clone, solo l'UUID: lo dice" "give the signed ID <uuid>:<birth>"
+run git shared link "$A" "$ID:$N"
+expect_rc "clone, l'ID firmato: codice 0" 0
 run git shared status
 expect_out "clone: allineato" "aligned"
 expect_out "clone: l'ID firmato" "    id     $ID:$N"

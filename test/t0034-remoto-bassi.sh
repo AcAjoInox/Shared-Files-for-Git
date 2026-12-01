@@ -137,7 +137,7 @@ git push -q "$TRASH/srv/N.git" "$VN:refs/shared/$ID"
 make_repo L1
 cd "$TRASH/L1" || exit 1
 put o.txt o
-run git shared link "$TRASH/srv/N.git" "$(sid "$TRASH/srv/N.git" "$ID")" e.h
+run git shared link --from-copy "$TRASH/srv/N.git" "$(sid "$TRASH/srv/N.git" "$ID")" e.h
 expect_rc "S-07: link da una copia con un nome con ESC: codice 0" 0
 case "$OUT$ERR" in
 *"$ESC"*) not_ok "S-07: nessun ESC stampato" ;;
@@ -152,7 +152,7 @@ esac
 make_repo L1b
 cd "$TRASH/L1b" || exit 1
 put o.txt o
-run git shared link "$TRASH/srv/N.git" "$(sid "$TRASH/srv/N.git" "$ID")"
+run git shared link --from-copy "$TRASH/srv/N.git" "$(sid "$TRASH/srv/N.git" "$ID")"
 expect_rc "S-07, S-08: nome ripulito senza <dest>: codice 1" 1
 expect_err "S-07, S-08: chiede la destinazione" "is not a plain file name"
 
@@ -176,13 +176,13 @@ git push -q "$TRASH/srv/N2.git" "$VG:refs/shared/$ID"
 make_repo L2
 cd "$TRASH/L2" || exit 1
 put o.txt o
-run git shared link "$TRASH/srv/N2.git" "$(sid "$TRASH/srv/N2.git" "$ID")"
+run git shared link --from-copy "$TRASH/srv/N2.git" "$(sid "$TRASH/srv/N2.git" "$ID")"
 expect_rc "S-08: nome con una cartella: codice 1" 1
 expect_err "S-08: lo dice" "is not a plain file name"
 expect_fail "S-08: nessun file scritto" test -e .github
 expect_fail "S-08: nessun .gitshared" test -e .gitshared
 expect_eq "S-08: nessuna attesa" "$(pending_op "$ID")" ""
-run git shared link "$TRASH/srv/N2.git" "$(sid "$TRASH/srv/N2.git" "$ID")" ci.yml
+run git shared link --from-copy "$TRASH/srv/N2.git" "$(sid "$TRASH/srv/N2.git" "$ID")" ci.yml
 expect_rc "S-08: con <dest>: codice 0" 0
 expect_ok "S-08: con <dest>: il file c'e'" test -f ci.yml
 

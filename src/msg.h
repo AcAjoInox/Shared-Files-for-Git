@@ -165,6 +165,14 @@ typedef enum {
     MSG_ERR_LINK_BIRTH_DIFFERS, /* path, nascita in .gitshared (D-130) */
     MSG_ERR_NOT_FAMILY,      /* url, uuid (D-130) */
     MSG_VERIFY_NOT_FAMILY,   /* file, url (D-130) */
+    MSG_VERIFY_MODIFIES,     /* file, autorita' (D-130) */
+    MSG_VERIFY_MODIFIES_NOT_AUTH, /* file, autorita' (D-130) */
+    MSG_VERIFY_ID_CHANGED,   /* file, id del base, id (D-130) */
+    MSG_VERIFY_BIRTH_CHANGED, /* file, nascita del base, nascita (D-130) */
+    MSG_VERIFY_BAD_BASE,     /* revisione (D-130) */
+    MSG_WARN_BIRTH_CHANGED,  /* file, nascita della catena, di .gitshared (D-130) */
+    MSG_ERR_LINK_COPY_NO_AUTH, /* copia, autorita' (S-04) */
+    MSG_WARN_LINK_COPY_EXTRA, /* quante, copia (S-04) */
     MSG_HOOK_NOT_ALIGNED,    /* file, stato, comando */
     MSG_HOOK_ANNOUNCED,      /* file */
     MSG_HOOKS_INSTALLED,

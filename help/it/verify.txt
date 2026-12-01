@@ -4,7 +4,8 @@ NOME
     git shared verify - controlla i file shared nella CI
 
 SINTASSI
-    git shared verify [--strict] [--creator <url>] [--] [<path>...]
+    git shared verify [--strict] [--creator <url>] [--base <rev>]
+                      [--] [<path>...]
 
 DESCRIZIONE
     Pensato per l'integrazione continua (CI): lo si lancia nel workflow
@@ -72,6 +73,18 @@ OPZIONI
         Prende la catena delle versioni da <url>, il creatore o
         l'autorita' attuale, invece che dalla copia su origin. <url> puo'
         essere il nome di un remote.
+
+    --base <rev>
+        Il branch base della pull request (per esempio origin/main): ID
+        e nascita di ogni file in .gitshared devono essere gli stessi di
+        li'. Una nascita che li' era zero puo' diventare quella vera: e'
+        il commit della nascita. Senza --base non si controlla; la catena
+        deve comunque avere la nascita scritta in .gitshared.
+
+    Un commit che modifica un file shared riceve un avviso (un errore
+    con --strict): la modifica andra' all'autorita' con il prossimo
+    'git shared publish' e push, se chi lavora qui puo' scriverci;
+    altrimenti la si propone li' con una pull request.
 
 ESEMPI
     In GitHub Actions, dopo aver installato git shared nel job:

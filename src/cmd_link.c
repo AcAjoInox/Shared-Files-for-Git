@@ -41,6 +41,7 @@
  */
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "chain.h"
@@ -224,9 +225,16 @@ static int name_is_simple(const char *name)
  * il codice di uscita (messaggio stampato).
  */
 static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
-                         const char *id, const Oid_t *birth, Source_t *s,
-                         Str_t *name)
+                         const char *id, const Oid_t *birth, int from_copy,
+                         Source_t *s, Str_t *name)
 {
+    const char *cnt[] = { "rev-list", "--count", NULL, NULL };
+    char hc[OID_HEX_SIZE];
+    char ha[OID_HEX_SIZE];
+    Str_t range = STR_INIT;
+    Str_t out = STR_INIT;
+    Oid_t copy_tip;
+    unsigned long extra;
     Str_t ref = STR_INIT;
     Str_t creator = STR_INIT;
     Str_t cwd = STR_INIT;
@@ -275,12 +283,48 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
         !remote_same(str_cstr(&creator), url)) {
         printf(msg(MSG_LINK_COPY), url, str_cstr(&creator));
         putchar('\n');
+        /* S-04 (D-130): una copia della stessa famiglia serve solo da
+         * indirizzo. Il contenuto si prende dall'autorita'; le versioni
+         * della copia che l'autorita' non ha restano fuori. Con
+         * --from-copy, la copia com'e' (gia' controllata). */
+        if (from_copy == 0) {
+            copy_tip = tip;
+            if ((remote_fetch(str_cstr(&creator), id, str_cstr(&ref)) != GS_OK) ||
+                (git_batch_query(b, str_cstr(&ref), &tip) != GIT_OBJ_COMMIT)) {
+                msg_error(MSG_ERR_LINK_COPY_NO_AUTH, url, str_cstr(&creator));
+                str_reset(&out);
+                str_addz(&out, str_cstr(&ref));
+                (void)git_delete_refs(&out);
+                goto exit;
+            }
+            if (!chain_family(b, &tip, birth)) {
+                msg_error(MSG_ERR_NOT_FAMILY, str_cstr(&creator), id);
+                str_reset(&out);
+                str_addz(&out, str_cstr(&ref));
+                (void)git_delete_refs(&out);
+                goto exit;
+            }
+            oid_to_hex(&tip, ha);
+            oid_to_hex(&copy_tip, hc);
+            str_addf(&range, "%s..%s", ha, hc);
+            cnt[2] = str_cstr(&range);
+            str_reset(&out);
+            if ((git_run(cnt, 0U, &out) == GS_OK) &&
+                ((extra = strtoul(str_cstr(&out), NULL, 10)) > 0UL)) {
+                msg_warning(MSG_WARN_LINK_COPY_EXTRA, extra, url);
+            }
+            str_reset(&resolved);
+            str_add(&resolved, str_cstr(&creator));
+            url = str_cstr(&resolved);
+        }
     }
     version_name(&tip, id, name);
     str_add(&s->top, url);
     rc = GS_EXIT_OK;
 
 exit:
+    str_free(&out);
+    str_free(&range);
     str_free(&resolved);
     str_free(&cwd);
     str_free(&creator);
@@ -571,7 +615,8 @@ int cmd_link(int argc, char **argv)
     int rc = GS_EXIT_USAGE;
 
     first = cmd_parse(argc, argv,
-                      CMD_OPT_COMMIT | CMD_OPT_FORCE | CMD_OPT_MERGE | CMD_OPT_ADOPT,
+                      CMD_OPT_COMMIT | CMD_OPT_FORCE | CMD_OPT_MERGE | CMD_OPT_ADOPT |
+                          CMD_OPT_FROM_COPY,
                       MSG_USAGE_LINK, &o);
     if (first < 0) {
         goto exit;
@@ -627,29 +672,23 @@ int cmd_link(int argc, char **argv)
                       e->in_gitshared ? str_cstr(&e->name) : uuid, uuid);
             goto exit;
         }
-        /* La nascita: dall'utente; per il ri-aggancio anche da .gitshared,
-         * di cui ci si fida quanto della repo clonata. Mai dal remoto. */
-        if ((e != NULL) && e->in_gitshared && !shared_birth_is_zero(e->birth)) {
-            if (birth_arg) {
-                oid_to_hex(&want, hex);
-                if (strcmp(hex, e->birth) != 0) {
-                    msg_error(MSG_ERR_LINK_BIRTH_DIFFERS, str_cstr(&e->path),
-                              e->birth);
-                    goto exit;
-                }
-            } else if (!oid_from_hex(&want, e->birth, strlen(e->birth))) {
-                want.len = 0U;
-            } else {
-                /* dalla sezione */
-            }
-        }
+        /* La nascita: sempre dall'utente, anche nel ri-aggancio dopo un
+         * clone (decisione dell'autore). Mai dal remoto. Se .gitshared ne
+         * dice gia' una, deve essere la stessa. */
         if (want.len == 0U) {
             msg_error(MSG_ERR_LINK_NEED_BIRTH, argv[first + 1]);
             rc = GS_EXIT_USAGE;
             goto exit;
         }
-        if (remote_source(&repo, &batch, argv[first], uuid, &want, &src, &name) !=
-            GS_EXIT_OK) {
+        if ((e != NULL) && e->in_gitshared && !shared_birth_is_zero(e->birth)) {
+            oid_to_hex(&want, hex);
+            if (strcmp(hex, e->birth) != 0) {
+                msg_error(MSG_ERR_LINK_BIRTH_DIFFERS, str_cstr(&e->path), e->birth);
+                goto exit;
+            }
+        }
+        if (remote_source(&repo, &batch, argv[first], uuid, &want, (int)o.from_copy,
+                          &src, &name) != GS_EXIT_OK) {
             goto exit;
         }
         str_add(&id, uuid);

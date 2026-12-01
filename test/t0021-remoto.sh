@@ -209,12 +209,14 @@ cd "$TRASH/C2" || exit 1
 expect_eq "clone: scollegato" "$(state_of)" "unlinked"
 run git shared link "$SRV_C" "$(sid "$SRV_C" "$ID")"
 expect_rc "ri-aggancio dalla copia: codice 0" 0
-expect_out "ri-aggancio dalla copia: subito" "'inc/p.h' linked as 'p.h' from $SRV_C"
-expect_eq "ri-aggancio dalla copia: nessuna versione vista del creatore" "$(seen C2)" ""
+expect_out "ri-aggancio dalla copia: dice che e' una copia" "$SRV_C is a copy: the authority of the file is $SRV_A"
+expect_out "ri-aggancio dalla copia: subito, dall'autorita' (S-04)" "'inc/p.h' linked as 'p.h' from $SRV_A"
+expect_eq "ri-aggancio dalla copia: la versione vista e' dell'autorita'" "$(seen C2)" \
+	"$(git --git-dir="$TRASH/srv/A.git" rev-parse "refs/shared/$ID")"
 run git shared status
 expect_out "ri-aggancio: allineato" "state  aligned"
-expect_out "ri-aggancio: il creatore resta srv/A.git, mai visto" \
-	"    creator $SRV_A (not checked yet"
+expect_out "ri-aggancio: il creatore e' srv/A.git, gia' visto" \
+	"    creator $SRV_A (same version"
 run git shared status --remote
 expect_rc "ri-aggancio: status --remote codice 0" 0
 expect_out "ri-aggancio: status --remote, stessa versione" "    creator $SRV_A (same version, seen "

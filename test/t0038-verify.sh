@@ -110,7 +110,11 @@ git checkout -q main 2>/dev/null
 ci da-pubblicare -b modifica
 run git shared verify
 expect_rc "da pubblicare: codice 0" 0
-expect_out "da pubblicare: messaggio" \
+expect_err "da pubblicare: avviso (D-130)" "this change modifies the shared file"
+run git shared verify --strict
+expect_rc "da pubblicare, --strict: codice 1 (D-130)" 1
+run git shared verify
+expect_no_out "da pubblicare: non piu' il vecchio messaggio" \
 	"inc/p.h: ok, changed on the latest version: publish it after the merge"
 
 # --- l'editore pubblica: C e' indietro --------------------------------------------

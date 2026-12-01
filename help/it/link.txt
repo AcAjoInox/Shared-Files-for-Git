@@ -7,7 +7,8 @@ SINTASSI
     git shared link [-c | -m <messaggio>] [-f | --merge] [--adopt]
                     [--] <file-sorgente> [<destinazione>]
     git shared link [-c | -m <messaggio>] [-f | --merge] [--adopt]
-                    [--] <url> <uuid>:<nascita> [<destinazione>]
+                    [--from-copy] [--] <url> <uuid>:<nascita>
+                    [<destinazione>]
 
 DESCRIZIONE
     Collega a questo repository un file condiviso da un altro.
@@ -53,18 +54,24 @@ REMOTO (BETA)
     mostra in ogni repository che lo usa. La nascita e' la versione con
     cui il file e' entrato nel remoto: la catena a <url> deve averla,
     altrimenti e' un altro file con lo stesso ID e link lo rifiuta. Si
-    scarica solo la catena delle versioni, non il progetto. La destinazione di default e' il nome del file, scritto
-    nella catena da chi l'ha pubblicato: vale solo se e' un nome di file
-    semplice (senza cartelle, senza '.' in testa); altrimenti si indica
-    la destinazione.
+    scarica solo la catena delle versioni, non il progetto. La
+    destinazione di default e' il nome del file, scritto nella catena da
+    chi l'ha pubblicato: vale solo se e' un nome di file semplice (senza
+    cartelle, senza '.' in testa); altrimenti si indica la destinazione.
 
     Il repository non diventa peer di nessuno e il creatore non registra
     nulla: le versioni nuove arrivano dal creatore con 'git shared pull',
     e le tue ci vanno con 'git shared push'.
 
+    Da una copia (un repository che non e' l'autorita' del file), link
+    usa la copia solo come indirizzo: prende la catena delle versioni
+    dall'autorita', e le versioni della copia che l'autorita' non ha
+    restano fuori, con un avviso. Se l'autorita' non risponde, link si
+    ferma; --from-copy prende la copia com'e'.
+
     Dopo un clone di un repository che usa un file remoto, ricollegalo
-    dall'URL del clone: la catena che c'e' dice qual e' il creatore. La
-    nascita e' gia' in .gitshared, quindi basta l'UUID (<url> <uuid>).
+    dall'URL del clone, con l'ID firmato: la catena che c'e' dice qual e'
+    il creatore, e la nascita deve essere quella di .gitshared.
 
 OPZIONI
     -c, --commit
@@ -86,12 +93,17 @@ OPZIONI
         La destinazione e' gia' condivisa con un altro ID: prende l'ID
         della sorgente.
 
+    --from-copy
+        Da una copia, prende la sua catena delle versioni com'e', anche
+        le versioni che l'autorita' non ha. Solo se sai perche':
+        l'autorita' non risponde, o vuoi il lavoro di quella copia.
+
 ESEMPI
     git shared link -c ../firmware-a/include/common.h
     git shared link -c ../firmware-a/include/common.h inc/common.h
     git shared link --adopt -c ../firmware-a/include/common.h
-    git shared link -c https://github.com/luca/A \
-                    0f8c3e5a9b2d4c71a6e0d9b8c7f61234 inc/common.h
+    # $ID: l'ID firmato <uuid>:<nascita> che mostra 'git shared status'
+    git shared link -c https://github.com/luca/A "$ID" inc/common.h
 
 VEDI ANCHE
     git shared set --help, git shared unlink --help, git shared mv --help
