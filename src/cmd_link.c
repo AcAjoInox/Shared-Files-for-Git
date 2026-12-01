@@ -534,6 +534,9 @@ int cmd_link(int argc, char **argv)
     Str_t paths = STR_INIT;
     Oid_t blob;
     Oid_t head_blob;
+    Oid_t in_tip;  /* la catena arrivata, per la nascita (D-130) */
+    Oid_t birth;
+    char birth_hex[OID_HEX_SIZE];
     uint8_t fetched = 0U;
     int first;
     int npos;
@@ -749,11 +752,22 @@ int cmd_link(int argc, char **argv)
             goto exit;
         }
     }
+    /* La nascita (D-130): in locale, quella della catena della sorgente,
+     * che e' fidata come ogni dato locale (S-13); zero se il file e' solo
+     * locale. In remoto: la fase 3 (la coppia <uuid>:<nascita>). */
+    birth_hex[0] = '\0';
+    if (!remote) {
+        peers_incoming_ref(&text, str_cstr(&id), 0U);
+        if ((git_batch_query(&batch, str_cstr(&text), &in_tip) == GIT_OBJ_COMMIT) &&
+            (chain_birth(&batch, &in_tip, &birth) == GS_OK) && (birth.len > 0U)) {
+            oid_to_hex(&birth, birth_hex);
+        }
+    }
     str_reset(&text);
     str_addf(&text, "%s/.gitshared", str_cstr(&repo.top));
     gs_new = !file_exists(str_cstr(&text));
     if (!relink && (cmd_write_gitshared(&repo, str_cstr(&name), str_cstr(&id),
-                                        NULL, str_cstr(&dest)) != GS_OK)) {
+                                        birth_hex, str_cstr(&dest)) != GS_OK)) {
         msg_error(MSG_ERR_WRITE_GITSHARED);
         goto exit;
     }

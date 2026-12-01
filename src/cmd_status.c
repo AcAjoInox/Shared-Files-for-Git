@@ -393,6 +393,50 @@ static void print_heirs(const SharedEntry_t *e, GitBatch_t *b)
     auth_free(&a);
 }
 
+/*
+ * La nascita scritta in .gitshared ma non ancora committata (D-130): il
+ * primo push l'ha messa solo in staging. Senza commit chi clona non la
+ * trova. Nessun processo se .gitshared in HEAD e nell'index e' lo stesso;
+ * altrimenti uno (la nascita di HEAD).
+ */
+static void print_birth_note(const SharedEntry_t *e, GitBatch_t *b)
+{
+    const char *args[] = { "config", "--blob", "HEAD:.gitshared", NULL, NULL };
+    Str_t key = STR_INIT;
+    Str_t out = STR_INIT;
+    Oid_t h;
+    Oid_t i;
+    int committed = 1;
+
+    if (!e->in_gitshared || shared_birth_is_zero(e->birth)) {
+        return;
+    }
+    if (!git_batch_blob(b, "HEAD:.gitshared", &h)) {
+        committed = 0; /* .gitshared non ancora in HEAD */
+    } else if (git_batch_blob(b, ":.gitshared", &i) && !oid_eq(&h, &i)) {
+        str_addf(&key, "shared.%s.birth", str_cstr(&e->name));
+        args[3] = str_cstr(&key);
+        if (git_run(args, PROC_STDERR_NULL, &out) != GS_OK) {
+            str_reset(&out);
+        }
+        str_trim_eol(&out);
+        committed = !shared_birth_is_zero(str_cstr(&out));
+    } else {
+        /* uguale a HEAD: committata */
+    }
+    if (committed == 0) {
+        if (s_porc != 0) {
+            cmd_porc(s_eol, "birth-uncommitted", e->id, NULL);
+        } else {
+            printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+            fputs(msg(MSG_STATUS_BIRTH_UNCOMMITTED), stdout);
+            putchar('\n');
+        }
+    }
+    str_free(&out);
+    str_free(&key);
+}
+
 /* Una versione ricevuta che toglie o sostituisce un erede di T: non
  * candidata (D-134, S-02). */
 static void print_heir_gone(const SharedEntry_t *e, const Received_t *rv)
@@ -746,6 +790,7 @@ int cmd_status(int argc, char **argv)
                 print_heirs(e, &batch);
                 print_heir_gone(e, &rv);
             }
+            print_birth_note(e, &batch);
             /* Cambi di autorita' da decidere (D-111): una riga, non uno
              * stato. */
             if (received && (s_porc != 0)) {

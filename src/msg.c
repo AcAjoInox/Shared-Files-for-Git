@@ -427,6 +427,20 @@ static const char *const msg_en[] = {
         "the URL given contains credentials (a user name or a token):\n"
         "  git shared does not write them in the file history nor show them",
     [MSG_WARN_NEW_HEIR] = "%s: new heir in the chain: %s",
+    [MSG_WARN_BIRTH_STAGED] =
+        "%s: the birth of the file is in .gitshared, staged but not "
+        "committed: commit .gitshared, so that whoever clones the "
+        "repository can check the chain",
+    [MSG_WARN_BIRTH_NOT_WRITTEN] =
+        "%s: the birth of the file could not be written to .gitshared: "
+        "'git shared status' shows it, from the chain",
+    [MSG_PUSH_BIRTH_COMMITTED] =
+        "%s: birth written to .gitshared and committed (push the branch "
+        "as usual)",
+    [MSG_PUSH_BIRTH_COMMIT_MSG] = "Birth of %s",
+    [MSG_STATUS_BIRTH_UNCOMMITTED] =
+        "the birth of the file is not committed yet: commit .gitshared, "
+        "so that whoever clones the repository can check the chain",
     [MSG_WARN_CHAIN_RESTORED] =
         "%s: the version chain was missing: restored from %s",
     [MSG_HOOK_NOT_ALIGNED] = "%s: %s (run 'git shared %s')",

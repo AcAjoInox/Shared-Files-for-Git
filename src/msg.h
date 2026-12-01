@@ -153,6 +153,11 @@ typedef enum {
     MSG_WARN_URL_ARG_CREDENTIALS, /* (S-01) */
     MSG_WARN_CHAIN_RESTORED, /* file, da dove (D-112, B-51) */
     MSG_WARN_NEW_HEIR,       /* file, erede (D-134) */
+    MSG_WARN_BIRTH_STAGED,   /* file (D-130) */
+    MSG_WARN_BIRTH_NOT_WRITTEN, /* file (D-130) */
+    MSG_PUSH_BIRTH_COMMITTED, /* file (D-130) */
+    MSG_PUSH_BIRTH_COMMIT_MSG, /* file (D-130) */
+    MSG_STATUS_BIRTH_UNCOMMITTED, /* niente (D-130) */
     MSG_HOOK_NOT_ALIGNED,    /* file, stato, comando */
     MSG_HOOK_ANNOUNCED,      /* file */
     MSG_HOOKS_INSTALLED,

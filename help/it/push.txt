@@ -19,7 +19,14 @@ DESCRIZIONE
     La prima volta, 'git shared push <remote> <path>' rende <remote> il
     creatore del file: una versione nuova, con lo stesso contenuto
     dell'ultima, ne registra l'URL e viene inviata li'. I peer locali la
-    ricevono come ogni altra versione.
+    ricevono come ogni altra versione. Quella versione e' la nascita del
+    file: con l'ID forma l'ID firmato <uuid>:<nascita> che
+    'git shared status' mostra. push scrive la nascita in .gitshared e
+    committa il solo .gitshared, come 'set -c': cio' che hai in staging
+    resta fuori. Se non puo' committare (un merge o un rebase in corso,
+    HEAD staccata, .gitshared con modifiche sue) mette solo .gitshared in
+    staging, e status ricorda di committarlo. Il branch non viene
+    inviato: invialo come al solito, cosi' chi lo clona trova la nascita.
 
     Da quel momento push invia l'ultima versione al creatore, e una copia
     a <remote> (default: origin), per chi clona questo repository. Il

@@ -133,6 +133,8 @@ PORCELAIN
                                         file e' entrato in remoto; con l'id
                                         e' l'ID firmato da dare agli altri
                                         (solo quando e' nota)
+    birth-uncommitted <id>              la nascita e' in .gitshared ma non
+                                        ancora committata
     branch <id> <branch>                una per branch attivo
     pending-on <id> <branch>            commit atteso su un altro branch
     head <id> <blob>                    il file in HEAD

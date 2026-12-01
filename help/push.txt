@@ -19,7 +19,14 @@ DESCRIPTION
     The first time, 'git shared push <remote> <path>' makes <remote> the
     creator of the file: a new version, with the same content as the
     latest one, records its URL and is pushed there. The local peers
-    receive it as any other version.
+    receive it as any other version. That version is the birth of the
+    file: with the ID it makes the signed ID <uuid>:<birth> that
+    'git shared status' shows. push writes the birth in .gitshared and
+    commits .gitshared alone, as 'set -c' does: what you have staged
+    stays out. If it cannot commit (a merge or rebase in progress, a
+    detached HEAD, .gitshared with changes of its own) it only stages
+    .gitshared, and status reminds you to commit it. The branch is not
+    pushed: push it as usual, so that whoever clones it finds the birth.
 
     From then on push sends the latest version to the creator, and a
     copy to <remote> (default: origin), for whoever clones this

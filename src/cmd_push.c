@@ -47,6 +47,75 @@
 #include "remote.h"
 #include "state.h"
 
+/* 1 se .gitshared e' committato e senza modifiche: in HEAD, e index e
+ * working tree uguali a HEAD. Una domanda al cat-file per HEAD e una per
+ * l'index, e un processo (diff) per il working tree. */
+static int gitshared_clean(const Repo_t *r, GitBatch_t *b)
+{
+    Oid_t h;
+    Oid_t i;
+
+    return git_batch_blob(b, "HEAD:.gitshared", &h) &&
+           git_batch_blob(b, ":.gitshared", &i) && oid_eq(&h, &i) &&
+           !cmd_worktree_differs(r, ".gitshared");
+}
+
+/*
+ * La nascita (D-130): il primo push l'ha appena creata, v. Si scrive in
+ * .gitshared e si fa un commit dedicato del solo .gitshared, come set -c
+ * (D-007, D-075): cio' che l'utente ha in staging non entra. Se il commit
+ * non si puo' fare (operazione di git a meta', HEAD staccata, .gitshared
+ * non committato o con modifiche) la si mette solo in staging, e status lo
+ * ricorda. Il branch non si spinge: puo' andare su un altro remoto, essere
+ * protetto, non essere in fast-forward. Un errore e' solo un avviso: la
+ * catena e' gia' sul creatore, e la nascita si ricava anche da li'.
+ */
+static void record_birth(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                         const Oid_t *v)
+{
+    const char *args[] = { "config", "-f", NULL, NULL, NULL, NULL };
+    const char *label = str_cstr(&e->path);
+    char hex[OID_HEX_SIZE];
+    Str_t file = STR_INIT;
+    Str_t key = STR_INIT;
+    Str_t text = STR_INIT;
+    Str_t paths = STR_INIT;
+    int clean;
+
+    (void)cmd_set_birth_seen(e->id, v);
+    if (!e->in_gitshared) {
+        goto exit; /* nessuna sezione qui (non succede: push l'ha scelta) */
+    }
+    /* Prima di scrivere: dopo, .gitshared e' modificato per forza. */
+    clean = (r->branch.len > 0U) && !cmd_repo_busy(r) && gitshared_clean(r, b);
+    oid_to_hex(v, hex);
+    str_addf(&file, "%s/.gitshared", str_cstr(&r->top));
+    str_addf(&key, "shared.%s.birth", str_cstr(&e->name));
+    args[2] = str_cstr(&file);
+    args[3] = str_cstr(&key);
+    args[4] = hex;
+    if (git_run(args, 0U, NULL) != GS_OK) {
+        msg_warning(MSG_WARN_BIRTH_NOT_WRITTEN, label);
+        goto exit;
+    }
+    str_addz(&paths, ".gitshared");
+    str_addf(&text, msg(MSG_PUSH_BIRTH_COMMIT_MSG), label);
+    if (clean && (cmd_commit(r, str_cstr(&text), &paths) == GS_OK)) {
+        printf(msg(MSG_PUSH_BIRTH_COMMITTED), label);
+        putchar('\n');
+    } else if (cmd_stage(r, ".gitshared") == GS_OK) {
+        msg_warning(MSG_WARN_BIRTH_STAGED, label);
+    } else {
+        msg_warning(MSG_WARN_BIRTH_NOT_WRITTEN, label);
+    }
+
+exit:
+    str_free(&paths);
+    str_free(&text);
+    str_free(&key);
+    str_free(&file);
+}
+
 /*
  * Primo push (D-104, D-110): la versione con il creatore va prima nella
  * repo remota, poi nella catena locale. Se il push non riesce non cambia
@@ -104,6 +173,7 @@ static int become_creator(const Repo_t *r, const SharedEntry_t *e,
     }
     printf(msg(MSG_PUSH_CREATOR_NEW), label, str_cstr(url));
     putchar('\n');
+    record_birth(r, e, b, &v); /* D-130 */
     rc = cmd_publish_entry(r, e, b, NULL, &v); /* avviso ai peer locali */
 
 exit:

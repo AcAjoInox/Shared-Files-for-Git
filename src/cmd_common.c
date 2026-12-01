@@ -189,6 +189,45 @@ eGsErr_t cmd_set_pending(const Repo_t *r, const char *id, const char *op,
     return err;
 }
 
+/* 1 se nella cartella .git c'e' un'operazione di git a meta' (merge,
+ * rebase, cherry-pick, revert, am): un commit ci finirebbe dentro. */
+int cmd_repo_busy(const Repo_t *r)
+{
+    static const char *const marks[] = { "MERGE_HEAD", "CHERRY_PICK_HEAD",
+                                         "REVERT_HEAD", "rebase-merge",
+                                         "rebase-apply" };
+    Str_t path = STR_INIT;
+    FILE *f;
+    size_t i;
+    int busy = 0;
+
+    for (i = 0U; (i < (sizeof marks / sizeof marks[0])) && (busy == 0) &&
+                 (r->git_dir.len > 0U);
+         i++) {
+        str_reset(&path);
+        str_addf(&path, "%s/%s", str_cstr(&r->git_dir), marks[i]);
+        if (sys_is_dir(str_cstr(&path))) {
+            busy = 1;
+        } else {
+            f = sys_fopen(str_cstr(&path), "rb");
+            if (f != NULL) {
+                busy = 1;
+                (void)fclose(f);
+            }
+        }
+    }
+    str_free(&path);
+    return busy;
+}
+
+eGsErr_t cmd_set_birth_seen(const char *id, const Oid_t *birth)
+{
+    char hex[OID_HEX_SIZE];
+
+    oid_to_hex(birth, hex);
+    return set_key(id, "birth", hex);
+}
+
 eBirth_t cmd_birth(const SharedEntry_t *e, GitBatch_t *b, Oid_t *out)
 {
     char hex[OID_HEX_SIZE];

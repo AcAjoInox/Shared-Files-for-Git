@@ -729,36 +729,6 @@ exit:
 
 /* --- update --peers (D-115) ------------------------------------------- */
 
-/* 1 se nella cartella .git c'e' un'operazione di git a meta' (merge,
- * rebase, cherry-pick, revert, am): un commit ci finirebbe dentro. */
-static int repo_busy(const Repo_t *r)
-{
-    static const char *const marks[] = { "MERGE_HEAD", "CHERRY_PICK_HEAD",
-                                         "REVERT_HEAD", "rebase-merge",
-                                         "rebase-apply" };
-    Str_t path = STR_INIT;
-    FILE *f;
-    size_t i;
-    int busy = 0;
-
-    for (i = 0U; (i < (sizeof marks / sizeof marks[0])) && (busy == 0) &&
-                 (r->git_dir.len > 0U);
-         i++) {
-        str_reset(&path);
-        str_addf(&path, "%s/%s", str_cstr(&r->git_dir), marks[i]);
-        if (sys_is_dir(str_cstr(&path))) {
-            busy = 1;
-        } else {
-            f = sys_fopen(str_cstr(&path), "rb");
-            if (f != NULL) {
-                busy = 1;
-                (void)fclose(f);
-            }
-        }
-    }
-    str_free(&path);
-    return busy;
-}
 
 /* 1 se id e' nell'elenco "<id>,<id>,..." di --as-peer. */
 static int id_listed(const char *ids, const char *id)
@@ -828,7 +798,7 @@ static int peer_run(Repo_t *r, GitBatch_t *b, unsigned char *sel,
         rc = GS_EXIT_OK;
     } else if (r->branch.len == 0U) {
         skip = MSG_UPD_PEER_DETACHED;
-    } else if (repo_busy(r)) {
+    } else if (cmd_repo_busy(r)) {
         skip = MSG_UPD_PEER_BUSY;
     } else if (peer_select(r, o->peer_ids, sel) == 0U) {
         skip = MSG_UPD_PEER_NOTHING;

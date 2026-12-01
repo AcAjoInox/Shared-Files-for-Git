@@ -30,10 +30,11 @@ git shared push origin p.h >/dev/null 2>&1
 B=$(git rev-parse "refs/shared/$ID")
 expect_ok "la nascita ha creator" git cat-file -e "$B:creator"
 expect_fail "il genitore no" git cat-file -e "$B^:creator"
-expect_eq "prima di status: nessuna nascita ricordata" "$(git config "shared.$ID.birth")" ""
+expect_eq "il push ricorda la nascita in .git/config" "$(git config "shared.$ID.birth")" "$B"
+git config --unset "shared.$ID.birth"
 run git shared status
 expect_out "dopo il push: l'ID firmato" "    id     $ID:$B"
-expect_eq "status: la nascita ricordata in .git/config" "$(git config "shared.$ID.birth")" "$B"
+expect_eq "status: la nascita, calcolata, si ricorda" "$(git config "shared.$ID.birth")" "$B"
 run git shared status --porcelain
 expect_out "dopo il push, porcelain: birth" "birth $ID $B"
 

@@ -271,6 +271,14 @@ void cmd_warn_suspended(const SharedEntry_t *e, BranchNames_t *bn);
  * controllo di famiglia; unlink toglie la chiave con la sezione). Poi
  * nessun processo. Nessuno neanche se la catena non ha "creator".
  */
+/* 1 se nella cartella .git c'e' un'operazione di git a meta' (merge,
+ * rebase, cherry-pick, revert, am): un commit ci finirebbe dentro. */
+int cmd_repo_busy(const Repo_t *r);
+
+/* Ricorda in .git/config (shared.<id>.birth) la nascita della catena
+ * locale (D-130). */
+eGsErr_t cmd_set_birth_seen(const char *id, const Oid_t *birth);
+
 typedef enum {
     BIRTH_LOCAL = 0,
     BIRTH_KNOWN,
