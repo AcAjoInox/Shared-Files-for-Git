@@ -286,10 +286,21 @@ static void verify_entry(Verify_t *v, const SharedEntry_t *e)
     Oid_t tip;
     Oid_t start;
     Oid_t h;
+    Oid_t birth;
     eVerdict_t vd;
     eVerdict_t vc;
 
     if (!find_latest(v, e, &tip, &start, &auth)) {
+        goto exit;
+    }
+    /* D-130: la copia di partenza e la catena dell'autorita' sono della
+     * famiglia della nascita di .gitshared. Senza nascita (zero: il commit
+     * della nascita non e' ancora su questo branch) non si controlla. */
+    if (!shared_birth_is_zero(e->birth) &&
+        oid_from_hex(&birth, e->birth, strlen(e->birth)) &&
+        (!chain_family(v->b, &start, &birth) || !chain_family(v->b, &tip, &birth))) {
+        msg_error(MSG_VERIFY_NOT_FAMILY, label, str_cstr(&auth));
+        v->rc = GS_EXIT_ERROR;
         goto exit;
     }
     str_addf(&name, "HEAD:%s", label);

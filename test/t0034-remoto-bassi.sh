@@ -53,7 +53,7 @@ reader() {
 	make_repo "$1"
 	cd "$TRASH/$1" || exit 1
 	put o.txt o
-	git shared link -c "$SRV_A" "$ID" >/dev/null 2>&1
+	git shared link -c "$SRV_A" "$(sid "$SRV_A" "$ID")" >/dev/null 2>&1
 }
 
 mkdir "$TRASH/srv"
@@ -137,7 +137,7 @@ git push -q "$TRASH/srv/N.git" "$VN:refs/shared/$ID"
 make_repo L1
 cd "$TRASH/L1" || exit 1
 put o.txt o
-run git shared link "$TRASH/srv/N.git" "$ID" e.h
+run git shared link "$TRASH/srv/N.git" "$(sid "$TRASH/srv/N.git" "$ID")" e.h
 expect_rc "S-07: link da una copia con un nome con ESC: codice 0" 0
 case "$OUT$ERR" in
 *"$ESC"*) not_ok "S-07: nessun ESC stampato" ;;
@@ -152,7 +152,7 @@ esac
 make_repo L1b
 cd "$TRASH/L1b" || exit 1
 put o.txt o
-run git shared link "$TRASH/srv/N.git" "$ID"
+run git shared link "$TRASH/srv/N.git" "$(sid "$TRASH/srv/N.git" "$ID")"
 expect_rc "S-07, S-08: nome ripulito senza <dest>: codice 1" 1
 expect_err "S-07, S-08: chiede la destinazione" "is not a plain file name"
 
@@ -176,13 +176,13 @@ git push -q "$TRASH/srv/N2.git" "$VG:refs/shared/$ID"
 make_repo L2
 cd "$TRASH/L2" || exit 1
 put o.txt o
-run git shared link "$TRASH/srv/N2.git" "$ID"
+run git shared link "$TRASH/srv/N2.git" "$(sid "$TRASH/srv/N2.git" "$ID")"
 expect_rc "S-08: nome con una cartella: codice 1" 1
 expect_err "S-08: lo dice" "is not a plain file name"
 expect_fail "S-08: nessun file scritto" test -e .github
 expect_fail "S-08: nessun .gitshared" test -e .gitshared
 expect_eq "S-08: nessuna attesa" "$(pending_op "$ID")" ""
-run git shared link "$TRASH/srv/N2.git" "$ID" ci.yml
+run git shared link "$TRASH/srv/N2.git" "$(sid "$TRASH/srv/N2.git" "$ID")" ci.yml
 expect_rc "S-08: con <dest>: codice 0" 0
 expect_ok "S-08: con <dest>: il file c'e'" test -f ci.yml
 
@@ -284,7 +284,7 @@ cd "$TRASH/R6" || exit 1
 put o.txt o
 mkdir sub
 cd sub || exit 1
-run git shared link -c ../../srv/A.git "$ID"
+run git shared link -c ../../srv/A.git "$(sid ../../srv/A.git "$ID")"
 expect_rc "AB-06: path relativo da una sottocartella: codice 0" 0
 expect_no_out "AB-06: path relativo: non e' una copia" "is a copy"
 expect_ok "AB-06: path relativo: ultima versione vista registrata" \
@@ -293,12 +293,12 @@ make_repo R7
 cd "$TRASH/R7" || exit 1
 put o.txt o
 git remote add up "$TRASH/srv/A.git"
-run git shared link -c up "$ID"
+run git shared link -c up "$(sid up "$ID")"
 expect_rc "AB-06: nome di un remote: codice 0" 0
 expect_no_out "AB-06: nome di un remote: non e' una copia" "is a copy"
 expect_ok "AB-06: nome di un remote: ultima versione vista registrata" \
 	git config "shared.$ID.authoritySeen"
-run git shared link -c nessuno "$(shared_id o.txt 2>/dev/null || echo 0123456789abcdef0123456789abcdef)"
+run git shared link -c nessuno "$(shared_id o.txt 2>/dev/null || echo 0123456789abcdef0123456789abcdef):$FAKE_BIRTH"
 expect_rc "AB-06: parola che non e' un remote: codice 1" 1
 
 # --- AB-09: iscrizione respinta perche' l'autorita' e' piu' avanti ----------------
@@ -316,30 +316,23 @@ expect_rc "AB-09: push con l'autorita' piu' avanti: codice 0" 0
 expect_err "AB-09: dice di fare pull" "has a newer version: run 'git shared pull'"
 expect_no_out "AB-09: non dice 'already on'" "already on the"
 
-# --- S-12, B-SA4: crown --accept di un rifiuto tiene il creatore ------------------
-# R5 rifiuta un'autorita' X2 che cambia anche il creatore (C2). Poi la
-# versione sparisce e un peer porta X2 con un altro creatore (C3):
-# accettare X2 con il creatore C2 non accetta anche C3.
+# --- S-12, D-130: un creatore diverso e' un altro file ----------------------------
+# Prima (S-12, B-SA4) un cambio di creatore si decideva con crown --accept
+# o --reject. Con D-130 un altro creatore ha un'altra nascita: la versione
+# non e' candidata e non diventa un cambio da decidere.
 reader R5
 T5=$(tip R5)
 C2=$(blob "$TRASH/srv/C2.git")
 X2=$(blob "$TRASH/srv/X2.git")
 V=$(mkver "$T5" "$C2" "$X2" -)
 setseen "$V"
-run git shared crown --reject p.h
-expect_rc "S-12: rifiuto: codice 0" 0
-expect_eq "S-12: rifiuto con il creatore" "$(git config "shared.$ID.authorityRejected")" \
-	"$(printf '%s\t%s' "$TRASH/srv/X2.git" "$TRASH/srv/C2.git")"
-setseen "$T5"
-V3=$(mkver "$T5" "$(blob "$TRASH/srv/C3.git")" "$X2" -)
-git init -q --bare "$TRASH/P.git"
-git push -q "$TRASH/P.git" "$V3:refs/shared/$ID"
-git config --add "shared.$ID.peer" "$TRASH/P.git"
-run git shared crown --yes --accept "$TRASH/srv/X2.git" p.h
-expect_rc "S-12: accettazione del rifiuto: codice 0" 0
-expect_eq "S-12: un creatore diverso non e' accettato: T non avanza" "$(tip R5)" "$T5"
 run git shared status
-expect_out "S-12: il creatore C3 resta da decidere" "the creator changes too, to $TRASH/srv/C3.git"
+expect_out "D-130: un creatore diverso non e' lo stesso file" "is not the same file (another birth): not taken"
+expect_no_out "D-130: nessun cambio da decidere" "the creator changes too"
+expect_eq "D-130: T non avanza" "$(tip R5)" "$T5"
+run git shared crown --reject p.h
+expect_rc "D-130: niente da rifiutare" 1
+setseen "$T5"
 
 # --- S-10: ssh senza domande, GCM senza finestre ----------------------------------
 mkdir "$TRASH/bin"

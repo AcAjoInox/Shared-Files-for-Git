@@ -135,6 +135,12 @@ PORCELAIN
                                         (solo quando e' nota)
     birth-uncommitted <id>              la nascita e' in .gitshared ma non
                                         ancora committata
+    birth-mismatch <id> <gitshared> <catena>
+                                        .gitshared dice un'altra nascita
+                                        della catena di qui: incoerente
+    alien <id> <commit> <da dove>       una versione ricevuta e' un altro
+                                        file con lo stesso ID (un'altra
+                                        nascita): non si prende
     branch <id> <branch>                una per branch attivo
     pending-on <id> <branch>            commit atteso su un altro branch
     head <id> <blob>                    il file in HEAD

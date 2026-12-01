@@ -66,6 +66,8 @@ typedef struct {
     int quiet;       /* niente avviso ne' domanda (la visita degli eredi
                       * senza seguire, D-114, D-134) */
     int declined;    /* 1 se alla domanda di follow la risposta e' no */
+    Oid_t birth;     /* nascita della famiglia (D-130), al primo bisogno */
+    int birth_loaded;
     int batch_ok;    /* 0 se il cat-file non si e' riaperto */
 } Crown_t;
 
@@ -170,6 +172,21 @@ static void fetch_tip(Crown_t *c, const char *url, Oid_t *tip)
     }
     str_free(&out);
     str_free(&ref);
+}
+
+/*
+ * 1 se la catena u scaricata da un URL e' della famiglia del file (D-130):
+ * della nascita di T (quella ricordata, o calcolata una volta). Senza
+ * nascita (T senza "creator") ogni catena va bene: crown vuole comunque
+ * un file con creatore.
+ */
+static int same_family(Crown_t *c, const Oid_t *u)
+{
+    if (c->birth_loaded == 0) {
+        receive_family_birth(c->e, c->b, &c->t, &c->birth);
+        c->birth_loaded = 1;
+    }
+    return (c->birth.len == 0U) || chain_family(c->b, u, &c->birth);
 }
 
 static void drop_tmp(const Crown_t *c)
@@ -461,6 +478,11 @@ static int remote_side(Crown_t *c, const char *url, Oid_t *u, Auth_t *au)
         msg_error(MSG_ERR_CROWN_OTHER_CREATOR, str_cstr(&c->e->path), url,
                   str_cstr(&au->creator));
         res = -1;
+    } else if (!same_family(c, u)) {
+        /* Stesso creatore scritto, un'altra nascita (D-130): una copia con
+         * il creatore scritto a mano, o un URL riusato. */
+        msg_error(MSG_ERR_NOT_FAMILY, url, c->e->id);
+        res = -1;
     } else {
         /* stesso file */
     }
@@ -740,8 +762,8 @@ static int visit_one(Crown_t *c, const char *url, const Auth_t *ta,
     }
     if ((c->batch_ok == 0) || (u.len == 0U) ||
         (auth_of(c->b, &u, &au, NULL) != GS_OK) || !auth_creator_same(ta, &au) ||
-        merge_is_ancestor(&u, &c->t)) {
-        goto exit;
+        merge_is_ancestor(&u, &c->t) || !same_family(c, &u)) {
+        goto exit; /* D-130: anche un'altra nascita e' un altro file */
     }
     to = auth_authority(&au);
     if (remote_same(to, auth_authority(ta)) || rejected_had(c->e, to)) {
@@ -816,6 +838,8 @@ int cmd_heirs_visit(Repo_t *r, SharedEntry_t *e, GitBatch_t *b, int apply,
     c.yes = 1;
     c.quiet = 1;
     c.declined = 0;
+    c.birth.len = 0U;
+    c.birth_loaded = 0;
     c.batch_ok = 1;
     chain_ref(&ref, e->id);
     if ((receive_entry(r, e, b, 0, &rv) != GS_OK) ||
@@ -842,6 +866,7 @@ int cmd_heirs_visit(Repo_t *r, SharedEntry_t *e, GitBatch_t *b, int apply,
         fetch_tip(&c, url, &uc);
         if ((c.batch_ok != 0) && (uc.len > 0U) &&
             (auth_of(b, &uc, &ac, NULL) == GS_OK) && auth_creator_same(&ta, &ac) &&
+            same_family(&c, &uc) &&
             !remote_same(auth_authority(&ac), auth_authority(&ta))) {
             out->kind = HEIR_VISIT_CREATOR;
             str_add(&out->where, url);
@@ -880,6 +905,8 @@ int cmd_creator_back(Repo_t *r, SharedEntry_t *e, GitBatch_t *b, int *back)
     c.yes = 1;
     c.quiet = 1;
     c.declined = 0;
+    c.birth.len = 0U;
+    c.birth_loaded = 0;
     c.batch_ok = 1;
     chain_ref(&ref, e->id);
     if ((git_batch_query(b, str_cstr(&ref), &c.t) != GIT_OBJ_COMMIT) ||
@@ -894,6 +921,7 @@ int cmd_creator_back(Repo_t *r, SharedEntry_t *e, GitBatch_t *b, int *back)
     /* Tornato, e la sua linea non porta all'autorita' di T. */
     if ((c.batch_ok != 0) && (uc.len > 0U) &&
         (auth_of(b, &uc, &ac, NULL) == GS_OK) && auth_creator_same(&ta, &ac) &&
+        same_family(&c, &uc) &&
         !remote_same(auth_authority(&ac), auth_authority(&ta))) {
         *back = 1;
     }
@@ -989,6 +1017,8 @@ int cmd_crown(int argc, char **argv)
     c.yes = yes;
     c.quiet = 0;
     c.declined = 0;
+    c.birth.len = 0U;
+    c.birth_loaded = 0;
     rc = GS_EXIT_ERROR;
     /* Prima la ricezione locale: T, l'autorita' e i cambi in attesa. */
     if (receive_entry(&repo, c.e, &batch, 0, &rv) != GS_OK) {

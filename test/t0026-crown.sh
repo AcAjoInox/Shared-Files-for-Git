@@ -87,7 +87,7 @@ for R in M R S; do
 	make_repo "$R"
 	cd "$TRASH/$R" || exit 1
 	put o.txt o
-	git shared link -c "$SRV_A" "$ID" >/dev/null 2>&1
+	git shared link -c "$SRV_A" "$(sid "$SRV_A" "$ID")" >/dev/null 2>&1
 done
 cd "$TRASH/M" || exit 1
 git remote add origin "$TRASH/srv/C.git"
@@ -265,7 +265,7 @@ expect_eq "consegne: secondo genitore la punta di N" "$(git rev-parse "$T_A^2")"
 make_repo Q
 cd "$TRASH/Q" || exit 1
 put o.txt o
-run git shared link -c "$SRV_A" "$ID"
+run git shared link -c "$SRV_A" "$(sid "$SRV_A" "$ID")"
 expect_out "link da una copia: dice qual e' l'autorita'" \
 	"$SRV_A is a copy: the authority of the file is $SRV_N"
 run git shared status

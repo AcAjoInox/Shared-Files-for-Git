@@ -110,7 +110,7 @@ expect_eq "prune: la ref nuova resta" "$(seen A)" "$(tip A)"
 make_repo C
 cd "$TRASH/C" || exit 1
 put o.txt o
-run git shared link -c "$SRV_A/" "$ID"
+run git shared link -c "$SRV_A/" "$(sid "$SRV_A/" "$ID")"
 expect_rc "link da \"$SRV_A/\": codice 0" 0
 expect_eq "link con \"/\" finale: versione vista" "$(seen C)" "$(tip C)"
 case "$(seen_key C)" in

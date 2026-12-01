@@ -224,7 +224,8 @@ static int name_is_simple(const char *name)
  * il codice di uscita (messaggio stampato).
  */
 static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
-                         const char *id, Source_t *s, Str_t *name)
+                         const char *id, const Oid_t *birth, Source_t *s,
+                         Str_t *name)
 {
     Str_t ref = STR_INIT;
     Str_t creator = STR_INIT;
@@ -253,6 +254,16 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
     }
     if ((remote_creator_url(b, &tip, &creator) != GS_OK) || (creator.len == 0U)) {
         msg_error(MSG_ERR_NO_CREATOR, id, url);
+        str_reset(&creator);
+        str_addz(&creator, str_cstr(&ref));
+        (void)git_delete_refs(&creator);
+        goto exit;
+    }
+    /* D-130: la catena deve essere della famiglia della nascita data.
+     * Un altro file con lo stesso UUID (una copia con un creatore scritto
+     * a mano, S-04; un URL riusato) ha un'altra nascita. */
+    if (!chain_family(b, &tip, birth)) {
+        msg_error(MSG_ERR_NOT_FAMILY, url, id);
         str_reset(&creator);
         str_addz(&creator, str_cstr(&ref));
         (void)git_delete_refs(&creator);
@@ -537,6 +548,12 @@ int cmd_link(int argc, char **argv)
     Oid_t in_tip;  /* la catena arrivata, per la nascita (D-130) */
     Oid_t birth;
     char birth_hex[OID_HEX_SIZE];
+    char uuid[GS_ID_HEX_LEN + 1U];
+    char hex[OID_HEX_SIZE];
+    const char *colon;
+    size_t len;
+    Oid_t want;       /* la nascita voluta, in remoto (D-130) */
+    int birth_arg = 0;
     uint8_t fetched = 0U;
     int first;
     int npos;
@@ -560,7 +577,29 @@ int cmd_link(int argc, char **argv)
         goto exit;
     }
     npos = argc - first;
-    remote = (npos >= 2) && shared_id_is_valid(argv[first + 1]);
+    /* Forma remota (D-106, D-130): il secondo argomento e' l'ID firmato
+     * <uuid>:<nascita>, o solo l'UUID per il ri-aggancio di un file la cui
+     * nascita e' gia' in .gitshared. */
+    uuid[0] = '\0';
+    want.len = 0U;
+    birth_arg = 0;
+    if (npos >= 2) {
+        colon = strchr(argv[first + 1], ':');
+        len = (colon != NULL) ? (size_t)(colon - argv[first + 1]) : strlen(argv[first + 1]);
+        if (len == GS_ID_HEX_LEN) {
+            memcpy(uuid, argv[first + 1], len);
+            uuid[len] = '\0';
+            remote = shared_id_is_valid(uuid);
+            birth_arg = remote && (colon != NULL);
+        }
+        if (birth_arg &&
+            (!shared_birth_is_valid(colon + 1) || shared_birth_is_zero(colon + 1) ||
+             !oid_from_hex(&want, colon + 1, strlen(colon + 1)))) {
+            msg_error(MSG_ERR_LINK_BAD_BIRTH, argv[first + 1]);
+            fputs(msg(MSG_USAGE_LINK), stderr);
+            goto exit;
+        }
+    }
     if ((npos < 1) || (npos > (remote ? 3 : 2))) {
         msg_error((npos < 1) ? MSG_ERR_MISSING_PATH : MSG_ERR_TOO_MANY_ARGS);
         fputs(msg(MSG_USAGE_LINK), stderr);
@@ -582,18 +621,38 @@ int cmd_link(int argc, char **argv)
     if (remote) {
         /* Un file gia' collegato non si tocca: il fetch sovrascriverebbe
          * la ref temporanea di un link in attesa. */
-        e = repo_find_id(&repo, argv[first + 1]);
+        e = repo_find_id(&repo, uuid);
         if ((e != NULL) && e->in_config) {
             msg_error(MSG_ERR_ALREADY_LINKED,
-                      e->in_gitshared ? str_cstr(&e->name) : argv[first + 1],
-                      argv[first + 1]);
+                      e->in_gitshared ? str_cstr(&e->name) : uuid, uuid);
             goto exit;
         }
-        if (remote_source(&repo, &batch, argv[first], argv[first + 1], &src, &name) !=
+        /* La nascita: dall'utente; per il ri-aggancio anche da .gitshared,
+         * di cui ci si fida quanto della repo clonata. Mai dal remoto. */
+        if ((e != NULL) && e->in_gitshared && !shared_birth_is_zero(e->birth)) {
+            if (birth_arg) {
+                oid_to_hex(&want, hex);
+                if (strcmp(hex, e->birth) != 0) {
+                    msg_error(MSG_ERR_LINK_BIRTH_DIFFERS, str_cstr(&e->path),
+                              e->birth);
+                    goto exit;
+                }
+            } else if (!oid_from_hex(&want, e->birth, strlen(e->birth))) {
+                want.len = 0U;
+            } else {
+                /* dalla sezione */
+            }
+        }
+        if (want.len == 0U) {
+            msg_error(MSG_ERR_LINK_NEED_BIRTH, argv[first + 1]);
+            rc = GS_EXIT_USAGE;
+            goto exit;
+        }
+        if (remote_source(&repo, &batch, argv[first], uuid, &want, &src, &name) !=
             GS_EXIT_OK) {
             goto exit;
         }
-        str_add(&id, argv[first + 1]);
+        str_add(&id, uuid);
     } else {
         se = find_source(&repo, argv[first], &src);
         if (se == NULL) {
@@ -756,7 +815,9 @@ int cmd_link(int argc, char **argv)
      * che e' fidata come ogni dato locale (S-13); zero se il file e' solo
      * locale. In remoto: la fase 3 (la coppia <uuid>:<nascita>). */
     birth_hex[0] = '\0';
-    if (!remote) {
+    if (remote) {
+        oid_to_hex(&want, birth_hex); /* controllata da remote_source */
+    } else {
         peers_incoming_ref(&text, str_cstr(&id), 0U);
         if ((git_batch_query(&batch, str_cstr(&text), &in_tip) == GIT_OBJ_COMMIT) &&
             (chain_birth(&batch, &in_tip, &birth) == GS_OK) && (birth.len > 0U)) {

@@ -51,7 +51,7 @@ make_repo C
 cd "$TRASH/C" || exit 1
 git remote add origin "$TRASH/srv/C.git"
 put c.txt c
-git shared link -c "$SRV_A" "$ID" inc/p.h >/dev/null 2>&1
+git shared link -c "$SRV_A" "$(sid "$SRV_A" "$ID")" inc/p.h >/dev/null 2>&1
 git shared push >/dev/null 2>&1
 git push -q origin main 2>/dev/null
 SRV_C=$(git remote get-url origin)
@@ -199,7 +199,7 @@ make_repo D
 cd "$TRASH/D" || exit 1
 git remote add origin "$TRASH/srv/D.git"
 put d.txt d
-git shared link -c "$SRV_A" "$ID" p.h >/dev/null 2>&1
+git shared link -c "$SRV_A" "$(sid "$SRV_A" "$ID")" p.h >/dev/null 2>&1
 git push -q origin main 2>/dev/null
 SRV_D=$(git remote get-url origin)
 

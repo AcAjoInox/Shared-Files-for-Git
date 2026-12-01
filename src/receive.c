@@ -43,7 +43,27 @@ void received_free(Received_t *rv)
     str_free(&rv->creator);
     str_free(&rv->authority);
     str_free(&rv->heir_gone);
+    str_free(&rv->alien_from);
     changes_free(rv);
+}
+
+void receive_family_birth(const SharedEntry_t *e, GitBatch_t *b, const Oid_t *t,
+                          Oid_t *n)
+{
+    n->len = 0U;
+    if ((e->birth_seen[0] != '\0') &&
+        oid_from_hex(n, e->birth_seen, strlen(e->birth_seen))) {
+        return;
+    }
+    n->len = 0U;
+    if ((t != NULL) && (t->len > 0U) && chain_has_creator(b, t) &&
+        (chain_birth(b, t, n) == GS_OK) && (n->len > 0U)) {
+        return;
+    }
+    n->len = 0U;
+    if (shared_birth_is_zero(e->birth) || !oid_from_hex(n, e->birth, strlen(e->birth))) {
+        n->len = 0U;
+    }
 }
 
 static void add_once(Str_t *list, const char *s)
@@ -179,85 +199,6 @@ static void remember(const Repo_t *r, const SharedEntry_t *e,
     }
 }
 
-/*
- * merge-base --independent T C1 C2 ...: restano le versioni che nessuna
- * altra contiene. Se T non e' tra queste, una la contiene e T avanza su
- * quella, in fast-forward: non per forza la prima, l'ordine e' quello di
- * arrivo (reportIdea B-47); si chiede a git per ogni rimasta tranne
- * l'ultima, che se nessun'altra la contiene e' lei. Le altre rimaste sono
- * da unire.
- */
-static eGsErr_t advance(const SharedEntry_t *e, Oid_t *t, const OidList_t *cand,
-                        Received_t *rv)
-{
-    const char **args = xmalloc((cand->n + 4U) * sizeof *args);
-    OidList_t tops = OIDLIST_INIT;
-    Str_t argbuf = STR_INIT; /* oid esadecimali degli argomenti */
-    Str_t out = STR_INIT;
-    Str_t ref = STR_INIT;
-    const char *h;
-    const char *nl;
-    char hex[OID_HEX_SIZE];
-    Oid_t in;
-    size_t k;
-    size_t pick;
-    size_t na = 0U;
-    eGsErr_t err;
-
-    args[na++] = "merge-base";
-    args[na++] = "--independent";
-    oid_to_hex(t, hex);
-    str_addz(&argbuf, hex);
-    for (k = 0U; k < cand->n; k++) {
-        oid_to_hex(&cand->v[k], hex);
-        str_addz(&argbuf, hex);
-    }
-    for (h = str_znext(&argbuf, NULL); h != NULL; h = str_znext(&argbuf, h)) {
-        args[na++] = h;
-    }
-    args[na] = NULL;
-    err = git_run(args, 0U, &out);
-    if (err != GS_OK) {
-        goto exit;
-    }
-    for (h = str_cstr(&out); *h != '\0'; h = (*nl == '\n') ? (nl + 1) : nl) {
-        nl = strchr(h, '\n');
-        nl = (nl != NULL) ? nl : (h + strlen(h));
-        if (oid_from_hex(&in, h, (size_t)(nl - h))) {
-            oidlist_add(&tops, &in);
-        }
-    }
-    if ((tops.n > 0U) && !oidlist_has(&tops, t)) {
-        pick = tops.n;
-        for (k = 0U; (k < tops.n) && (pick == tops.n); k++) {
-            if (((k + 1U) == tops.n) || merge_is_ancestor(t, &tops.v[k])) {
-                pick = k;
-            }
-        }
-        chain_ref(&ref, e->id);
-        err = git_update_ref(str_cstr(&ref), &tops.v[pick], t,
-                             "git shared: receive");
-        if (err != GS_OK) {
-            goto exit;
-        }
-        rv->advanced = 1;
-        *t = tops.v[pick];
-    }
-    for (k = 0U; k < tops.n; k++) {
-        if (!oid_eq(&tops.v[k], t)) {
-            oidlist_add(&rv->heads, &tops.v[k]);
-        }
-    }
-
-exit:
-    free((void *)args);
-    oidlist_free(&tops);
-    str_free(&ref);
-    str_free(&out);
-    str_free(&argbuf);
-    return err;
-}
-
 /* ---- Cambi di autorita' (D-111, REQ-F-030) ------------------------------ */
 
 int receive_auth_listed(const Str_t *keys, const Auth_t *a)
@@ -293,6 +234,8 @@ typedef struct {
     Auth_t ta;      /* voci di T lette (se valide: t_valid) */
     int t_valid;
     Oid_t seen;     /* refs/shared-authority/<id>; len = 0 se non c'e' */
+    Oid_t birth;    /* nascita della famiglia (D-130); len = 0 se nessuna */
+    int t_family;   /* 1 se T ha "creator": e' della famiglia */
     Str_t hit;      /* valori di authorityAccepted che valgono per una
                      * versione ricevuta */
 } Decide_t;
@@ -303,6 +246,7 @@ typedef enum {
     CAND_DROP,     /* non candidata: voci non valide */
     CAND_REJECTED, /* non candidata: autorita' rifiutata */
     CAND_HEIRS,    /* non candidata: toglie un erede di T (D-134) */
+    CAND_ALIEN,    /* non candidata: un'altra famiglia (D-130) */
     CAND_HOLD      /* da decidere: al suo posto *repl (len = 0: nessuna) */
 } eCand_t;
 
@@ -320,6 +264,38 @@ static void decide_init(Decide_t *d, const SharedEntry_t *e, GitBatch_t *b,
     d->t_valid = (auth_read(b, &d->tb, &d->ta) == GS_OK);
     d->seen = *seen;
     str_init(&d->hit);
+    /* D-130: la nascita si legge solo se serve, cioe' se arriva qualcosa
+     * che non discende da T o che T non contiene (family_ok). */
+    d->birth.len = 0U;
+    d->t_family = -1;
+}
+
+/* La nascita e T della famiglia, al primo bisogno. */
+static void family_load(Decide_t *d)
+{
+    if (d->t_family < 0) {
+        d->t_family = chain_has_creator(d->b, &d->t);
+        receive_family_birth(d->e, d->b, &d->t, &d->birth);
+    }
+}
+
+/*
+ * 1 se la versione c, che T non contiene, e' della famiglia del file
+ * (D-130). Discende da T, che e' della famiglia: basta il tratto nuovo.
+ * Altrimenti la storia intera. Senza nascita (file solo locale, o T senza
+ * "creator" e .gitshared a zero) ogni versione va bene: la prima con
+ * "creator" e' la nascita dell'autorita'.
+ */
+static int family_ok(Decide_t *d, const Oid_t *c)
+{
+    family_load(d);
+    if (d->birth.len == 0U) {
+        return 1;
+    }
+    if ((d->t_family != 0) && merge_is_ancestor(&d->t, c)) {
+        return chain_family_range(d->b, &d->t, c);
+    }
+    return chain_family(d->b, c, &d->birth);
 }
 
 static void decide_free(Decide_t *d)
@@ -467,6 +443,13 @@ static eCand_t judge(Decide_t *d, const Oid_t *c, Auth_t *ca, int *with_creator,
         }
     }
     *with_creator = !auth_creator_same(&d->ta, ca);
+    if (*with_creator != 0) {
+        /* D-130: un altro creatore ha un'altra nascita, quindi e' un altro
+         * file con lo stesso UUID (anche la gara del primo push tra due
+         * peer locali): non si unisce mai. */
+        res = CAND_ALIEN;
+        goto exit;
+    }
     if (receive_auth_listed(&e->auth_rejected, ca)) {
         res = CAND_REJECTED;
     } else if (receive_auth_listed(&e->auth_accepted, ca)) {
@@ -552,6 +535,16 @@ static const char *source_of(const Oid_t *v, const Tips_t *tips, const Inbox_t *
     return "";
 }
 
+/* La prima versione di un'altra famiglia, per status (D-130). */
+static void alien_note(Received_t *rv, const Oid_t *v, const char *from)
+{
+    if (rv->alien_v.len == 0U) {
+        rv->alien_v = *v;
+        str_reset(&rv->alien_from);
+        str_add(&rv->alien_from, from);
+    }
+}
+
 /*
  * Toglie dalle candidate le versioni che cambiano l'autorita' senza una
  * decisione (held, con la versione dove fermarsi al loro posto) e quelle
@@ -577,6 +570,9 @@ static void decide_filter(Decide_t *d, OidList_t *cand, const Tips_t *tips,
             }
         } else if (res == CAND_DROP) {
             oidlist_add(dropped, &cand->v[k]);
+        } else if (res == CAND_ALIEN) {
+            oidlist_add(dropped, &cand->v[k]);
+            alien_note(rv, &cand->v[k], source_of(&cand->v[k], tips, in));
         } else if (res == CAND_HEIRS) {
             oidlist_add(dropped, &cand->v[k]);
             if (rv->heir_gone.len == 0U) { /* la prima basta, per status */
@@ -605,6 +601,94 @@ static void decide_filter(Decide_t *d, OidList_t *cand, const Tips_t *tips,
     auth_free(&ca);
     str_free(&gone);
     oidlist_free(&keep);
+}
+
+/*
+ * merge-base --independent T C1 C2 ...: restano le versioni che nessuna
+ * altra contiene. Se T non e' tra queste, una la contiene e T avanza su
+ * quella, in fast-forward: non per forza la prima, l'ordine e' quello di
+ * arrivo (reportIdea B-47); si chiede a git per ogni rimasta tranne
+ * l'ultima, che se nessun'altra la contiene e' lei. Le altre rimaste sono
+ * da unire.
+ */
+static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
+                        const OidList_t *cand, const Tips_t *tips,
+                        const Inbox_t *ins, OidList_t *dropped, Received_t *rv)
+{
+    const char **args = xmalloc((cand->n + 4U) * sizeof *args);
+    OidList_t tops = OIDLIST_INIT;
+    Str_t argbuf = STR_INIT; /* oid esadecimali degli argomenti */
+    Str_t out = STR_INIT;
+    Str_t ref = STR_INIT;
+    const char *h;
+    const char *nl;
+    char hex[OID_HEX_SIZE];
+    Oid_t in;
+    size_t k;
+    size_t pick;
+    size_t na = 0U;
+    eGsErr_t err;
+
+    args[na++] = "merge-base";
+    args[na++] = "--independent";
+    oid_to_hex(t, hex);
+    str_addz(&argbuf, hex);
+    for (k = 0U; k < cand->n; k++) {
+        oid_to_hex(&cand->v[k], hex);
+        str_addz(&argbuf, hex);
+    }
+    for (h = str_znext(&argbuf, NULL); h != NULL; h = str_znext(&argbuf, h)) {
+        args[na++] = h;
+    }
+    args[na] = NULL;
+    err = git_run(args, 0U, &out);
+    if (err != GS_OK) {
+        goto exit;
+    }
+    for (h = str_cstr(&out); *h != '\0'; h = (*nl == '\n') ? (nl + 1) : nl) {
+        nl = strchr(h, '\n');
+        nl = (nl != NULL) ? nl : (h + strlen(h));
+        /* D-130: solo le versioni davvero nuove (che nessun'altra contiene)
+         * si controllano; T e' della famiglia per ipotesi. */
+        if (oid_from_hex(&in, h, (size_t)(nl - h)) &&
+            (oid_eq(&in, t) || family_ok(d, &in))) {
+            oidlist_add(&tops, &in);
+        } else if (in.len > 0U) {
+            oidlist_add(dropped, &in);
+            alien_note(rv, &in, source_of(&in, tips, ins));
+        } else {
+            /* riga non valida */
+        }
+    }
+    if ((tops.n > 0U) && !oidlist_has(&tops, t)) {
+        pick = tops.n;
+        for (k = 0U; (k < tops.n) && (pick == tops.n); k++) {
+            if (((k + 1U) == tops.n) || merge_is_ancestor(t, &tops.v[k])) {
+                pick = k;
+            }
+        }
+        chain_ref(&ref, e->id);
+        err = git_update_ref(str_cstr(&ref), &tops.v[pick], t,
+                             "git shared: receive");
+        if (err != GS_OK) {
+            goto exit;
+        }
+        rv->advanced = 1;
+        *t = tops.v[pick];
+    }
+    for (k = 0U; k < tops.n; k++) {
+        if (!oid_eq(&tops.v[k], t)) {
+            oidlist_add(&rv->heads, &tops.v[k]);
+        }
+    }
+
+exit:
+    free((void *)args);
+    oidlist_free(&tops);
+    str_free(&ref);
+    str_free(&out);
+    str_free(&argbuf);
+    return err;
 }
 
 /*
@@ -829,6 +913,8 @@ static void received_reset(Received_t *rv)
     str_reset(&rv->authority);
     str_reset(&rv->heir_gone);
     rv->heir_gone_v.len = 0U;
+    rv->alien_v.len = 0U;
+    str_reset(&rv->alien_from);
     changes_free(rv);
 }
 
@@ -917,7 +1003,7 @@ eGsErr_t receive_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
 
     /* 4. T avanza; restano le versioni da unire. */
     if (cand.n > 0U) {
-        err = advance(e, &t, &cand, rv);
+        err = advance(e, &d, &t, &cand, &tips, &in, &dropped, rv);
         if (err != GS_OK) {
             goto exit;
         }

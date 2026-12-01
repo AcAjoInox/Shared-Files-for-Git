@@ -71,7 +71,7 @@ expect_out "insteadOf: il messaggio dice l'URL configurato" "pushed to $URL/A.gi
 make_repo C
 cd "$TRASH/C" || exit 1
 put o.txt o
-run git shared link -c "$URL/A.git" "$ID"
+run git shared link -c "$URL/A.git" "$(sid "$URL/A.git" "$ID")"
 expect_rc "insteadOf: link dall'URL della catena" 0
 cd "$TRASH/A" || exit 1
 edit l2
@@ -125,7 +125,7 @@ make_repo H
 cd "$TRASH/H" || exit 1
 git remote add origin "https://tok999@gs.invalid/luca/H.git"
 put o.txt o
-git shared link -c "$URL/A.git" "$ID" >/dev/null 2>&1
+git shared link -c "$URL/A.git" "$(sid "$URL/A.git" "$ID")" >/dev/null 2>&1
 edit h1
 git shared publish >/dev/null
 run git shared push

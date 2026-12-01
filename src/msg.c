@@ -56,11 +56,12 @@ static const char *const msg_en[] = {
         "usage: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
         "                       [--] <source-file> [<destination>]\n"
         "   or: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
-        "                       [--] <url> <id> [<destination>]\n"
+        "                       [--] <url> <uuid>:<birth> [<destination>]\n"
         "\n"
         "    <source-file>     the shared file in the other repository\n"
-        "    <url> <id>        a file published to a remote: its creator\n"
-        "                      (or a copy) and the ID of the file\n"
+        "    <url> <uuid>:<birth>\n"
+        "                      a file published to a remote: its creator\n"
+        "                      (or a copy) and the signed ID of the file\n"
         "    <destination>     path in this repository "
         "(default: as in the source)\n"
         "    -c, --commit      commit right away\n"
@@ -438,6 +439,27 @@ static const char *const msg_en[] = {
         "%s: birth written to .gitshared and committed (push the branch "
         "as usual)",
     [MSG_PUSH_BIRTH_COMMIT_MSG] = "Birth of %s",
+    [MSG_STATUS_BIRTH_CHANGED] =
+        "birth changed in .gitshared: the chain here says %s, .gitshared "
+        "%s. The chain wins: restore .gitshared, or it is another file",
+    [MSG_STATUS_ALIEN] =
+        "version %s from %s is not the same file (another birth): not "
+        "taken",
+    [MSG_ERR_LINK_NEED_BIRTH] =
+        "%s: give the signed ID <uuid>:<birth>, as 'git shared status' "
+        "shows it in a repository that has the file",
+    [MSG_ERR_LINK_BAD_BIRTH] =
+        "%s: not a valid signed ID <uuid>:<birth> (the birth is 40 "
+        "hexadecimal digits, 64 with SHA-256, and not zero)",
+    [MSG_ERR_LINK_BIRTH_DIFFERS] =
+        "%s: .gitshared says the birth is %s: a different file with the "
+        "same ID",
+    [MSG_VERIFY_NOT_FAMILY] =
+        "%s: the chain at %s is a different file with the same ID (not "
+        "the birth in .gitshared)",
+    [MSG_ERR_NOT_FAMILY] =
+        "%s has a different file with the ID %s (another birth): not "
+        "taken",
     [MSG_STATUS_BIRTH_UNCOMMITTED] =
         "the birth of the file is not committed yet: commit .gitshared, "
         "so that whoever clones the repository can check the chain",

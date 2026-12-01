@@ -7,7 +7,7 @@ SYNOPSIS
     git shared link [-c | -m <message>] [-f | --merge] [--adopt]
                     [--] <source-file> [<destination>]
     git shared link [-c | -m <message>] [-f | --merge] [--adopt]
-                    [--] <url> <id> [<destination>]
+                    [--] <url> <uuid>:<birth> [<destination>]
 
 DESCRIPTION
     Links to this repository a file that another repository shares.
@@ -44,12 +44,16 @@ DESCRIPTION
     file is not touched, and the link works at once, without a commit.
 
 REMOTE (BETA)
-    With <url> <id> you link a file shared through a remote (see
-    'git shared push --help'): <url> is its creator, or a repository
-    that has a copy, also as the name of a remote of this repository or
-    as a path relative to the current folder; <id> is the ID of the file,
-    which 'git shared status' shows in every repository that uses it.
-    Only the version chain is fetched, not the project. The default
+    With <url> <uuid>:<birth> you link a file shared through a remote
+    (see 'git shared push --help'): <url> is its creator, or a
+    repository that has a copy, also as the name of a remote of this
+    repository or as a path relative to the current folder;
+    <uuid>:<birth> is the signed ID of the file, which
+    'git shared status' shows in every repository that uses it. The
+    birth is the version with which the file entered the remote: the
+    chain at <url> must have it, otherwise it is another file with the
+    same ID and link refuses it. Only the version chain is fetched, not
+    the project. The default
     destination is the name of the file, written in the chain by whoever
     published it: it is used only if it is a plain file name (no folders,
     not starting with '.'); otherwise give the destination.
@@ -60,6 +64,8 @@ REMOTE (BETA)
 
     After cloning a repository that uses a remote file, link it again
     from the URL of the clone: the chain there tells who the creator is.
+    The birth is already in .gitshared, so the UUID alone is enough
+    (<url> <uuid>).
 
 OPTIONS
     -c, --commit

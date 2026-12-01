@@ -35,7 +35,7 @@ reader() {
 	make_repo "$1"
 	cd "$TRASH/$1" || exit 1
 	put o.txt o
-	git shared link -c "$A" "$ID" >/dev/null 2>&1
+	git shared link -c "$A" "$(sid "$A" "$ID")" >/dev/null 2>&1
 	if [ -n "$2" ]; then
 		git remote add origin "$(srv "$2")"
 	fi

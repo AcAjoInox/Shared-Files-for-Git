@@ -303,6 +303,14 @@ eGsErr_t state_derive(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
         goto exit;
     }
 
+    /* D-130: .gitshared dice una nascita diversa da quella della catena
+     * locale (ricordata): vince la catena, il file e' incoerente. Un
+     * confronto di stringhe. */
+    if (!shared_birth_is_zero(e->birth) && (e->birth_seen[0] != '\0') &&
+        (strcmp(e->birth, e->birth_seen) != 0)) {
+        goto exit;
+    }
+
     /* Unione in corso (D-078): conta solo se l'index la conferma. Scaduta
      * (abbandonata con git restore, o risoluzione gia' committata) si toglie
      * subito, da qualunque comando la veda: una modifica messa in staging

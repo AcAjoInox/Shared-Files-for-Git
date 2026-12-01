@@ -79,4 +79,12 @@ int chain_has_creator(GitBatch_t *b, const Oid_t *v);
  */
 int chain_family(GitBatch_t *b, const Oid_t *tip, const Oid_t *birth);
 
+/*
+ * 1 se le versioni nuove tra base (esclusa, gia' della famiglia) e tip,
+ * che ne discende, non aprono un'altra famiglia (D-130): ognuna ha
+ * "creator" e almeno un genitore che ce l'ha. Il caso normale, un
+ * fast-forward di una o due versioni: un processo (rev-list base..tip).
+ */
+int chain_family_range(GitBatch_t *b, const Oid_t *base, const Oid_t *tip);
+
 #endif /* GS_CHAIN_H */

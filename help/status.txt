@@ -131,6 +131,12 @@ PORCELAIN
                                         others (only once it is known)
     birth-uncommitted <id>              the birth is in .gitshared but not
                                         committed yet
+    birth-mismatch <id> <gitshared> <chain>
+                                        .gitshared says another birth than
+                                        the chain here: inconsistent
+    alien <id> <commit> <from>          a received version is another file
+                                        with the same ID (another birth):
+                                        not taken
     branch <id> <branch>                one per active branch
     pending-on <id> <branch>            pending commit on another branch
     head <id> <blob>                    the file in HEAD

@@ -144,22 +144,27 @@ git remote add origin "$TRASH/srv/C.git"
 put c.txt c
 SRV_C=$(git remote get-url origin)
 
-run git shared link ../D "$ID_D" q.h
+run git shared link ../D "$ID_D:$FAKE_BIRTH" q.h
 expect_rc "link remoto senza creatore: codice 1" 1
 expect_err "link remoto senza creatore: messaggio" "was never published to a remote"
 expect_fail "link remoto senza creatore: nessuna ref temporanea" \
 	git rev-parse -q --verify "refs/shared-incoming/$ID_D/0"
 run git shared link "$SRV_A" 0123456789abcdef0123456789abcdef
+expect_rc "link remoto senza nascita: uso (D-130)" 129
+expect_err "link remoto senza nascita: chiede l'ID firmato" "give the signed ID <uuid>:<birth>"
+run git shared link "$SRV_A" "0123456789abcdef0123456789abcdef:0000000000000000000000000000000000000000"
+expect_rc "link remoto, nascita zero: uso (D-130)" 129
+run git shared link "$SRV_A" "0123456789abcdef0123456789abcdef:$FAKE_BIRTH"
 expect_rc "link remoto, ID sconosciuto: codice 1" 1
 expect_err "link remoto, ID sconosciuto: messaggio" "cannot get '0123456789abcdef0123456789abcdef'"
-run git shared link "$TRASH/non-esiste.git" "$ID"
+run git shared link "$TRASH/non-esiste.git" "$ID:$FAKE_BIRTH"
 expect_rc "link remoto, repo inesistente: codice 1" 1
-run git shared link "$SRV_A" "$ID" a b
+run git shared link "$SRV_A" "$(sid "$SRV_A" "$ID")" a b
 expect_rc "link remoto, troppi argomenti: uso" 129
 expect_fail "errori: niente .gitshared" test -f .gitshared
 
 # --- Mario collega il file dal creatore -------------------------------------------
-run git shared link -c "$SRV_A" "$ID" inc/p.h
+run git shared link -c "$SRV_A" "$(sid "$SRV_A" "$ID")" inc/p.h
 expect_rc "link remoto: codice 0" 0
 expect_out "link remoto: messaggio" "'inc/p.h' linked as 'p.h' from $SRV_A"
 expect_ok "link remoto: contenuto del creatore" cmp -s inc/p.h ../A/p.h
@@ -179,7 +184,7 @@ expect_out "C: riga creator" "    creator $SRV_A (same version, seen "
 make_repo C3
 cd "$TRASH/C3" || exit 1
 put c.txt c
-run git shared link "$SRV_A" "$ID"
+run git shared link "$SRV_A" "$(sid "$SRV_A" "$ID")"
 expect_rc "link remoto senza destinazione: codice 0" 0
 expect_ok "link remoto senza destinazione: path = nome" test -f p.h
 expect_eq "link remoto in attesa: remoto" "$(pending_field "$ID" remote)" "true"
@@ -202,7 +207,7 @@ git push -q origin main 2>/dev/null
 git clone -q "$TRASH/srv/C.git" "$TRASH/C2" 2>/dev/null
 cd "$TRASH/C2" || exit 1
 expect_eq "clone: scollegato" "$(state_of)" "unlinked"
-run git shared link "$SRV_C" "$ID"
+run git shared link "$SRV_C" "$(sid "$SRV_C" "$ID")"
 expect_rc "ri-aggancio dalla copia: codice 0" 0
 expect_out "ri-aggancio dalla copia: subito" "'inc/p.h' linked as 'p.h' from $SRV_C"
 expect_eq "ri-aggancio dalla copia: nessuna versione vista del creatore" "$(seen C2)" ""
@@ -350,7 +355,7 @@ ID_R=$(shared_id r.h)
 git shared push origin r.h >/dev/null 2>&1
 expect_eq "secondo file: sul creatore" "$(srv_tip A "$ID_R")" "$(tip A "$ID_R")"
 cd "$TRASH/C3" || exit 1
-git shared link -c "$SRV_A" "$ID_R" r.h >/dev/null 2>&1
+git shared link -c "$SRV_A" "$(sid "$SRV_A" "$ID_R")" r.h >/dev/null 2>&1
 expect_eq "secondo file: collegato" "$(tip C3 "$ID_R")" "$(tip A "$ID_R")"
 
 git --git-dir="$TRASH/srv/A.git" update-ref -d "refs/shared/$ID"
@@ -415,7 +420,7 @@ V=$(git commit-tree -m "shared: x.h" "$TREE")
 ID_F=fedcba9876543210fedcba9876543210
 git update-ref "refs/shared/$ID_F" "$V"
 cd "$TRASH/C" || exit 1
-run git shared link ../F "$ID_F" x.h
+run git shared link ../F "$(sid ../F "$ID_F")" x.h
 expect_rc "creatore come opzione: rifiutato" 1
 expect_err "creatore come opzione: come senza creatore" "was never published to a remote"
 expect_fail "creatore come opzione: nessun comando eseguito" test -e "$TRASH/pwned"
@@ -457,7 +462,7 @@ expect_out "U-19: tutto pubblicato e inviato: already on" "g.h: already on the c
 make_repo H
 cd "$TRASH/H" || exit 1
 put o.txt o
-git shared link -c "$TRASH/srv/G.git" "$ID_G" g.h >/dev/null 2>&1
+git shared link -c "$TRASH/srv/G.git" "$(sid "$TRASH/srv/G.git" "$ID_G")" g.h >/dev/null 2>&1
 cd "$TRASH/G" || exit 1
 edit g4 g.h
 git shared publish >/dev/null

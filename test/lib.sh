@@ -197,6 +197,31 @@ pending_field() {
 	git config "shared.$1.pending" 2>/dev/null | sed -n "$_pf"
 }
 
+# Una nascita valida che nessuna catena ha (D-130): per le prove d'errore.
+FAKE_BIRTH=0000000000000000000000000000000000000001
+
+# sid <url|remote> <id>: l'ID firmato <id>:<nascita> del file nella repo
+# all'URL (D-130): la catena scaricata in una repo d'appoggio, la nascita e'
+# la versione con "creator" il cui genitore non ce l'ha. Vuota se l'URL non
+# ha la catena.
+sid() {
+	_sid_u=$1
+	if git remote get-url "$1" >/dev/null 2>&1; then
+		_sid_u=$(git remote get-url "$1")
+	fi
+	[ -d "$TRASH/.sid" ] || git init -q --bare "$TRASH/.sid"
+	_sid_b=
+	if git --git-dir="$TRASH/.sid" fetch -q "$_sid_u" "+refs/shared/$2:refs/sid" 2>/dev/null; then
+		for _sid_c in $(git --git-dir="$TRASH/.sid" rev-list refs/sid); do
+			if git --git-dir="$TRASH/.sid" cat-file -e "$_sid_c:creator" 2>/dev/null &&
+				! git --git-dir="$TRASH/.sid" cat-file -e "$_sid_c^:creator" 2>/dev/null; then
+				_sid_b=$_sid_c
+			fi
+		done
+	fi
+	printf '%s:%s' "$2" "$_sid_b"
+}
+
 # done_testing: piano TAP; codice di uscita 1 se un test e' fallito
 done_testing() {
 	echo "1..$n_test"

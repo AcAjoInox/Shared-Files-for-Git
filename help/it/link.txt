@@ -7,7 +7,7 @@ SINTASSI
     git shared link [-c | -m <messaggio>] [-f | --merge] [--adopt]
                     [--] <file-sorgente> [<destinazione>]
     git shared link [-c | -m <messaggio>] [-f | --merge] [--adopt]
-                    [--] <url> <id> [<destinazione>]
+                    [--] <url> <uuid>:<nascita> [<destinazione>]
 
 DESCRIZIONE
     Collega a questo repository un file condiviso da un altro.
@@ -45,13 +45,15 @@ DESCRIZIONE
     file non viene toccato e il collegamento vale subito, senza commit.
 
 REMOTO (BETA)
-    Con <url> <id> si collega un file condiviso attraverso un remoto
-    (vedi 'git shared push --help'): <url> e' il suo creatore, o un
-    repository che ne ha una copia, anche come nome di un remote di
-    questo repository o come path relativo alla cartella corrente; <id>
-    e' l'ID del file, che 'git shared status' mostra in ogni repository
-    che lo usa. Si scarica solo la catena delle versioni, non il
-    progetto. La destinazione di default e' il nome del file, scritto
+    Con <url> <uuid>:<nascita> si collega un file condiviso attraverso
+    un remoto (vedi 'git shared push --help'): <url> e' il suo creatore,
+    o un repository che ne ha una copia, anche come nome di un remote di
+    questo repository o come path relativo alla cartella corrente;
+    <uuid>:<nascita> e' l'ID firmato del file, che 'git shared status'
+    mostra in ogni repository che lo usa. La nascita e' la versione con
+    cui il file e' entrato nel remoto: la catena a <url> deve averla,
+    altrimenti e' un altro file con lo stesso ID e link lo rifiuta. Si
+    scarica solo la catena delle versioni, non il progetto. La destinazione di default e' il nome del file, scritto
     nella catena da chi l'ha pubblicato: vale solo se e' un nome di file
     semplice (senza cartelle, senza '.' in testa); altrimenti si indica
     la destinazione.
@@ -61,7 +63,8 @@ REMOTO (BETA)
     e le tue ci vanno con 'git shared push'.
 
     Dopo un clone di un repository che usa un file remoto, ricollegalo
-    dall'URL del clone: la catena che c'e' dice qual e' il creatore.
+    dall'URL del clone: la catena che c'e' dice qual e' il creatore. La
+    nascita e' gia' in .gitshared, quindi basta l'UUID (<url> <uuid>).
 
 OPZIONI
     -c, --commit

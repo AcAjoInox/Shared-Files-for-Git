@@ -402,6 +402,8 @@ static void print_heirs(const SharedEntry_t *e, GitBatch_t *b)
 static void print_birth_note(const SharedEntry_t *e, GitBatch_t *b)
 {
     const char *args[] = { "config", "--blob", "HEAD:.gitshared", NULL, NULL };
+    char hex[OID_HEX_SIZE];
+    Oid_t n;
     Str_t key = STR_INIT;
     Str_t out = STR_INIT;
     Oid_t h;
@@ -409,6 +411,26 @@ static void print_birth_note(const SharedEntry_t *e, GitBatch_t *b)
     int committed = 1;
 
     if (!e->in_gitshared || shared_birth_is_zero(e->birth)) {
+        return;
+    }
+    /* Diversa da quella della catena locale: .gitshared alterato, o un
+     * altro file con lo stesso UUID (D-130). */
+    receive_family_birth(e, b, NULL, &n);
+    chain_ref(&key, e->id);
+    if ((git_batch_query(b, str_cstr(&key), &h) == GIT_OBJ_COMMIT) &&
+        chain_has_creator(b, &h)) {
+        receive_family_birth(e, b, &h, &n);
+    }
+    str_reset(&key);
+    if ((n.len > 0U) && oid_from_hex(&i, e->birth, strlen(e->birth)) && !oid_eq(&n, &i)) {
+        oid_to_hex(&n, hex);
+        if (s_porc != 0) {
+            cmd_porc(s_eol, "birth-mismatch", e->id, "%s %s", e->birth, hex);
+        } else {
+            printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+            printf(msg(MSG_STATUS_BIRTH_CHANGED), hex, e->birth);
+            putchar('\n');
+        }
         return;
     }
     if (!git_batch_blob(b, "HEAD:.gitshared", &h)) {
@@ -435,6 +457,26 @@ static void print_birth_note(const SharedEntry_t *e, GitBatch_t *b)
     }
     str_free(&out);
     str_free(&key);
+}
+
+/* Una versione ricevuta di un'altra famiglia: stesso UUID, un'altra
+ * nascita (D-130). Non candidata. */
+static void print_alien(const SharedEntry_t *e, const Received_t *rv)
+{
+    char hex[OID_HEX_SIZE];
+
+    if (rv->alien_v.len == 0U) {
+        return;
+    }
+    oid_to_hex(&rv->alien_v, hex);
+    if (s_porc != 0) {
+        cmd_porc(s_eol, "alien", e->id, "%s %s", hex, str_cstr(&rv->alien_from));
+        return;
+    }
+    hex[10] = '\0'; /* abbreviato, come nei messaggi */
+    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+    printf(msg(MSG_STATUS_ALIEN), hex, str_cstr(&rv->alien_from));
+    putchar('\n');
 }
 
 /* Una versione ricevuta che toglie o sostituisce un erede di T: non
@@ -622,6 +664,7 @@ int cmd_status(int argc, char **argv)
     Received_t rv = RECEIVED_INIT;
     StateInfo_t si;
     Oid_t birth; /* D-130 */
+    eBirth_t bstate;
     int rc = GS_EXIT_FATAL;
     eGsErr_t err;
 
@@ -769,8 +812,14 @@ int cmd_status(int argc, char **argv)
                                        &found) != GS_OK)) {
                 found = 0; /* solo per i messaggi: senza, niente nota */
             }
-            /* La nascita (D-130): solo per mostrarla, qui. */
-            if (cmd_birth(e, &batch, &birth) != BIRTH_KNOWN) {
+            /* La nascita (D-130): da mostrare; diversa tra .gitshared e la
+             * catena locale, il file e' incoerente (vince la catena). */
+            bstate = cmd_birth(e, &batch, &birth);
+            if (bstate == BIRTH_MISMATCH) {
+                st = STATE_INCONSISTENT;
+                suspended = 0;
+            }
+            if (bstate != BIRTH_KNOWN) {
                 birth.len = 0U;
             }
             if (s_porc != 0) {
@@ -791,6 +840,9 @@ int cmd_status(int argc, char **argv)
                 print_heir_gone(e, &rv);
             }
             print_birth_note(e, &batch);
+            if (received) {
+                print_alien(e, &rv);
+            }
             /* Cambi di autorita' da decidere (D-111): una riga, non uno
              * stato. */
             if (received && (s_porc != 0)) {

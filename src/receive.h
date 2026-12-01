@@ -83,11 +83,14 @@ typedef struct {
                       * sostituisce: versione non candidata (D-134); ""
                       * se nessuna */
     Oid_t heir_gone_v; /* quella versione */
+    Oid_t alien_v;   /* una versione ricevuta di un'altra famiglia (D-130):
+                      * non candidata; len = 0 se nessuna */
+    Str_t alien_from; /* da dove */
 } Received_t;
 
 #define RECEIVED_INIT { OIDLIST_INIT, STR_INIT, STR_INIT, STR_INIT, STR_INIT, \
                         STR_INIT, 0, { 0U, { 0U } }, NULL, 0U, 0, STR_INIT, \
-                        { 0U, { 0U } } }
+                        { 0U, { 0U } }, { 0U, { 0U } }, STR_INIT }
 
 void received_free(Received_t *rv);
 
@@ -98,6 +101,16 @@ void received_free(Received_t *rv);
  */
 eGsErr_t receive_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
                        int all, Received_t *rv);
+
+/*
+ * La nascita del file per il controllo di famiglia (D-130): vince la
+ * catena locale. Quella ricordata (shared.<id>.birth); altrimenti quella
+ * della catena locale t, se ha "creator" (un processo); altrimenti quella
+ * di .gitshared, se non e' zero (un clone che si ri-aggancia). n->len = 0
+ * se nessuna: il file e' solo locale. t puo' essere NULL.
+ */
+void receive_family_birth(const SharedEntry_t *e, GitBatch_t *b, const Oid_t *t,
+                          Oid_t *n);
 
 /*
  * Catena locale assente (D-112, reportIdea B-51): refs/shared/<id> si

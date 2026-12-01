@@ -364,6 +364,56 @@ eGsErr_t chain_birth(GitBatch_t *b, const Oid_t *tip, Oid_t *birth)
     return err;
 }
 
+int chain_family_range(GitBatch_t *b, const Oid_t *base, const Oid_t *tip)
+{
+    const char *args[] = { "rev-list", "--parents", NULL, NULL, NULL };
+    char hb[OID_HEX_SIZE];
+    char ht[OID_HEX_SIZE];
+    char max[32];
+    Str_t range = STR_INIT;
+    Str_t out = STR_INIT;
+    const char *line;
+    const char *nl;
+    const char *sp;
+    const char *w;
+    Oid_t v;
+    Oid_t p;
+    size_t lines = 0U;
+    int parent_ok;
+    int ok = 1;
+
+    oid_to_hex(base, hb);
+    oid_to_hex(tip, ht);
+    str_addf(&range, "%s..%s", hb, ht);
+    (void)snprintf(max, sizeof max, "--max-count=%u", GS_SCAN_MAX + 1U);
+    args[2] = max;
+    args[3] = str_cstr(&range);
+    if (git_run(args, 0U, &out) != GS_OK) {
+        ok = 0;
+    }
+    for (line = str_cstr(&out); ok && (*line != '\0');
+         line = (*nl == '\n') ? (nl + 1) : nl) {
+        nl = strchr(line, '\n');
+        nl = (nl != NULL) ? nl : (line + strlen(line));
+        sp = memchr(line, ' ', (size_t)(nl - line));
+        ok = (++lines <= GS_SCAN_MAX) &&
+             oid_from_hex(&v, line, (size_t)(((sp != NULL) ? sp : nl) - line)) &&
+             chain_has_creator(b, &v);
+        parent_ok = 0;
+        for (w = sp; ok && (w != NULL) && (w < nl) && (parent_ok == 0);) {
+            w++;
+            sp = memchr(w, ' ', (size_t)(nl - w));
+            parent_ok = oid_from_hex(&p, w, (size_t)(((sp != NULL) ? sp : nl) - w)) &&
+                        chain_has_creator(b, &p);
+            w = sp;
+        }
+        ok = ok && (parent_ok != 0); /* senza: una nascita nuova */
+    }
+    str_free(&out);
+    str_free(&range);
+    return ok;
+}
+
 int chain_family(GitBatch_t *b, const Oid_t *tip, const Oid_t *birth)
 {
     Oid_t found;

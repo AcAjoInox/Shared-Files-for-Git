@@ -84,7 +84,7 @@ for R in B:luca/B D:anna/D; do
 	cd "$TRASH/${R%%:*}" || exit 1
 	git remote add origin "$TRASH/srv/${R#*:}.git"
 	put o.txt o
-	git shared link -c "$A" "$ID" >/dev/null 2>&1
+	git shared link -c "$A" "$(sid "$A" "$ID")" >/dev/null 2>&1
 	git shared push >/dev/null 2>&1
 done
 cd "$TRASH/D" || exit 1
@@ -93,7 +93,7 @@ make_repo G
 cd "$TRASH/G" || exit 1
 git remote add origin "$G"
 put o.txt o
-git shared link -c "$A" "$ID" >/dev/null 2>&1
+git shared link -c "$A" "$(sid "$A" "$ID")" >/dev/null 2>&1
 git shared crown --yes --accept p.h >/dev/null 2>&1
 git shared push >/dev/null 2>&1
 

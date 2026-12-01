@@ -172,9 +172,11 @@ As in git, the network is used only when you ask: `publish`, `update` and `statu
 # Repository A: its remote becomes the creator of common.h
 git shared push origin common.h
 
-# Any other repository: link the file from the creator, by ID
-# (the ID is shown by 'git shared status')
-git shared link -c https://github.com/you/A 0f8c3e5a9b2d4c71a6e0d9b8c7f61234 inc/common.h
+# Any other repository: link the file from the creator, by signed ID
+# <uuid>:<birth> (shown by 'git shared status' in repository A): the
+# birth is the version with which the file entered the remote, so a
+# repository with another file under the same ID is refused
+git shared link -c https://github.com/you/A 0f8c3e5a9b2d4c71a6e0d9b8c7f61234:9b7d3e0c41a6e0d9b8c7f612340f8c3e5a9b2d4c inc/common.h
 
 # From then on: publish locally, then push to the creator
 # (if you can write there) and a copy to your own remote
