@@ -2,8 +2,13 @@
  * shared.h - modello: la repo corrente e i suoi file shared (§6.3).
  *
  * Una voce unisce due fonti: la sezione [shared "<nome>"] di .gitshared
- * (versionata: nome, id, path) e la sezione [shared "<id>"] di .git/config
- * (locale: branch attivi, peer, operazione in attesa; D-068).
+ * (versionata: nome, id, nascita, path) e la sezione [shared "<id>"] di
+ * .git/config (locale: branch attivi, peer, operazione in attesa; D-068).
+ *
+ * La nascita (D-130) e' l'oid della versione con cui il file e' entrato in
+ * remoto, la prima con la voce "creator": con l'UUID forma l'ID firmato
+ * "<uuid>:<nascita>". Zero (null OID) = non ancora nota: vale quella della
+ * catena locale.
  */
 #ifndef GS_SHARED_H
 #define GS_SHARED_H
@@ -41,9 +46,16 @@ typedef struct {
                           * compatto di valori auth_key (D-111) */
     Str_t auth_rejected; /* authorityRejected: autorita' rifiutate */
     char id[GS_ID_HEX_LEN + 1U]; /* "" se in .gitshared non e' valido */
+    char birth[GS_OID_HEX_MAX + 1U]; /* nascita da .gitshared (D-130),
+                                      * anche zero; "" se assente */
+    char birth_seen[GS_OID_HEX_MAX + 1U]; /* .git/config shared.<id>.birth:
+                                           * la nascita della catena locale,
+                                           * ricordata la prima volta che
+                                           * si calcola; "" se mai */
     unsigned in_gitshared : 1U; /* sezione in .gitshared (working tree) */
     unsigned in_config : 1U;    /* sezione [shared "<id>"] in .git/config */
-    unsigned valid : 1U;        /* id e path ben formati */
+    unsigned valid : 1U;        /* id, nascita e path ben formati */
+    unsigned birth_bad : 1U;    /* campo birth presente ma non valido */
     unsigned pending : 2U;      /* ePending_t */
     unsigned pending_packed : 1U; /* attesa nel formato in una chiave (D-113) */
     unsigned pending_legacy : 5U; /* chiavi pendingXxx presenti, formato fino
@@ -134,6 +146,17 @@ void branchnames_free(BranchNames_t *bn);
 
 /* 1 se s e' un ID valido: 32 cifre esadecimali minuscole (D-006). */
 int shared_id_is_valid(const char *s);
+
+/* 1 se s e' una nascita valida (D-130): 40 o 64 cifre esadecimali
+ * minuscole, zero compreso. */
+int shared_birth_is_valid(const char *s);
+
+/* 1 se s e' la nascita zero (solo cifre 0) o vuota. */
+int shared_birth_is_zero(const char *s);
+
+/* La nascita zero della repo: 40 o 64 zeri, secondo l'algoritmo degli oid
+ * (D-033). */
+void shared_null_birth(const Repo_t *r, char out[GS_OID_HEX_MAX + 1U]);
 
 /* 1 se path (relativo alla radice) non puo' essere un file shared:
  * .gitshared stesso (B-36). */

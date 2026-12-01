@@ -753,7 +753,7 @@ int cmd_link(int argc, char **argv)
     str_addf(&text, "%s/.gitshared", str_cstr(&repo.top));
     gs_new = !file_exists(str_cstr(&text));
     if (!relink && (cmd_write_gitshared(&repo, str_cstr(&name), str_cstr(&id),
-                                        str_cstr(&dest)) != GS_OK)) {
+                                        NULL, str_cstr(&dest)) != GS_OK)) {
         msg_error(MSG_ERR_WRITE_GITSHARED);
         goto exit;
     }

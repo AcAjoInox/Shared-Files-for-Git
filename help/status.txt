@@ -8,6 +8,9 @@ SYNOPSIS
 
 DESCRIPTION
     Shows each shared file with its path, ID and state, and what to do.
+    Once the file is in a remote, the ID is the signed ID
+    <uuid>:<birth>, the one to give to whoever links the file: the birth
+    is the version with which the file entered the remote.
 
     First status receives the versions the peers announced: nothing is
     fetched unless there is something new, and the working tree is not
@@ -122,6 +125,10 @@ PORCELAIN
                                         pending, unlinked, inconsistent,
                                         absent
     name <id> <name>                    the name in .gitshared
+    birth <id> <oid>                    the birth: the version with which
+                                        the file entered a remote; with the
+                                        id it is the signed ID to give to
+                                        others (only once it is known)
     branch <id> <branch>                one per active branch
     pending-on <id> <branch>            pending commit on another branch
     head <id> <blob>                    the file in HEAD

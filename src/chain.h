@@ -54,4 +54,29 @@ eGsErr_t chain_blobs_ref(GitBatch_t *b, const char *ref, OidList_t *out);
 eGsErr_t chain_versions_ref(GitBatch_t *b, const char *ref, OidList_t *out,
                             OidList_t *commits);
 
+/*
+ * La nascita (D-130): la versione con cui il file e' entrato in remoto,
+ * cioe' una versione con la voce "creator" nessuno dei cui genitori ce
+ * l'ha (una "versione d'ingresso"). In una catena della famiglia ce n'e'
+ * una sola, e ogni versione con "creator" ne discende.
+ *
+ * chain_birth: la nascita della storia di tip. birth->len = 0 se nessuna
+ * versione ha "creator" (file solo locale). GS_ERR_FORMAT se le versioni
+ * d'ingresso sono piu' d'una (non e' una famiglia sola) o la storia supera
+ * GS_SCAN_MAX versioni. Un processo (rev-list --parents) e una domanda al
+ * cat-file per versione.
+ */
+eGsErr_t chain_birth(GitBatch_t *b, const Oid_t *tip, Oid_t *birth);
+
+/* 1 se la versione v ha la voce "creator": una domanda al cat-file. */
+int chain_has_creator(GitBatch_t *b, const Oid_t *v);
+
+/*
+ * 1 se la storia di tip e' della famiglia della nascita `birth` (D-130):
+ * birth e' l'unica versione d'ingresso, quindi ogni versione con
+ * "creator", e tip se ce l'ha, ne discende. 0 altrimenti, anche se tip non
+ * ha nessuna versione con "creator" o la storia non si legge.
+ */
+int chain_family(GitBatch_t *b, const Oid_t *tip, const Oid_t *birth);
+
 #endif /* GS_CHAIN_H */

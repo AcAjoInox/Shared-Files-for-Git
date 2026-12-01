@@ -78,8 +78,10 @@ static void print_notes(const SharedEntry_t *e, const Str_t *from, eMsgId_t what
 /* alt_path: path del file sul branch che lo dichiara, per un file non
  * dichiarato su questo (STATE_ABSENT); NULL altrimenti. */
 static void print_entry(const Repo_t *r, const SharedEntry_t *e, eState_t st,
-                        int suspended, const char *alt_path)
+                        int suspended, const char *alt_path, const Oid_t *birth)
 {
+    char hex[OID_HEX_SIZE];
+
     if (e->in_gitshared) {
         printf("%s\n", str_cstr(&e->name));
         printf("    %-6s %s\n", msg(MSG_STATUS_FIELD_PATH), str_cstr(&e->path));
@@ -94,7 +96,14 @@ static void print_entry(const Repo_t *r, const SharedEntry_t *e, eState_t st,
     } else {
         printf("%s\n", msg(MSG_STATUS_UNDECLARED));
     }
-    printf("    %-6s %s\n", msg(MSG_STATUS_FIELD_ID), e->id);
+    /* L'ID firmato da passare agli altri (D-130): con la nascita, se il
+     * file e' gia' in remoto. */
+    if (birth->len > 0U) {
+        oid_to_hex(birth, hex);
+        printf("    %-6s %s:%s\n", msg(MSG_STATUS_FIELD_ID), e->id, hex);
+    } else {
+        printf("    %-6s %s\n", msg(MSG_STATUS_FIELD_ID), e->id);
+    }
     printf("    %-6s ", msg(MSG_STATUS_FIELD_STATE));
     if (suspended != 0) {
         printf(msg(MSG_STATUS_SUSPENDED), state_name(st));
@@ -115,7 +124,7 @@ static void print_entry(const Repo_t *r, const SharedEntry_t *e, eState_t st,
  * la catena c'e' lo stesso. */
 static void porc_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *bt,
                        eState_t st, int suspended, const char *alt_path,
-                       const StateInfo_t *si)
+                       const StateInfo_t *si, const Oid_t *birth)
 {
     const char *path = "";
     const char *b;
@@ -152,6 +161,10 @@ static void porc_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *bt,
          (suspended != 0) ? "suspended" : "active", path);
     if (e->in_gitshared) {
         cmd_porc(s_eol, "name", e->id, "%s", str_cstr(&e->name));
+    }
+    if (birth->len > 0U) {
+        oid_to_hex(birth, hex);
+        cmd_porc(s_eol, "birth", e->id, "%s", hex); /* D-130 */
     }
     for (b = str_znext(&e->branches, NULL); b != NULL; b = str_znext(&e->branches, b)) {
         cmd_porc(s_eol, "branch", e->id, "%s", b);
@@ -564,6 +577,7 @@ int cmd_status(int argc, char **argv)
     int received;
     Received_t rv = RECEIVED_INIT;
     StateInfo_t si;
+    Oid_t birth; /* D-130 */
     int rc = GS_EXIT_FATAL;
     eGsErr_t err;
 
@@ -711,15 +725,19 @@ int cmd_status(int argc, char **argv)
                                        &found) != GS_OK)) {
                 found = 0; /* solo per i messaggi: senza, niente nota */
             }
+            /* La nascita (D-130): solo per mostrarla, qui. */
+            if (cmd_birth(e, &batch, &birth) != BIRTH_KNOWN) {
+                birth.len = 0U;
+            }
             if (s_porc != 0) {
                 porc_entry(&repo, e, &batch, st, suspended,
-                           (found != 0) ? str_cstr(&alt_path) : NULL, &si);
+                           (found != 0) ? str_cstr(&alt_path) : NULL, &si, &birth);
             } else {
                 if (shown > 0U) {
                     putchar('\n');
                 }
                 print_entry(&repo, e, st, suspended,
-                            (found != 0) ? str_cstr(&alt_path) : NULL);
+                            (found != 0) ? str_cstr(&alt_path) : NULL, &birth);
             }
             /* In remoto: da dove arrivano le versioni e com'e' T
              * rispetto al creatore (D-110). */

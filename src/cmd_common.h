@@ -77,12 +77,14 @@ eGsErr_t cmd_set_pending(const Repo_t *r, const char *id, const char *op,
                          const char *commit);
 
 /*
- * Sezione [shared "<name>"] in .gitshared (id, path, branch corrente come
- * default, D-057); crea il file con l'intestazione se manca. In caso di
+ * Sezione [shared "<name>"] in .gitshared (id, nascita, path, branch
+ * corrente come default, D-057); crea il file con l'intestazione se manca.
+ * birth NULL o "": la nascita zero, non ancora nota (D-130). In caso di
  * errore .gitshared resta com'era.
  */
 eGsErr_t cmd_write_gitshared(const Repo_t *r, const char *name,
-                             const char *id, const char *path);
+                             const char *id, const char *birth,
+                             const char *path);
 
 /*
  * Toglie la sezione [shared "<name>"] da .gitshared; se non resta nessuna
@@ -253,6 +255,30 @@ int cmd_creator_back(Repo_t *r, SharedEntry_t *e, GitBatch_t *b, int *back);
 /* Avviso per publish/update lanciati a mano su un branch sospeso (atto
  * esplicito: si fa); se nessun branch attivo esiste, anche il rimedio. */
 void cmd_warn_suspended(const SharedEntry_t *e, BranchNames_t *bn);
+
+/*
+ * Nascita di un file (D-130): quella di .gitshared se non e' zero,
+ * altrimenti quella della catena locale (zero = non ancora nota).
+ *   - BIRTH_LOCAL: nessuna, il file e' solo locale;
+ *   - BIRTH_KNOWN: in *out, da .gitshared o dalla catena, d'accordo;
+ *   - BIRTH_MISMATCH: .gitshared e catena locale dicono nascite diverse
+ *     (in *out quella di .gitshared): vince la catena, il file e'
+ *     incoerente (D-130, ".gitshared alterato");
+ *   - BIRTH_BAD: la catena locale ha piu' nascite, o non si legge.
+ * La nascita della catena locale si calcola una volta (un processo,
+ * rev-list) e si ricorda in .git/config, shared.<id>.birth: la catena
+ * locale non cambia famiglia (ogni versione che arriva da fuori passa il
+ * controllo di famiglia; unlink toglie la chiave con la sezione). Poi
+ * nessun processo. Nessuno neanche se la catena non ha "creator".
+ */
+typedef enum {
+    BIRTH_LOCAL = 0,
+    BIRTH_KNOWN,
+    BIRTH_MISMATCH,
+    BIRTH_BAD
+} eBirth_t;
+
+eBirth_t cmd_birth(const SharedEntry_t *e, GitBatch_t *b, Oid_t *out);
 
 /*
  * Riga "<tipo> <chiave>[ <campi>]" di --porcelain (D-119, D-120): eol '\n',

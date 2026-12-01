@@ -195,7 +195,7 @@ Tre regole lo fanno funzionare:
 
 - **Gli eredi si conoscono prima.** Le prime due repo che fanno push del file sull'autorità dal proprio remote, e che hanno i permessi per scrivere, diventano i suoi **eredi** (Adamo ed Eva). I loro indirizzi viaggiano nella storia delle versioni, quindi ogni repository li conosce prima che servano, e `git shared status` li elenca. Si definisce **casata** un proprietario su un hosting, per esempio le repo`github.com/tu/A` e `github.com/tu/B` appartengono ad una stessa casata. I due eredi sono di casate diverse per prevenire il caso più grave  della sparizione delle repo in seguito ad una cancellazione di un account. Ogni nuovo sovrano ha i suoi eredi allo stesso modo. Per escludere il tuo remote dagli eredi: `git config shared.heir false`.
 - **Decide l'utente.** Non si può distinguere un remoto sparito da uno che momentaneamente non risponde, quindi nessun remoto diventa autorità in maniera automatica. Quando l'autorità smette di rispondere, `push` dice a un erede che può prenderne il posto con `git shared crown <file>` (senza remoto, `crown` incorona il tuo `origin`).
-- **Gli altri trovano il nuovo sovrano da soli.** `git shared pull` prova l'autorità, poi gli eredi nell'ordine di successione. Quando uno di loro si è incoronato, `pull` lo segue senza chiedere, perché quell'erede è scritto nella storia che il lettore ha già.
+- **Gli altri trovano il nuovo sovrano da soli, e decidono.** Quando l'autorità non risponde, `git shared pull` prova gli eredi nell'ordine di successione. Quando uno di loro si è incoronato, `pull` lo mostra e chiede se seguirlo; in uno script o in CI si ferma con il comando da lanciare, `git shared crown <url> <file>`. Trovare il nuovo sovrano è automatico, seguirlo no: un cambio di autorità è proprio ciò che una persona deve vedere. Un'autorità che risponde ma non ha più il file non è sparita: `pull` lo dice e non cerca gli eredi.
 
 ```mermaid
 sequenceDiagram
@@ -211,7 +211,7 @@ sequenceDiagram
     Note over H: sovrano: le versioni ora arrivano da qui e vanno qui
     Y->>C: git shared pull: nessuna risposta
     Y->>H: prova l'erede 1: si è incoronato
-    Note over Y: lo segue, nulla da accettare
+    Note over Y: chiede se seguirlo
     H->>Y: le versioni nuove
 ```
 

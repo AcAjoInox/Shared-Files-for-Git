@@ -94,7 +94,7 @@ int cmd_set(int argc, char **argv)
     /* In ripresa .gitshared c'e' gia': dopo uno stash pop puo' non essere
      * in staging, e cmd_stage qui sotto lo rimette. */
     if ((readopt == 0) &&
-        (cmd_write_gitshared(&repo, name, id, str_cstr(&full)) != GS_OK)) {
+        (cmd_write_gitshared(&repo, name, id, NULL, str_cstr(&full)) != GS_OK)) {
         msg_error(MSG_ERR_WRITE_GITSHARED);
         goto exit;
     }

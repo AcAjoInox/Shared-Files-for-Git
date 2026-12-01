@@ -5,7 +5,9 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
+#include "bounds.h"
 #include "mem.h"
 
 void chain_ref(Str_t *ref, const char *id)
@@ -254,4 +256,118 @@ eGsErr_t chain_versions_ref(GitBatch_t *b, const char *ref, OidList_t *out,
     oidlist_free(&postc);
     str_free(&name);
     return err;
+}
+
+/* ---- Nascita (D-130) ------------------------------------------------------ */
+
+int chain_has_creator(GitBatch_t *b, const Oid_t *v)
+{
+    char hex[OID_HEX_SIZE];
+    char name[OID_HEX_SIZE + 16U];
+    Oid_t blob;
+
+    oid_to_hex(v, hex);
+    (void)snprintf(name, sizeof name, "%s:creator", hex);
+    return git_batch_query(b, name, &blob) == GIT_OBJ_BLOB;
+}
+
+/*
+ * Versioni d'ingresso della storia di tip: rev-list --parents da' ogni
+ * versione con i suoi genitori, che compaiono anch'essi nell'elenco (la
+ * storia e' intera). Per ognuna si chiede una volta se ha "creator".
+ */
+static eGsErr_t entries(GitBatch_t *b, const Oid_t *tip, OidList_t *out)
+{
+    const char *args[] = { "rev-list", "--parents", NULL, NULL, NULL };
+    char hex[OID_HEX_SIZE];
+    char max[32];
+    OidList_t all = OIDLIST_INIT;  /* versioni, nell'ordine di rev-list */
+    OidList_t with = OIDLIST_INIT; /* quelle con "creator" */
+    Str_t out_txt = STR_INIT;
+    const char *line;
+    const char *nl;
+    const char *sp;
+    const char *w;
+    Oid_t v;
+    Oid_t p;
+    size_t lines = 0U;
+    int entry;
+    eGsErr_t err;
+
+    out->n = 0U;
+    (void)snprintf(max, sizeof max, "--max-count=%u", GS_SCAN_MAX + 1U);
+    oid_to_hex(tip, hex);
+    args[2] = max;
+    args[3] = hex;
+    err = git_run(args, 0U, &out_txt);
+    /* prima passata: le versioni e quali hanno "creator" */
+    for (line = str_cstr(&out_txt); (err == GS_OK) && (*line != '\0');
+         line = (*nl == '\n') ? (nl + 1) : nl) {
+        nl = strchr(line, '\n');
+        nl = (nl != NULL) ? nl : (line + strlen(line));
+        sp = memchr(line, ' ', (size_t)(nl - line));
+        if (++lines > GS_SCAN_MAX) {
+            err = GS_ERR_FORMAT; /* storia troppo lunga (B-SA5) */
+        } else if (!oid_from_hex(&v, line, (size_t)(((sp != NULL) ? sp : nl) - line))) {
+            err = GS_ERR_GIT;
+        } else {
+            oidlist_add(&all, &v);
+            if (chain_has_creator(b, &v)) {
+                oidlist_add(&with, &v);
+            }
+        }
+    }
+    /* seconda: con "creator" e nessun genitore che ce l'ha */
+    for (line = str_cstr(&out_txt); (err == GS_OK) && (*line != '\0');
+         line = (*nl == '\n') ? (nl + 1) : nl) {
+        nl = strchr(line, '\n');
+        nl = (nl != NULL) ? nl : (line + strlen(line));
+        sp = memchr(line, ' ', (size_t)(nl - line));
+        if (!oid_from_hex(&v, line, (size_t)(((sp != NULL) ? sp : nl) - line)) ||
+            !oidlist_has(&with, &v)) {
+            continue;
+        }
+        entry = 1;
+        for (w = sp; (w != NULL) && (w < nl) && (entry != 0);) {
+            w++; /* dopo lo spazio */
+            sp = memchr(w, ' ', (size_t)(nl - w));
+            if (oid_from_hex(&p, w, (size_t)(((sp != NULL) ? sp : nl) - w)) &&
+                oidlist_has(&with, &p)) {
+                entry = 0;
+            }
+            w = sp;
+        }
+        if (entry != 0) {
+            oidlist_add(out, &v);
+        }
+    }
+    oidlist_free(&all);
+    oidlist_free(&with);
+    str_free(&out_txt);
+    return err;
+}
+
+eGsErr_t chain_birth(GitBatch_t *b, const Oid_t *tip, Oid_t *birth)
+{
+    OidList_t in = OIDLIST_INIT;
+    eGsErr_t err = entries(b, tip, &in);
+
+    birth->len = 0U;
+    if ((err == GS_OK) && (in.n > 1U)) {
+        err = GS_ERR_FORMAT; /* due nascite: non e' una famiglia sola */
+    } else if ((err == GS_OK) && (in.n == 1U)) {
+        *birth = in.v[0];
+    } else {
+        /* nessuna: solo locale */
+    }
+    oidlist_free(&in);
+    return err;
+}
+
+int chain_family(GitBatch_t *b, const Oid_t *tip, const Oid_t *birth)
+{
+    Oid_t found;
+
+    return (birth->len > 0U) && (chain_birth(b, tip, &found) == GS_OK) &&
+           (found.len > 0U) && oid_eq(&found, birth);
 }

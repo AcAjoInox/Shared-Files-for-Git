@@ -189,9 +189,66 @@ eGsErr_t cmd_set_pending(const Repo_t *r, const char *id, const char *op,
     return err;
 }
 
-eGsErr_t cmd_write_gitshared(const Repo_t *r, const char *name,
-                             const char *id, const char *path)
+eBirth_t cmd_birth(const SharedEntry_t *e, GitBatch_t *b, Oid_t *out)
 {
+    char hex[OID_HEX_SIZE];
+    Str_t ref = STR_INIT;
+    Oid_t t;
+    Oid_t cb;
+    Oid_t gb;
+    eBirth_t res = BIRTH_LOCAL;
+
+    out->len = 0U;
+    gb.len = 0U;
+    cb.len = 0U;
+    if (e->id[0] == '\0') {
+        return BIRTH_LOCAL;
+    }
+    if (shared_birth_is_zero(e->birth) ||
+        !oid_from_hex(&gb, e->birth, strlen(e->birth))) {
+        gb.len = 0U; /* zero o assente: non ancora nota */
+    }
+    if ((e->birth_seen[0] != '\0') &&
+        oid_from_hex(&cb, e->birth_seen, strlen(e->birth_seen))) {
+        /* ricordata: nessun processo */
+    } else {
+        cb.len = 0U;
+        chain_ref(&ref, e->id);
+        if ((git_batch_query(b, str_cstr(&ref), &t) == GIT_OBJ_COMMIT) &&
+            chain_has_creator(b, &t)) {
+            if (chain_birth(b, &t, &cb) != GS_OK) {
+                res = BIRTH_BAD;
+                goto exit;
+            }
+            /* la prima volta: si ricorda. Un errore costa solo il
+             * calcolo la prossima volta. */
+            oid_to_hex(&cb, hex);
+            (void)set_key(e->id, "birth", hex);
+        }
+    }
+    if ((gb.len > 0U) && (cb.len > 0U) && !oid_eq(&gb, &cb)) {
+        *out = gb;
+        res = BIRTH_MISMATCH;
+    } else if (gb.len > 0U) {
+        *out = gb;
+        res = BIRTH_KNOWN;
+    } else if (cb.len > 0U) {
+        *out = cb;
+        res = BIRTH_KNOWN;
+    } else {
+        /* solo locale */
+    }
+
+exit:
+    str_free(&ref);
+    return res;
+}
+
+eGsErr_t cmd_write_gitshared(const Repo_t *r, const char *name,
+                             const char *id, const char *birth,
+                             const char *path)
+{
+    char zero[GS_OID_HEX_MAX + 1U];
     const char *args[] = { "config", "-f", NULL, NULL, NULL, NULL, NULL };
     Str_t file = STR_INIT;
     Str_t key = STR_INIT;
@@ -230,6 +287,18 @@ eGsErr_t cmd_write_gitshared(const Repo_t *r, const char *name,
     args[3] = str_cstr(&key);
     args[4] = id;
     err = git_run(args, 0U, NULL);
+    if (err == GS_OK) {
+        /* D-130: la nascita; NULL o vuota = zero, non ancora nota */
+        if ((birth == NULL) || (birth[0] == '\0')) {
+            shared_null_birth(r, zero);
+            birth = zero;
+        }
+        str_reset(&key);
+        str_addf(&key, "shared.%s.birth", name);
+        args[3] = str_cstr(&key);
+        args[4] = birth;
+        err = git_run(args, 0U, NULL);
+    }
     if (err == GS_OK) {
         str_reset(&key);
         str_addf(&key, "shared.%s.path", name);

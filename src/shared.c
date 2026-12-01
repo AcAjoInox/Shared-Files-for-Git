@@ -66,6 +66,9 @@ static void entry_init(SharedEntry_t *e)
     str_init(&e->auth_rejected);
     e->seen_at = 0UL;
     e->id[0] = '\0';
+    e->birth[0] = '\0';
+    e->birth_seen[0] = '\0';
+    e->birth_bad = 0U;
     e->in_gitshared = 0U;
     e->in_config = 0U;
     e->valid = 0U;
@@ -240,6 +243,41 @@ int shared_id_is_valid(const char *s)
     return id_is_valid(s, strlen(s));
 }
 
+/* Cifre esadecimali minuscole, lunghezza 40 (SHA-1) o 64 (SHA-256). */
+static int birth_is_valid(const char *s, size_t len)
+{
+    size_t i;
+    int ok = (len == (2U * GS_OID_RAW_SHA1)) || (len == GS_OID_HEX_MAX);
+
+    for (i = 0U; ok && (i < len); i++) {
+        ok = ((s[i] >= '0') && (s[i] <= '9')) || ((s[i] >= 'a') && (s[i] <= 'f'));
+    }
+    return ok;
+}
+
+int shared_birth_is_valid(const char *s)
+{
+    return birth_is_valid(s, strlen(s));
+}
+
+int shared_birth_is_zero(const char *s)
+{
+    for (; *s != '\0'; s++) {
+        if (*s != '0') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+void shared_null_birth(const Repo_t *r, char out[GS_OID_HEX_MAX + 1U])
+{
+    size_t n = str_eq(&r->objfmt, "sha256") ? GS_OID_HEX_MAX : (2U * GS_OID_RAW_SHA1);
+
+    memset(out, '0', n);
+    out[n] = '\0';
+}
+
 /* Path relativo (D-003): non vuoto, senza '/' o '\' iniziale ne' "C:". */
 static int path_is_valid(const Str_t *p)
 {
@@ -344,6 +382,15 @@ static void parse_gitshared_rec(Repo_t *r, const char *rec, int with_branches)
                 memcpy(e->id, k.value, GS_ID_HEX_LEN + 1U);
             } else {
                 e->id[0] = '\0';
+            }
+        } else if (field_is(&k, "birth")) {
+            /* D-130: zero = non ancora nota, come assente */
+            e->birth[0] = '\0';
+            e->birth_bad = 0U;
+            if (!birth_is_valid(k.value, strlen(k.value))) {
+                e->birth_bad = 1U;
+            } else {
+                memcpy(e->birth, k.value, strlen(k.value) + 1U);
             }
         } else if (field_is(&k, "path")) {
             str_reset(&e->path);
@@ -490,6 +537,12 @@ static void parse_local_rec(Repo_t *r, const char *rec)
             str_addz(&e->auth_accepted, k.value); /* D-111 */
         } else if (field_is(&k, "authorityrejected")) {
             str_addz(&e->auth_rejected, k.value);
+        } else if (field_is(&k, "birth")) {
+            /* D-130: un valore malformato o zero vale come mai calcolata */
+            if (birth_is_valid(k.value, strlen(k.value)) &&
+                !shared_birth_is_zero(k.value)) {
+                memcpy(e->birth_seen, k.value, strlen(k.value) + 1U);
+            }
         } else {
             /* campi sconosciuti: ignorati */
         }
@@ -524,7 +577,15 @@ eGsErr_t repo_load_gitshared(Repo_t *r, const char *src, int is_blob,
     }
     for (i = 0U; i < r->n; i++) {
         if (r->v[i].in_gitshared) {
-            r->v[i].valid = (r->v[i].id[0] != '\0') && path_is_valid(&r->v[i].path);
+            /* una nascita della lunghezza sbagliata per questa repo non vale
+             * (D-033): l'algoritmo si conosce solo per la repo aperta */
+            if ((r->v[i].birth[0] != '\0') && (r->objfmt.len > 0U) &&
+                ((strlen(r->v[i].birth) == GS_OID_HEX_MAX) !=
+                 str_eq(&r->objfmt, "sha256"))) {
+                r->v[i].birth_bad = 1U;
+            }
+            r->v[i].valid = (r->v[i].id[0] != '\0') && path_is_valid(&r->v[i].path) &&
+                            (r->v[i].birth_bad == 0U);
         }
     }
 
