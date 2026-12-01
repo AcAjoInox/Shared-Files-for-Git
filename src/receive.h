@@ -79,10 +79,15 @@ typedef struct {
                             * rifiutati (rejected = 1) (D-111) */
     size_t nchanges;
     int advanced;    /* 1 se T e' avanzata */
+    Str_t heir_gone; /* un erede di T che una versione ricevuta toglie o
+                      * sostituisce: versione non candidata (D-134); ""
+                      * se nessuna */
+    Oid_t heir_gone_v; /* quella versione */
 } Received_t;
 
 #define RECEIVED_INIT { OIDLIST_INIT, STR_INIT, STR_INIT, STR_INIT, STR_INIT, \
-                        STR_INIT, 0, { 0U, { 0U } }, NULL, 0U, 0 }
+                        STR_INIT, 0, { 0U, { 0U } }, NULL, 0U, 0, STR_INIT, \
+                        { 0U, { 0U } } }
 
 void received_free(Received_t *rv);
 

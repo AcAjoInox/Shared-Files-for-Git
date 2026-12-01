@@ -21,12 +21,15 @@ DESCRIZIONE
     sovrano. Un cambio di autorita' ricevuto pull non lo applica mai:
     aspetta 'git shared crown --accept' o '--reject'.
 
-    Se il creatore non risponde, o non ha piu' il file, pull prova i
-    suoi eredi nell'ordine di successione (git shared crown --help,
-    EREDI): un erede che si e' incoronato si segue senza chiedere, e il
-    file si aggiorna da li'. Altrimenti quel file non si aggiorna e pull
-    fallisce, dicendo chi potrebbe prenderne il posto; gli altri file
-    proseguono. I file senza
+    Se l'autorita' non risponde, pull prova i suoi eredi nell'ordine di
+    successione (git shared crown --help, EREDI). Un erede che si e'
+    incoronato non si segue da solo: da un terminale pull mostra
+    l'avviso di crown e chiede; altrimenti, o se la risposta e' no, quel
+    file non si aggiorna e pull fallisce con il comando per seguirlo. Se
+    l'autorita' risponde ma non ha piu' il file, non e' sparita: pull lo
+    dice e non prova gli eredi. In ogni caso un file non aggiornato fa
+    fallire pull, che dice chi potrebbe prenderne il posto; gli altri
+    file proseguono. I file senza
     creatore vengono solo aggiornati, come con update. pull non chiede
     mai la password: usa le credenziali che git ha gia'.
 

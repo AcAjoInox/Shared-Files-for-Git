@@ -205,8 +205,9 @@ void cmd_auth_how(const SharedEntry_t *e, const Received_t *rv, size_t k, Str_t 
  * Visita della linea di successione (D-114, heirs.h, cmd_crown.c): per un
  * file la cui autorita' non risponde, la catena di ogni erede nell'ordine
  * di successione, fino al primo che dichiara un'autorita' nuova:
- *   - HEIR_VISIT_FOUND: un erede di T (con apply: lo si segue senza
- *     domande, HEIR_VISIT_FOLLOWED, e T avanza come con crown);
+ *   - HEIR_VISIT_FOUND: un erede di T. Non si segue da solo (D-134): con
+ *     apply e un terminale si chiede, e con il si' HEIR_VISIT_FOLLOWED e
+ *     T avanza come con crown; senza terminale, o con il no, resta FOUND;
  *   - HEIR_VISIT_OTHER: un'autorita' che non e' un erede: solo con crown;
  *   - HEIR_VISIT_CREATOR: nessun erede, ma il creatore risponde (e
  *     l'autorita' era un sovrano): crown --restore;

@@ -35,9 +35,10 @@ DESCRIPTION
 
     A "heirs" line lists the heirs of the file in order of succession
     (git shared crown --help, HEIRS). With --remote, if the authority
-    does not answer, a note says which heir took its place (pull follows
-    it), or that nobody did; if the authority is a sovereign and the
-    creator answers again, a note says so.
+    does not answer, a note says which heir took its place, with the
+    command to follow it, or that nobody did; if the authority is a
+    sovereign and the creator answers again, a note says so. A note also
+    says when a received version removes an heir: it is not taken.
 
     If the version chain of a file is missing here, status rebuilds it
     from the last version seen on the creator, without the network, or
@@ -130,6 +131,8 @@ PORCELAIN
     authority <id> <rel> <seen> <url>   rel: same, ahead, behind,
                                         diverged, unseen, missing
     heir <id> <n> <url>                 in order of succession
+    heir-gone <id> <commit> <url>       a received version removes this
+                                        heir: not taken
     sovereign <id> <n> <url>            in order of crowning, 1 the
                                         oldest
     descent <id> <k> <url>              heir of the pair k of the

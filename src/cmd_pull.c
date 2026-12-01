@@ -9,10 +9,14 @@
  * aggiorna: la rete l'ha chiesta l'utente, quindi e' un errore. --abort,
  * --ours e --theirs non hanno bisogno di rete: si usano con update.
  *
- * Prima dell'errore, gli eredi (D-114): la linea di successione si visita
- * (cmd_heirs_visit) e un erede che si e' incoronato si segue senza domande;
- * poi update come per gli altri file. Un'autorita' che non e' un erede, o
- * il creatore tornato, li dice l'errore, con il comando per seguirli.
+ * Prima dell'errore, se l'autorita' non risponde, gli eredi (D-114): la
+ * linea di successione si visita (cmd_heirs_visit). Un erede che si e'
+ * incoronato non si segue da solo (D-134, S-02): con un terminale si
+ * chiede, con l'avviso di crown; senza, l'errore dice il comando. Seguito,
+ * update come per gli altri file. Un'autorita' che non e' un erede, o il
+ * creatore tornato, li dice l'errore, con il comando per seguirli.
+ * Un'autorita' che risponde ma non ha piu' il file e' viva: nessuna
+ * visita.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -92,8 +96,16 @@ int cmd_pull(int argc, char **argv)
                 rc = GS_EXIT_ERROR;
                 sel[i] = 0U;
             } /* senza path: update come per ogni file locale */
-        } else if ((res[i] == (unsigned char)REMOTE_MISSING) ||
-                   (res[i] == (unsigned char)REMOTE_UNREACHABLE)) {
+        } else if (res[i] == (unsigned char)REMOTE_MISSING) {
+            /* AB-07, D-134: risponde, ma il file non c'e' piu': un
+             * incidente o un dirottamento, non un'autorita' morta. Nessuna
+             * visita degli eredi. */
+            msg_error(MSG_ERR_CREATOR_MISSING, label, auth_role(sov[i]),
+                      str_cstr(&urls[i]));
+            msg_error(MSG_ERR_AUTH_NO_FILE, label, auth_role(sov[i]));
+            rc = GS_EXIT_ERROR;
+            sel[i] = 0U;
+        } else if (res[i] == (unsigned char)REMOTE_UNREACHABLE) {
             /* Gli eredi, prima di arrendersi (D-114). */
             if (!cmd_heirs_visit(&repo, &repo.v[i], &batch, 1, &visit)) {
                 batch_ok = 0;
@@ -103,17 +115,14 @@ int cmd_pull(int argc, char **argv)
             if (visit.kind == HEIR_VISIT_FOLLOWED) {
                 continue; /* T ha la nuova autorita': update come gli altri */
             }
-            msg_error((res[i] == (unsigned char)REMOTE_MISSING)
-                          ? MSG_ERR_CREATOR_MISSING
-                          : MSG_ERR_CREATOR_UNREACHABLE,
-                      label, auth_role(sov[i]), str_cstr(&urls[i]));
-            if ((res[i] == (unsigned char)REMOTE_MISSING) &&
-                (visit.kind != HEIR_VISIT_OTHER)) {
-                /* AB-07: risponde, ma il file non c'e' piu': un incidente
-                 * o un dirottamento, non per forza un'autorita' morta */
-                msg_error(MSG_ERR_AUTH_NO_FILE, label, auth_role(sov[i]));
-            }
-            if (visit.kind == HEIR_VISIT_OTHER) {
+            msg_error(MSG_ERR_CREATOR_UNREACHABLE, label, auth_role(sov[i]),
+                      str_cstr(&urls[i]));
+            if (visit.kind == HEIR_VISIT_FOUND) {
+                /* non seguito: nessun terminale, o la risposta e' stata no */
+                msg_error(MSG_ERR_HEIR_FOUND, label, str_cstr(&visit.where),
+                          visit.pos, str_cstr(&visit.to), str_cstr(&visit.to),
+                          label);
+            } else if (visit.kind == HEIR_VISIT_OTHER) {
                 msg_error(MSG_ERR_HEIR_OTHER, label, str_cstr(&visit.where),
                           str_cstr(&visit.to), str_cstr(&visit.to), label);
             } else if (visit.kind == HEIR_VISIT_CREATOR) {

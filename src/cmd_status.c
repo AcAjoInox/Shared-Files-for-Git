@@ -199,8 +199,7 @@ static void porc_creator(const SharedEntry_t *e, const Received_t *rv, eMsgId_t 
     if (fetched == (unsigned char)REMOTE_UNREACHABLE) {
         cmd_porc(s_eol, "unreachable", e->id, "%s", str_cstr(&rv->authority));
     }
-    if ((fetched == (unsigned char)REMOTE_UNREACHABLE) ||
-        (fetched == (unsigned char)REMOTE_MISSING)) {
+    if (fetched == (unsigned char)REMOTE_UNREACHABLE) {
         if (visit->kind == HEIR_VISIT_FOUND) {
             cmd_porc(s_eol, "succession", e->id, "found %u %s", visit->pos, str_cstr(&visit->to));
         } else if (visit->kind == HEIR_VISIT_OTHER) {
@@ -282,14 +281,13 @@ static void print_creator(const SharedEntry_t *e, GitBatch_t *b,
                str_cstr(&rv->authority));
         putchar('\n');
     }
-    /* Chi prende il posto dell'autorita' muta (D-114): si dice soltanto.
-     * Lo segue pull, e solo se e' un erede. */
-    if ((fetched == (unsigned char)REMOTE_UNREACHABLE) ||
-        (fetched == (unsigned char)REMOTE_MISSING)) {
+    /* Chi prende il posto dell'autorita' muta (D-114): si dice soltanto,
+     * anche per un erede (D-134). */
+    if (fetched == (unsigned char)REMOTE_UNREACHABLE) {
         printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
         if (visit->kind == HEIR_VISIT_FOUND) {
             printf(msg(MSG_STATUS_HEIR_FOUND), str_cstr(&visit->where), visit->pos,
-                   str_cstr(&visit->to), path);
+                   str_cstr(&visit->to), str_cstr(&visit->to), path);
         } else if (visit->kind == HEIR_VISIT_OTHER) {
             printf(msg(MSG_STATUS_HEIR_OTHER), str_cstr(&visit->where),
                    str_cstr(&visit->to), str_cstr(&visit->to), path);
@@ -304,13 +302,13 @@ static void print_creator(const SharedEntry_t *e, GitBatch_t *b,
                    path);
         }
         putchar('\n');
-        if ((fetched == (unsigned char)REMOTE_MISSING) &&
-            (visit->kind != HEIR_VISIT_OTHER)) {
-            /* AB-07: l'autorita' risponde, ma il file non c'e' piu' */
-            printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-            printf(msg(MSG_STATUS_AUTH_NO_FILE), auth_role(rv->sovereign));
-            putchar('\n');
-        }
+    }
+    if (fetched == (unsigned char)REMOTE_MISSING) {
+        /* AB-07: l'autorita' risponde, ma il file non c'e' piu'. E' viva:
+         * nessuna visita degli eredi (D-134). */
+        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+        printf(msg(MSG_STATUS_AUTH_NO_FILE), auth_role(rv->sovereign));
+        putchar('\n');
     }
     if (back != 0) {
         printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
@@ -380,6 +378,26 @@ static void print_heirs(const SharedEntry_t *e, GitBatch_t *b)
     str_free(&order);
     heirs_free(&h);
     auth_free(&a);
+}
+
+/* Una versione ricevuta che toglie o sostituisce un erede di T: non
+ * candidata (D-134, S-02). */
+static void print_heir_gone(const SharedEntry_t *e, const Received_t *rv)
+{
+    char hex[OID_HEX_SIZE];
+
+    if (rv->heir_gone.len == 0U) {
+        return;
+    }
+    oid_to_hex(&rv->heir_gone_v, hex);
+    if (s_porc != 0) {
+        cmd_porc(s_eol, "heir-gone", e->id, "%s %s", hex, str_cstr(&rv->heir_gone));
+        return;
+    }
+    hex[10] = '\0'; /* abbreviato, come nei messaggi */
+    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+    printf(msg(MSG_STATUS_HEIR_GONE), hex, str_cstr(&rv->heir_gone));
+    putchar('\n');
 }
 
 /* Parola chiave di --porcelain per lo stato di un peer (D-119). */
@@ -643,13 +661,13 @@ int cmd_status(int argc, char **argv)
         }
         batch_open = 1;
         /* Autorita' muta: gli eredi; sovrano che risponde: il creatore
-         * (D-114). Ognuno riapre il cat-file. */
+         * (D-114). Un'autorita' che risponde senza il file e' viva: niente
+         * visita (D-134, S-02). Ognuno riapre il cat-file. */
         for (i = 0U; i < repo.n; i++) {
             if ((sel[i] == 0U) || (urls[i].len == 0U)) {
                 continue;
             }
-            if ((fetched[i] == (unsigned char)REMOTE_UNREACHABLE) ||
-                (fetched[i] == (unsigned char)REMOTE_MISSING)) {
+            if (fetched[i] == (unsigned char)REMOTE_UNREACHABLE) {
                 batch_open = cmd_heirs_visit(&repo, &repo.v[i], &batch, 0, &visits[i]);
             } else if (fetched[i] == (unsigned char)REMOTE_GOT) {
                 batch_open = cmd_creator_back(&repo, &repo.v[i], &batch, &back[i]);
@@ -708,6 +726,7 @@ int cmd_status(int argc, char **argv)
             if (received && (rv.creator.len > 0U)) {
                 print_creator(e, &batch, &rv, fetched[i], &visits[i], back[i]);
                 print_heirs(e, &batch);
+                print_heir_gone(e, &rv);
             }
             /* Cambi di autorita' da decidere (D-111): una riga, non uno
              * stato. */

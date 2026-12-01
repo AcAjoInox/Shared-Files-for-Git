@@ -121,9 +121,9 @@ eGsErr_t auth_crown(const Auth_t *cur, const AuthBlobs_t *curb, const char *url,
  * solo lato -> quel lato; da entrambi allo stesso modo -> ours; da
  * entrambi in modo diverso -> *conflict = 1 e out = ours: decide il
  * chiamante (vince il lato la cui autorita' e' stata accettata, REQ-F-030).
- * La voce heirs (D-114) a parte, con la stessa base: cambiata da un solo
- * lato -> quel lato; da entrambi in modo diverso -> theirs, il lato
- * ricevuto, senza conflitto (gli eredi non decidono chi comanda).
+ * La voce heirs a parte: se i due lati sono diversi, l'unione delle due
+ * liste per l'autorita' risultante (heirs_union, D-134): gli eredi solo in
+ * crescita, un lato che ne toglie uno non lo toglie (S-02).
  * theirs = NULL: le voci di ours.
  */
 eGsErr_t auth_merge(GitBatch_t *b, const Oid_t *ours, const Oid_t *theirs,

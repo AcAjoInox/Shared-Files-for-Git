@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "bounds.h"
+#include "heirs.h"
 #include "merge.h"
 #include "msg.h"
 #include "remote.h"
@@ -334,11 +335,6 @@ eGsErr_t auth_merge(GitBatch_t *b, const Oid_t *ours, const Oid_t *theirs,
         goto exit;
     }
     auth_blobs(b, (mb.len > 0U) ? &mb : NULL, &base);
-    /* Gli eredi (D-114): cambiati da un solo lato -> quel lato; da
-     * entrambi -> il lato ricevuto. */
-    if (!entry_eq(&o.heirs, &t.heirs) && !entry_eq(&base.heirs, &t.heirs)) {
-        out->heirs = t.heirs;
-    }
     if (auth_blobs_eq(&o, &t) || auth_blobs_eq(&base, &t)) {
         goto exit; /* uguali, o cambiata solo da ours */
     }
@@ -362,6 +358,15 @@ eGsErr_t auth_merge(GitBatch_t *b, const Oid_t *ours, const Oid_t *theirs,
     }
 
 exit:
+    /* Gli eredi (D-134, S-02): solo in crescita, quindi l'unione delle due
+     * liste, valida per l'autorita' dell'unione. Un lato che toglie un
+     * erede non lo toglie. */
+    if ((err == GS_OK) && !entry_eq(&o.heirs, &t.heirs)) {
+        auth_free(&abase);
+        if (auth_read(b, out, &abase) == GS_OK) {
+            err = heirs_union(b, &o.heirs, &t.heirs, &abase, &out->heirs);
+        }
+    }
     auth_free(&ao);
     auth_free(&at);
     auth_free(&abase);

@@ -71,6 +71,25 @@ eGsErr_t heirs_write(const Heirs_t *h, Oid_t *blob);
 /* Aggiunge la coppia in fondo. */
 void heirs_add(Heirs_t *h, const char *parent, const char *heir);
 
+/*
+ * Unione delle voci heirs di due versioni (D-134): prima le coppie di
+ * ours, poi quelle di theirs che mancano, con le regole di heirs_read per
+ * l'autorita' a dell'unione (padre che ha regnato, al piu' 2 per padre,
+ * casate diverse, nessun doppione). Una voce non valida vale come nessun
+ * erede. Scrive il blob nella repo; nessun erede: blob->len = 0.
+ */
+eGsErr_t heirs_union(GitBatch_t *b, const Oid_t *ours, const Oid_t *theirs,
+                     const Auth_t *a, Oid_t *blob);
+
+/*
+ * 1 se la voce theirs (valida per at) toglie o sostituisce un erede della
+ * voce ours (valida per ao): un erede di ours che in theirs manca, o ha un
+ * altro padre (D-134). In gone il primo. Una voce theirs non valida vale
+ * come nessun erede, quindi toglie tutti quelli di ours.
+ */
+int heirs_removed(GitBatch_t *b, const Oid_t *ours, const Auth_t *ao,
+                  const Oid_t *theirs, const Auth_t *at, Str_t *gone);
+
 /* Toglie le coppie il cui padre non e' piu' il creatore ne' un sovrano di
  * a (crown, quando il sovrano piu' vecchio esce). 1 se ha tolto qualcosa. */
 int heirs_prune(Heirs_t *h, const Auth_t *a);

@@ -251,17 +251,19 @@ expect_eq "S-09: la versione vista non cambia" "$(git rev-parse "refs/shared-aut
 expect_fail "S-09: l'oggetto non e' entrato" git cat-file -e "$BAD"
 git --git-dir="$TRASH/srv/A.git" update-ref "refs/shared/$ID" "$V2"
 
-# --- AB-07: autorita' che risponde senza il file, nessun erede --------------------
+# --- AB-07: autorita' che risponde senza il file ----------------------------------
+# E' viva: nessuna visita degli eredi (D-134, S-02).
 git --git-dir="$TRASH/srv/A.git" update-ref -d "refs/shared/$ID"
 run git shared pull p.h
 expect_rc "AB-07: autorita' senza il file: codice 1" 1
 expect_err "AB-07: risponde ma non ha il file" "answers but no longer has the file"
-expect_err "AB-07: nessun erede" "there are no heirs in the chain"
+expect_no_err "AB-07: nessuna visita degli eredi (D-134)" "line of succession"
+expect_no_err "AB-07: niente consiglio sugli eredi (D-134)" "there are no heirs in the chain"
 run git shared status --remote
 expect_out "AB-07 status: nota sul file sparito" "no longer has the file"
-expect_out "AB-07 status: nessun erede" "there are no heirs in the chain"
+expect_no_out "AB-07 status: nessuna visita (D-134)" "there are no heirs in the chain"
 run git shared status --remote --porcelain
-expect_out "AB-07 porcelain: nessuno ha risposto, linea vuota" "succession-answer $ID 0 0"
+expect_no_out "AB-07 porcelain: nessuna riga succession (D-134)" "succession-answer"
 git --git-dir="$TRASH/srv/A.git" update-ref "refs/shared/$ID" "$V2"
 
 # eredi che non rispondono

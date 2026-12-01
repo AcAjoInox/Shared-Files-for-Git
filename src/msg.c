@@ -426,6 +426,7 @@ static const char *const msg_en[] = {
     [MSG_WARN_URL_ARG_CREDENTIALS] =
         "the URL given contains credentials (a user name or a token):\n"
         "  git shared does not write them in the file history nor show them",
+    [MSG_WARN_NEW_HEIR] = "%s: new heir in the chain: %s",
     [MSG_WARN_CHAIN_RESTORED] =
         "%s: the version chain was missing: restored from %s",
     [MSG_HOOK_NOT_ALIGNED] = "%s: %s (run 'git shared %s')",
@@ -520,8 +521,8 @@ static const char *const msg_en[] = {
     [MSG_PUSH_HEIR_NOTE] =
         "%s: the %s %s is unreachable; you are heir %u: "
         "'git shared crown %s' to take over",
-    [MSG_PULL_HEIR_FOLLOWED] =
-        "%s: the authority moved to heir %u %s (%s was unreachable)",
+    [MSG_PULL_HEIR_FOUND] =
+        "%s: %s is unreachable; heir %u %s has taken over",
     [MSG_PUSH_TO_CREATOR] = "%s: pushed to the %s %s",
     [MSG_PUSH_ON_CREATOR] = "%s: already on the %s %s",
     [MSG_SKIP_STATE] = "%s: %s, nothing to do",
@@ -608,8 +609,8 @@ static const char *const msg_en[] = {
         "%s %s not reachable: state from the last version seen",
     [MSG_LINK_COPY] = "%s is a copy: the authority of the file is %s",
     [MSG_STATUS_HEIR_FOUND] =
-        "%s says the authority is now heir %u %s: "
-        "'git shared pull %s' follows it",
+        "%s says the authority is now heir %u %s: to follow it, "
+        "'git shared crown %s %s'",
     [MSG_STATUS_HEIR_OTHER] =
         "%s says the authority is now %s, which is not an heir: to follow "
         "it, 'git shared crown %s %s'",
@@ -674,6 +675,11 @@ static const char *const msg_en[] = {
         "%s: the %s answers but no longer has the file: if it was removed by "
         "mistake, ask its maintainers to publish it again before choosing "
         "another authority",
+    [MSG_ERR_HEIR_FOUND] =
+        "%s: the authority is unreachable; %s says it is now heir %u %s: "
+        "to follow it, 'git shared crown %s %s'",
+    [MSG_STATUS_HEIR_GONE] =
+        "version %s removes the heir %s: not taken",
     [MSG_ERR_HEIR_OTHER] =
         "%s: the authority is unreachable; %s says it is now %s, which is "
         "not an heir: to follow it, 'git shared crown %s %s'",

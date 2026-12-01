@@ -198,7 +198,7 @@ Three rules make this work:
 
 - **The heirs are known in advance.** The first two repositories that push the file to the authority from their own remote, and have write permission there, become its **heirs** (Adam and Eve). Their addresses travel in the version history, so every repository knows them before they are needed, and `git shared status` lists them. The two heirs belong to different **houses**: a house is an owner on a hosting, for example `github.com/you/A` and `github.com/you/B` are one house. Repositories of one house usually disappear together, for example when an account is deleted: two heirs in different houses protect against this. Each new sovereign gets its own heirs in the same way. To exclude your remote from the heirs: `git config shared.heir false`.
 - **The user decides.** There is no way to tell a remote that is gone from one that is temporarily not answering, so no remote becomes the authority automatically. When the authority stops answering, `push` tells an heir that it can take over with `git shared crown <file>` (without a remote, `crown` crowns your own `origin`).
-- **The others find the new sovereign by themselves.** `git shared pull` tries the authority, then the heirs in order of succession. When one of them has crowned itself, `pull` follows it without asking, because that heir is written in the history the reader already has.
+- **The others find the new sovereign by themselves, and decide.** When the authority does not answer, `git shared pull` tries the heirs in order of succession. When one of them has crowned itself, `pull` shows it and asks whether to follow it; in a script or CI it stops with the command to run, `git shared crown <url> <file>`. Finding the new sovereign is automatic, following it is not: a change of authority is exactly what a person has to see. An authority that answers but no longer has the file is not gone: `pull` says so and does not look for heirs.
 
 ```mermaid
 sequenceDiagram
@@ -214,7 +214,7 @@ sequenceDiagram
     Note over H: sovereign: versions now come from here and go here
     Y->>C: git shared pull: no answer
     Y->>H: tries heir 1: it has crowned itself
-    Note over Y: follows it, nothing to accept
+    Note over Y: asks whether to follow it
     H->>Y: the new versions
 ```
 
@@ -367,7 +367,7 @@ The first release works between repositories on the same machine. Support for re
 
 ## How it was made
 
-The code was written entirely by an AI model, under human supervision. Ideas, requirements, testing and debugging are driven by a person.
+The code was written entirely by an AI model, under human supervision. Ideas, requirements, testing and debugging are driven by human.
 
 ## License and contact
 

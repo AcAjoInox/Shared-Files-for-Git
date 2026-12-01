@@ -11,6 +11,7 @@
 #include "auth.h"
 #include "bounds.h"
 #include "chain.h"
+#include "heirs.h"
 #include "inbox.h"
 #include "mem.h"
 #include "merge.h"
@@ -41,6 +42,7 @@ void received_free(Received_t *rv)
     str_free(&rv->to_merge);
     str_free(&rv->creator);
     str_free(&rv->authority);
+    str_free(&rv->heir_gone);
     changes_free(rv);
 }
 
@@ -300,6 +302,7 @@ typedef enum {
     CAND_KEEP = 0, /* candidata */
     CAND_DROP,     /* non candidata: voci non valide */
     CAND_REJECTED, /* non candidata: autorita' rifiutata */
+    CAND_HEIRS,    /* non candidata: toglie un erede di T (D-134) */
     CAND_HOLD      /* da decidere: al suo posto *repl (len = 0: nessuna) */
 } eCand_t;
 
@@ -398,13 +401,31 @@ static eGsErr_t find_stop(Decide_t *d, const Oid_t *base, const Oid_t *c,
 }
 
 /*
+ * Eredi solo in crescita (D-134, S-02): 1 se c, che discende da T e ha la
+ * stessa autorita', toglie o sostituisce un erede di T; il primo in gone.
+ * Nessun comando lo fa: gli eredi escono solo con il loro sovrano, in una
+ * versione che cambia l'autorita'. Una versione che diverge si unisce, e
+ * l'unione delle liste (heirs_union) non toglie nessuno. Un processo
+ * (merge-base) solo se la voce heirs e' diversa da quella di T.
+ */
+static int heirs_gone(Decide_t *d, const Oid_t *c, const AuthBlobs_t *cb,
+                      const Auth_t *ca, Str_t *gone)
+{
+    if (!d->t_valid || (d->tb.heirs.len == 0U) || oid_eq(&cb->heirs, &d->tb.heirs) ||
+        !merge_is_ancestor(&d->t, c)) {
+        return 0;
+    }
+    return heirs_removed(d->b, &d->tb.heirs, &d->ta, &cb->heirs, ca, gone);
+}
+
+/*
  * Giudica la versione ricevuta c (REQ-F-030). Conta l'autorita' che
  * porterebbe a T: la sua se discende da T; se diverge, quella
  * dell'unione a 3 vie, che resta di T se c ha quella della versione
  * comune. In ca le voci di c, in *with_creator se cambia il creatore.
  */
 static eCand_t judge(Decide_t *d, const Oid_t *c, Auth_t *ca, int *with_creator,
-                     Oid_t *repl)
+                     Oid_t *repl, Str_t *gone)
 {
     const SharedEntry_t *e = d->e;
     AuthBlobs_t cb;
@@ -421,14 +442,18 @@ static eCand_t judge(Decide_t *d, const Oid_t *c, Auth_t *ca, int *with_creator,
     mb.len = 0U;
     auth_blobs(d->b, c, &cb);
     if (auth_blobs_eq(&cb, &d->tb)) {
-        return CAND_KEEP; /* il caso comune: nessun processo */
+        /* il caso comune: nessun processo, salvo eredi diversi */
+        return heirs_gone(d, c, &cb, &d->ta, gone) ? CAND_HEIRS : CAND_KEEP;
     }
     if (auth_read(d->b, &cb, ca) != GS_OK) {
         return CAND_DROP; /* voci non valide: non candidata (D-107) */
     }
     /* Il primo creatore non si sceglie: e' la nascita dell'autorita'. */
-    if (!d->t_valid || (d->ta.creator.len == 0U) || auth_same(&d->ta, ca)) {
+    if (!d->t_valid || (d->ta.creator.len == 0U)) {
         return CAND_KEEP;
+    }
+    if (auth_same(&d->ta, ca)) {
+        return heirs_gone(d, c, &cb, ca, gone) ? CAND_HEIRS : CAND_KEEP;
     }
     anc = merge_is_ancestor(&d->t, c);
     if (!anc) {
@@ -538,19 +563,26 @@ static void decide_filter(Decide_t *d, OidList_t *cand, const Tips_t *tips,
 {
     OidList_t keep = OIDLIST_INIT;
     Auth_t ca = AUTH_INIT;
+    Str_t gone = STR_INIT;
     Oid_t repl;
     size_t k;
     int with_creator;
     eCand_t res;
 
     for (k = 0U; k < cand->n; k++) {
-        res = judge(d, &cand->v[k], &ca, &with_creator, &repl);
+        res = judge(d, &cand->v[k], &ca, &with_creator, &repl, &gone);
         if (res == CAND_KEEP) {
             if (!oidlist_has(&keep, &cand->v[k])) {
                 oidlist_add(&keep, &cand->v[k]);
             }
         } else if (res == CAND_DROP) {
             oidlist_add(dropped, &cand->v[k]);
+        } else if (res == CAND_HEIRS) {
+            oidlist_add(dropped, &cand->v[k]);
+            if (rv->heir_gone.len == 0U) { /* la prima basta, per status */
+                str_add(&rv->heir_gone, str_cstr(&gone));
+                rv->heir_gone_v = cand->v[k];
+            }
         } else if (res == CAND_REJECTED) {
             oidlist_add(dropped, &cand->v[k]);
             change_add(rv, &ca, with_creator, &cand->v[k],
@@ -571,6 +603,7 @@ static void decide_filter(Decide_t *d, OidList_t *cand, const Tips_t *tips,
         oidlist_add(cand, &keep.v[k]);
     }
     auth_free(&ca);
+    str_free(&gone);
     oidlist_free(&keep);
 }
 
@@ -759,6 +792,29 @@ eGsErr_t receive_restore_chain(const SharedEntry_t *e, GitBatch_t *b, Oid_t *t)
     return err;
 }
 
+/*
+ * Eredi nuovi visibili (D-134, S-02): T e' avanzata su una versione che
+ * aggiunge un erede. Lo dice il comando che l'ha fatta avanzare, una volta:
+ * l'iscrizione non chiede niente a nessuno, ma si vede. Un processo solo se
+ * la voce heirs e' cambiata.
+ */
+static void note_new_heir(const SharedEntry_t *e, Decide_t *d, const Oid_t *t)
+{
+    AuthBlobs_t nb;
+    Auth_t na = AUTH_INIT;
+    Str_t added = STR_INIT;
+
+    auth_blobs(d->b, t, &nb);
+    if ((nb.heirs.len > 0U) && !oid_eq(&nb.heirs, &d->tb.heirs) &&
+        (auth_read(d->b, &nb, &na) == GS_OK) &&
+        heirs_removed(d->b, &nb.heirs, &na, &d->tb.heirs, d->t_valid ? &d->ta : &na,
+                      &added)) {
+        msg_warning(MSG_WARN_NEW_HEIR, str_cstr(&e->path), str_cstr(&added));
+    }
+    str_free(&added);
+    auth_free(&na);
+}
+
 /* Azzera rv per una nuova ricezione. */
 static void received_reset(Received_t *rv)
 {
@@ -771,6 +827,8 @@ static void received_reset(Received_t *rv)
     str_reset(&rv->to_merge);
     str_reset(&rv->creator);
     str_reset(&rv->authority);
+    str_reset(&rv->heir_gone);
+    rv->heir_gone_v.len = 0U;
     changes_free(rv);
 }
 
@@ -902,6 +960,7 @@ eGsErr_t receive_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
      * autorita' possono essere nuovi (lo mostra status). */
     if (rv->advanced) {
         set_authority(e, b, &t, &seen, rv);
+        note_new_heir(e, &d, &t);
     }
 
 cleanup:

@@ -1,8 +1,8 @@
 #!/bin/sh
 # t0027-eredi.sh - gli eredi, la linea di successione (D-114): iscrizione
 # al push, casata, shared.heir, lettore senza permessi, riga "heirs" di
-# status, visita degli eredi quando l'autorita' non risponde (pull segue da
-# solo un erede incoronato), cartello stradale, ritorno del creatore,
+# status, visita degli eredi quando l'autorita' non risponde (un erede
+# incoronato si segue con crown, D-134), cartello stradale, ritorno del creatore,
 # autorita' che non e' un erede, crown senza URL.
 #
 # Repo "remote" bare in $TRASH/srv/<casata>/<nome>.git:
@@ -180,10 +180,15 @@ expect_out "D si incorona: sovrana" "p.h: pushed to $D, now the sovereign of the
 expect_err "D si incorona: i lettori di A non lo sapranno" "readers of $A will not be told"
 
 cd "$TRASH/R" || exit 1
+TR=$(tip R)
 run git shared pull
-expect_rc "R pull: codice 0" 0
-expect_out "R pull: segue l'erede da solo" "p.h: the authority moved to heir 2 $D ($A was unreachable)"
-expect_out "R pull: lo segue" "p.h: now follows $D"
+expect_rc "R pull: l'erede non si segue da solo, codice 1 (D-134)" 1
+expect_err "R pull: dice come seguirlo" 	"$D says it is now heir 2 $D: to follow it, 'git shared crown $D p.h'"
+expect_eq "R pull: T non cambia" "$(tip R)" "$TR"
+run git shared crown --yes "$D" p.h
+expect_rc "R crown: codice 0" 0
+expect_out "R crown: lo segue" "p.h: now follows $D"
+git shared pull >/dev/null 2>&1
 expect_eq "R pull: T come la sovrana" "$(tip R)" "$(srv_tip anna/D)"
 expect_ok "R pull: il contenuto di D" grep -q d1 p.h
 run git shared status
@@ -207,15 +212,16 @@ heir $ID 2 $B"
 
 # --- cartello stradale: B segue Anna, S lo trova da B --------------------------------
 cd "$TRASH/B" || exit 1
-run git shared pull
-expect_out "B pull: segue D" "p.h: the authority moved to heir 2 $D"
+git shared pull >/dev/null 2>&1
+run git shared crown --yes "$D" p.h
+expect_out "B crown: segue D" "p.h: now follows $D"
 git shared push >/dev/null 2>&1
 expect_eq "B push: la copia dichiara D" "$(srv_tip luca/B)" "$(tip B)"
 cd "$TRASH/S" || exit 1
 TS=$(tip S)
 run git shared status --remote
 expect_out "S status --remote: B dice dov'e' l'autorita'" \
-	"$B says the authority is now heir 2 $D: 'git shared pull p.h' follows it"
+	"$B says the authority is now heir 2 $D: to follow it, 'git shared crown $D p.h'"
 expect_eq "S status --remote: non segue" "$(tip S)" "$TS"
 run git shared status --remote --porcelain
 expect_out "S, porcelain: succession found" "succession $ID found 2 $D"

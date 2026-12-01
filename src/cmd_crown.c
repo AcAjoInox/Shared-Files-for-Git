@@ -63,8 +63,9 @@ typedef struct {
     Received_t *rv;  /* ricezione appena fatta: creatore, autorita' di T */
     Oid_t t;         /* T */
     int yes;         /* --yes */
-    int quiet;       /* niente avviso ne' domanda: un erede seguito da
-                      * solo (D-114) */
+    int quiet;       /* niente avviso ne' domanda (la visita degli eredi
+                      * senza seguire, D-114, D-134) */
+    int declined;    /* 1 se alla domanda di follow la risposta e' no */
     int batch_ok;    /* 0 se il cat-file non si e' riaperto */
 } Crown_t;
 
@@ -270,6 +271,7 @@ static int follow(Crown_t *c, const char *seen_url, const Oid_t *u, const Auth_t
         notice_peers(c);
         ok = confirm(c->yes, label);
         if (ok <= 0) {
+            c->declined = (ok == 0) ? 1 : 0;
             rc = refused(ok);
             goto exit;
         }
@@ -754,12 +756,25 @@ static int visit_one(Crown_t *c, const char *url, const Auth_t *ta,
         goto exit;
     }
     out->kind = HEIR_VISIT_FOUND;
-    if (apply != 0) {
+    /* D-134 (S-02): un erede non si segue da solo. Con apply e un
+     * terminale si chiede, con l'avviso di crown; senza terminale resta
+     * trovato, e pull dice il comando. */
+    if ((apply != 0) && sys_stdin_is_tty()) {
         str_add(&old, auth_authority(ta));
-        printf(msg(MSG_PULL_HEIR_FOLLOWED), label, out->pos, to, str_cstr(&old));
+        printf(msg(MSG_PULL_HEIR_FOUND), label, str_cstr(&old), out->pos, to);
         putchar('\n');
-        out->kind = (follow(c, url, &u, &au, 0) == GS_EXIT_OK) ? HEIR_VISIT_FOLLOWED
-                                                               : HEIR_VISIT_ERROR;
+        c->quiet = 0;
+        c->yes = 0;
+        c->declined = 0;
+        if (follow(c, url, &u, &au, 0) != GS_EXIT_OK) {
+            out->kind = HEIR_VISIT_ERROR;
+        } else if (c->declined == 0) {
+            out->kind = HEIR_VISIT_FOLLOWED;
+        } else {
+            /* no: resta trovato, nulla cambia */
+        }
+        c->quiet = 1;
+        c->yes = 1;
     }
 
 exit:
@@ -800,6 +815,7 @@ int cmd_heirs_visit(Repo_t *r, SharedEntry_t *e, GitBatch_t *b, int apply,
     c.rv = &rv;
     c.yes = 1;
     c.quiet = 1;
+    c.declined = 0;
     c.batch_ok = 1;
     chain_ref(&ref, e->id);
     if ((receive_entry(r, e, b, 0, &rv) != GS_OK) ||
@@ -863,6 +879,7 @@ int cmd_creator_back(Repo_t *r, SharedEntry_t *e, GitBatch_t *b, int *back)
     c.rv = &rv;
     c.yes = 1;
     c.quiet = 1;
+    c.declined = 0;
     c.batch_ok = 1;
     chain_ref(&ref, e->id);
     if ((git_batch_query(b, str_cstr(&ref), &c.t) != GIT_OBJ_COMMIT) ||
@@ -971,6 +988,7 @@ int cmd_crown(int argc, char **argv)
     c.rv = &rv;
     c.yes = yes;
     c.quiet = 0;
+    c.declined = 0;
     rc = GS_EXIT_ERROR;
     /* Prima la ricezione locale: T, l'autorita' e i cambi in attesa. */
     if (receive_entry(&repo, c.e, &batch, 0, &rv) != GS_OK) {

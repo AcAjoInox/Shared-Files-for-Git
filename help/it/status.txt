@@ -66,8 +66,10 @@ DESCRIZIONE
     Una riga "heirs" elenca gli eredi del file nell'ordine di
     successione (git shared crown --help, EREDI). Con --remote, se
     l'autorita' non risponde, una nota dice quale erede ne ha preso il
-    posto (pull lo segue), o che nessuno l'ha fatto; se l'autorita' e' un
-    sovrano e il creatore torna a rispondere, una nota lo dice.
+    posto, con il comando per seguirlo, o che nessuno l'ha fatto; se
+    l'autorita' e' un sovrano e il creatore torna a rispondere, una nota
+    lo dice. Una nota dice anche quando una versione ricevuta toglie un
+    erede: non si prende.
 
     Se qui manca la catena delle versioni di un file, status la
     ricostruisce dall'ultima versione vista sul creatore, senza rete, o
@@ -134,6 +136,8 @@ PORCELAIN
     authority <id> <rel> <vista> <url>  rel: same, ahead, behind,
                                         diverged, unseen, missing
     heir <id> <n> <url>                 in ordine di successione
+    heir-gone <id> <commit> <url>       una versione ricevuta toglie
+                                        questo erede: non si prende
     sovereign <id> <n> <url>            in ordine di incoronazione, 1
                                         il piu' vecchio
     descent <id> <k> <url>              erede della coppia k degli

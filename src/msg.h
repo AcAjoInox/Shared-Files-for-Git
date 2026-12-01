@@ -152,6 +152,7 @@ typedef enum {
     MSG_WARN_URL_CREDENTIALS, /* remote (S-01) */
     MSG_WARN_URL_ARG_CREDENTIALS, /* (S-01) */
     MSG_WARN_CHAIN_RESTORED, /* file, da dove (D-112, B-51) */
+    MSG_WARN_NEW_HEIR,       /* file, erede (D-134) */
     MSG_HOOK_NOT_ALIGNED,    /* file, stato, comando */
     MSG_HOOK_ANNOUNCED,      /* file */
     MSG_HOOKS_INSTALLED,
@@ -216,7 +217,7 @@ typedef enum {
     MSG_PUSH_CREATOR_NEW,    /* file, url */
     MSG_PUSH_HEIR_NEW,       /* file, url, posizione, autorita' (D-114) */
     MSG_PUSH_HEIR_NOTE,      /* file, ruolo, url, posizione, path */
-    MSG_PULL_HEIR_FOLLOWED,  /* file, posizione, url, autorita' di prima */
+    MSG_PULL_HEIR_FOUND,     /* file, autorita' di prima, posizione, url (D-134) */
     MSG_PUSH_TO_CREATOR,     /* file, ruolo, url */
     MSG_PUSH_ON_CREATOR,     /* file, ruolo, url */
     MSG_SKIP_STATE,          /* file, stato */
@@ -305,6 +306,8 @@ typedef enum {
     MSG_ERR_HEIRS_STILL,     /* file, risposte, quanti, path, path */
     MSG_ERR_AUTH_NO_FILE,    /* file, ruolo */
     MSG_ERR_HEIR_OTHER,      /* file, url, autorita', autorita', path */
+    MSG_ERR_HEIR_FOUND,      /* file, url, posizione, erede, erede, path (D-134) */
+    MSG_STATUS_HEIR_GONE,    /* versione, erede (D-134) */
     MSG_ERR_CREATOR_BACK,    /* file, url del creatore, path */
     MSG_ERR_CROWN_NO_CREATOR,     /* file */
     MSG_ERR_CROWN_MERGING,        /* file */

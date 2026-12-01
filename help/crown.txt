@@ -46,7 +46,8 @@ DESCRIPTION
     authority itself, is not automatic either: the latest version
     stays at the last one with the old authority until the change is
     accepted or rejected. 'git shared status' shows it on the line
-    'authority -> <url>'. The one exception is an heir (below).
+    'authority -> <url>'. There is no exception, not even for an heir
+    (below).
 
 HEIRS
     The first two editors who push the file to the creator, or to a
@@ -60,10 +61,13 @@ HEIRS
     No remote becomes the authority by itself. When the authority does
     not answer, push tells an heir how to take over, with
     'git shared crown <path>'. Once an heir has crowned itself,
-    'git shared pull' finds it by trying the heirs in order and follows
-    it without asking, since the authority did not answer and the heir
-    is in the chain. A sovereign that is not an heir is only shown:
-    follow it with crown. When the creator answers again, nobody
+    'git shared pull' finds it by trying the heirs in order, and asks
+    whether to follow it (without a terminal it stops with the command,
+    crown <url> <path>): finding it is automatic, following it is not.
+    A sovereign that is not an heir is only shown: follow it with crown.
+    Adding an heir asks nothing; a received version that removes or
+    replaces an heir without changing the authority is not taken, and
+    status says so. When the creator answers again, nobody
     follows it by itself: 'git shared status --remote' says so, and
     'crown --restore' goes back to it.
 

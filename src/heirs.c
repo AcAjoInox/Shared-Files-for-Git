@@ -223,6 +223,61 @@ eGsErr_t heirs_write(const Heirs_t *h, Oid_t *blob)
     return err;
 }
 
+eGsErr_t heirs_union(GitBatch_t *b, const Oid_t *ours, const Oid_t *theirs,
+                     const Auth_t *a, Oid_t *blob)
+{
+    Heirs_t ho = HEIRS_INIT;
+    Heirs_t ht = HEIRS_INIT;
+    Heirs_t u = HEIRS_INIT;
+    const char *p = NULL;
+    const char *x = NULL;
+    eGsErr_t err;
+
+    /* Una voce non valida vale come nessun erede (D-107). */
+    (void)heirs_read(b, ours, a, &ho);
+    (void)heirs_read(b, theirs, a, &ht);
+    while (next_pair(&ho, &p, &x)) {
+        add_checked(&u, a, p, x);
+    }
+    p = NULL;
+    x = NULL;
+    while (next_pair(&ht, &p, &x)) {
+        add_checked(&u, a, p, x);
+    }
+    err = heirs_write(&u, blob);
+    heirs_free(&u);
+    heirs_free(&ht);
+    heirs_free(&ho);
+    return err;
+}
+
+int heirs_removed(GitBatch_t *b, const Oid_t *ours, const Auth_t *ao,
+                  const Oid_t *theirs, const Auth_t *at, Str_t *gone)
+{
+    Heirs_t ho = HEIRS_INIT;
+    Heirs_t ht = HEIRS_INIT;
+    const char *p = NULL;
+    const char *x = NULL;
+    const char *parent;
+    int removed = 0;
+
+    str_reset(gone);
+    if (oid_eq(ours, theirs)) {
+        return 0;
+    }
+    (void)heirs_read(b, ours, ao, &ho);
+    (void)heirs_read(b, theirs, at, &ht); /* non valida: nessun erede */
+    while ((removed == 0) && next_pair(&ho, &p, &x)) {
+        if (!heirs_find(&ht, x, &parent) || !remote_same(parent, p)) {
+            str_add(gone, x);
+            removed = 1;
+        }
+    }
+    heirs_free(&ht);
+    heirs_free(&ho);
+    return removed;
+}
+
 int heirs_prune(Heirs_t *h, const Auth_t *a)
 {
     Heirs_t keep = HEIRS_INIT;

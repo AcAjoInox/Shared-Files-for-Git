@@ -46,7 +46,8 @@ DESCRIZIONE
     dall'autorita' stessa, e' automatico: l'ultima versione resta
     all'ultima con l'autorita' di prima finche' il cambio non viene
     accettato o rifiutato. 'git shared status' lo mostra nella riga
-    'authority -> <url>'. L'unica eccezione e' un erede (sotto).
+    'authority -> <url>'. Nessuna eccezione, nemmeno per un erede
+    (sotto).
 
 EREDI
     I primi due editori che fanno push del file sul creatore, o su un
@@ -60,10 +61,13 @@ EREDI
     Nessuno diventa autorita' da solo. Quando l'autorita' non risponde,
     push dice a un erede come prenderne il posto, con
     'git shared crown <path>'. Quando un erede si e' incoronato,
-    'git shared pull' lo trova provando gli eredi in ordine e lo segue
-    senza chiedere, perche' l'autorita' non rispondeva e l'erede e'
-    nella catena. Un sovrano che non e' un erede viene solo mostrato:
-    lo si segue con crown. Quando il creatore torna a rispondere nessuno
+    'git shared pull' lo trova provando gli eredi in ordine, e chiede se
+    seguirlo (senza terminale si ferma con il comando,
+    crown <url> <path>): trovarlo e' automatico, seguirlo no. Un sovrano
+    che non e' un erede viene solo mostrato: lo si segue con crown.
+    Aggiungere un erede non chiede niente; una versione ricevuta che
+    toglie o sostituisce un erede senza cambiare l'autorita' non si
+    prende, e status lo dice. Quando il creatore torna a rispondere nessuno
     lo segue da solo: 'git shared status --remote' lo dice, e
     'crown --restore' torna da lui.
 
