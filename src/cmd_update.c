@@ -672,16 +672,61 @@ exit:
     str_free(&name);
 }
 
+/*
+ * D-137: la base di ogni file applicato o unito e' la sua T di adesso, in
+ * .gitshared e nello staging con il file. *written = 1 se almeno una e'
+ * stata scritta. 0 se una non si e' potuta scrivere.
+ */
+static int write_bases(const Repo_t *r, GitBatch_t *b, const unsigned char *sel,
+                       const Touched_t *t, int stage, int *written)
+{
+    char hex[OID_HEX_SIZE];
+    Str_t ref = STR_INIT;
+    const char *label;
+    Oid_t tip;
+    size_t i;
+    int ok = 1;
+
+    *written = 0;
+    for (i = 0U; i < r->n; i++) {
+        label = str_cstr(&r->v[i].path);
+        if ((sel[i] == 0U) ||
+            (!str_zhas(&t->applied, label) && !str_zhas(&t->merged, label))) {
+            continue;
+        }
+        chain_ref(&ref, r->v[i].id);
+        if (git_batch_query(b, str_cstr(&ref), &tip) != GIT_OBJ_COMMIT) {
+            ok = 0;
+            continue;
+        }
+        oid_to_hex(&tip, hex);
+        if (cmd_gitshared_set(r, str_cstr(&r->v[i].name), "base", hex) == GS_OK) {
+            *written = 1;
+        } else {
+            ok = 0;
+        }
+    }
+    /* Senza stage la base la porta il commit --only, che prende .gitshared
+     * dal working tree: un processo in meno. */
+    if ((stage != 0) && (*written != 0) && (cmd_stage(r, ".gitshared") != GS_OK)) {
+        ok = 0;
+    }
+    str_free(&ref);
+    return ok;
+}
+
 int cmd_update_run(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
                    CmdOpts_t *o, int rc, int *batch_ok)
 {
     Touched_t touched = { STR_INIT, STR_INIT };
     BranchNames_t names = BRANCHNAMES_INIT;
     Str_t text = STR_INIT;
+    Str_t paths = STR_INIT;
     const char *p;
     eMsgId_t id;
     size_t i;
     int committed = 0;
+    int based = 0;
 
     for (i = 0U; i < r->n; i++) {
         if ((sel[i] != 0U) &&
@@ -689,8 +734,23 @@ int cmd_update_run(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
             goto exit;
         }
     }
+    /* Con -c e qualcosa da committare la base entra nel commit; senza, va
+     * in staging con il file. */
+    if (!write_bases(r, b, sel, &touched,
+                     (o->commit == 0U) || (touched.applied.len == 0U), &based)) {
+        msg_error(MSG_ERR_WRITE_GITSHARED);
+        rc = GS_EXIT_ERROR;
+    }
 
-    /* Commit dedicato dei soli file applicati o uniti (D-007). */
+    /* Commit dedicato dei soli file applicati o uniti (D-007), con la loro
+     * base in .gitshared (D-137). */
+    for (p = str_znext(&touched.applied, NULL); p != NULL;
+         p = str_znext(&touched.applied, p)) {
+        str_addz(&paths, p);
+    }
+    if (based != 0) {
+        str_addz(&paths, ".gitshared");
+    }
     if ((o->commit != 0U) && (touched.applied.len > 0U)) {
         if (o->message == NULL) {
             str_addf(&text, msg(MSG_UPD_COMMIT_MSG),
@@ -698,7 +758,7 @@ int cmd_update_run(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
                                                          : msg(MSG_WORD_SHARED_FILES));
             o->message = str_cstr(&text);
         }
-        if (cmd_commit(r, o->message, &touched.applied) == GS_OK) {
+        if (cmd_commit(r, o->message, &paths) == GS_OK) {
             committed = 1;
         } else {
             msg_error(MSG_ERR_COMMIT);
@@ -717,6 +777,7 @@ int cmd_update_run(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
     }
 
 exit:
+    str_free(&paths);
     str_free(&text);
     str_free(&touched.merged);
     str_free(&touched.applied);

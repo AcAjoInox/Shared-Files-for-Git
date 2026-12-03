@@ -518,13 +518,17 @@ static int prepare_adopt(GitBatch_t *b, const SharedEntry_t *old, Adopt_t *a)
  * base nella catena appena ricevuta (refs/shared-incoming/<id>/0). Il
  * contenuto nell'index e' quello che il commit di conferma portera': se e'
  * una versione la base c'e'; se no la si cerca nella storia del file.
- * Senza base: errore, salvo --merge (*no_base = 1, D-102). GS_EXIT_OK o il
- * codice di uscita (messaggio stampato).
+ * Senza base: errore, salvo --merge (*no_base = 1, D-102). La base, il
+ * commit della versione, in *base_v (D-137). GS_EXIT_OK o il codice di
+ * uscita (messaggio stampato).
  */
 static int check_existing(const Repo_t *r, GitBatch_t *b, const char *id,
-                          const char *dest, int merge, int *no_base)
+                          const char *dest, int merge, int *no_base,
+                          Oid_t *base_v)
 {
     OidList_t chain = OIDLIST_INIT;
+    OidList_t commits = OIDLIST_INIT;
+    size_t k;
     Str_t full = STR_INIT;
     Str_t name = STR_INIT;
     Oid_t local;
@@ -533,6 +537,7 @@ static int check_existing(const Repo_t *r, GitBatch_t *b, const char *id,
     int rc = GS_EXIT_ERROR;
 
     *no_base = 0;
+    base_v->len = 0U;
     if (cmd_resolve_tracked(str_cstr(&r->top), dest, &full) != GS_OK) {
         goto exit; /* cartella, non tracciato, in conflitto, non regolare */
     }
@@ -542,12 +547,18 @@ static int check_existing(const Repo_t *r, GitBatch_t *b, const char *id,
         goto exit;
     }
     peers_incoming_ref(&name, id, 0U);
-    if ((chain_blobs_ref(b, str_cstr(&name), &chain) != GS_OK) ||
+    if ((chain_versions_ref(b, str_cstr(&name), &chain, &commits) != GS_OK) ||
         (chain.n == 0U)) {
         msg_error(MSG_ERR_CHAIN, dest);
         goto exit;
     }
-    found = oidlist_has(&chain, &local);
+    /* Il contenuto e' una versione: la piu' recente con quel contenuto. */
+    for (k = 0U; (k < chain.n) && (found == 0); k++) {
+        if (oid_eq(&chain.v[k], &local)) {
+            found = 1;
+            base = k;
+        }
+    }
     if ((found == 0) &&
         (state_find_base(r, dest, NULL, &chain, &base, &found) != GS_OK)) {
         msg_fatal(MSG_ERR_PROC, "git log");
@@ -555,6 +566,7 @@ static int check_existing(const Repo_t *r, GitBatch_t *b, const char *id,
         goto exit;
     }
     if (found != 0) {
+        *base_v = commits.v[base];
         rc = GS_EXIT_OK;
     } else if (merge != 0) {
         *no_base = 1;
@@ -564,6 +576,7 @@ static int check_existing(const Repo_t *r, GitBatch_t *b, const char *id,
     }
 
 exit:
+    oidlist_free(&commits);
     oidlist_free(&chain);
     str_free(&name);
     str_free(&full);
@@ -605,6 +618,8 @@ int cmd_link(int argc, char **argv)
     int adopt = 0;
     int existing = 0; /* la destinazione c'e' gia' (D-062) */
     int no_base = 0;  /* --merge senza base (D-102) */
+    Oid_t base_v;     /* la base da scrivere in .gitshared (D-137) */
+    char base_hex[OID_HEX_SIZE];
     int write = 1;    /* il file si scrive dall'ultima versione */
     int dest_new = 1; /* il file non e' in HEAD: entra nel commit */
     int opened = 0;
@@ -813,7 +828,7 @@ int cmd_link(int argc, char **argv)
     /* --- destinazione che esiste: serve una base (D-062, D-029) -------- */
     if (existing && (write == 0)) {
         rc = check_existing(&repo, &batch, str_cstr(&id), str_cstr(&dest),
-                            (int)o.merge, &no_base);
+                            (int)o.merge, &no_base, &base_v);
         if (rc != GS_EXIT_OK) {
             goto exit;
         }
@@ -858,8 +873,28 @@ int cmd_link(int argc, char **argv)
     str_reset(&text);
     str_addf(&text, "%s/.gitshared", str_cstr(&repo.top));
     gs_new = !file_exists(str_cstr(&text));
+    /* La base (D-137): la versione collegata, cioe' la catena arrivata;
+     * per una destinazione che esiste quella trovata da check_existing, o
+     * "none" se non c'e' (--merge, unione senza base, D-029). */
+    if (existing && (write == 0)) {
+        if (no_base != 0) {
+            (void)snprintf(base_hex, sizeof base_hex, "none");
+        } else {
+            oid_to_hex(&base_v, base_hex);
+        }
+    } else {
+        peers_incoming_ref(&text, str_cstr(&id), 0U);
+        if (git_batch_query(&batch, str_cstr(&text), &base_v) != GIT_OBJ_COMMIT) {
+            msg_error(MSG_ERR_CHAIN, str_cstr(&dest));
+            goto exit;
+        }
+        oid_to_hex(&base_v, base_hex);
+    }
+    str_reset(&text);
+    str_addf(&text, "%s/.gitshared", str_cstr(&repo.top));
     if (!relink && (cmd_write_gitshared(&repo, str_cstr(&name), str_cstr(&id),
-                                        birth_hex, str_cstr(&dest)) != GS_OK)) {
+                                        birth_hex, str_cstr(&dest),
+                                        base_hex) != GS_OK)) {
         msg_error(MSG_ERR_WRITE_GITSHARED);
         goto exit;
     }

@@ -81,12 +81,14 @@ eGsErr_t cmd_set_pending(const Repo_t *r, const char *id, const char *op,
 /*
  * Sezione [shared "<name>"] in .gitshared (id, nascita, path, branch
  * corrente come default, D-057); crea il file con l'intestazione se manca.
- * birth NULL o "": la nascita zero, non ancora nota (D-130). In caso di
- * errore .gitshared resta com'era.
+ * birth NULL o "": la nascita zero, non ancora nota (D-130). base
+ * (D-137): la versione da cui deriva il contenuto; NULL o "" = zero, la
+ * prima versione (set); "none" = nessuna base (link --merge, D-029). In
+ * caso di errore .gitshared resta com'era.
  */
 eGsErr_t cmd_write_gitshared(const Repo_t *r, const char *name,
                              const char *id, const char *birth,
-                             const char *path);
+                             const char *path, const char *base);
 
 /*
  * shared.<name>.<key> = <value> in .gitshared, come "git config -f
@@ -97,6 +99,11 @@ eGsErr_t cmd_write_gitshared(const Repo_t *r, const char *name,
  */
 eGsErr_t cmd_gitshared_set(const Repo_t *r, const char *name, const char *key,
                            const char *value);
+
+/* Come cmd_gitshared_set, nel .gitshared della repo con radice top (un
+ * peer, update --peers). */
+eGsErr_t cmd_gitshared_set_top(const char *top, const char *name,
+                               const char *key, const char *value);
 
 /*
  * Toglie la sezione [shared "<name>"] da .gitshared; se non resta nessuna

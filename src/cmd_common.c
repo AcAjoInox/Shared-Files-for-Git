@@ -416,7 +416,7 @@ static eGsErr_t gitshared_replace(const Str_t *file, const Str_t *lock, FILE *f,
  */
 eGsErr_t cmd_write_gitshared(const Repo_t *r, const char *name,
                              const char *id, const char *birth,
-                             const char *path)
+                             const char *path, const char *base)
 {
     char zero[GS_OID_HEX_MAX + 1U];
     Str_t file = STR_INIT;
@@ -459,6 +459,12 @@ eGsErr_t cmd_write_gitshared(const Repo_t *r, const char *name,
     if (r->branch.len > 0U) {
         gitshared_pair(&text, "branch", str_cstr(&r->branch));
     }
+    /* D-137: la base; NULL o vuota = zero, la prima versione */
+    if ((base == NULL) || (base[0] == '\0')) {
+        shared_null_birth(r, zero);
+        base = zero;
+    }
+    gitshared_pair(&text, "base", base);
 
     err = gitshared_replace(&file, &lock, f, &text, exists);
 
@@ -598,6 +604,12 @@ static int gitshared_key_is(const char *s, size_t p, size_t e, Str_t *key)
 eGsErr_t cmd_gitshared_set(const Repo_t *r, const char *name, const char *key,
                            const char *value)
 {
+    return cmd_gitshared_set_top(str_cstr(&r->top), name, key, value);
+}
+
+eGsErr_t cmd_gitshared_set_top(const char *top, const char *name,
+                               const char *key, const char *value)
+{
     const char *args[] = { "config", "-f", NULL, NULL, NULL, NULL };
     Str_t file = STR_INIT;
     Str_t lock = STR_INIT;
@@ -624,7 +636,7 @@ eGsErr_t cmd_gitshared_set(const Repo_t *r, const char *name, const char *key,
     if (strchr(name, '\n') != NULL) {
         return GS_ERR_FORMAT; /* git config: "invalid key" */
     }
-    str_addf(&file, "%s/.gitshared", str_cstr(&r->top));
+    str_addf(&file, "%s/.gitshared", top);
     str_addf(&lock, "%s.lock", str_cstr(&file));
     f = sys_fopen_excl(str_cstr(&lock));
     if (f == NULL) {
@@ -985,11 +997,18 @@ static eGsErr_t new_version(const SharedEntry_t *e, GitBatch_t *b,
 {
     Str_t ref = STR_INIT;
     AuthBlobs_t auth;
+    Oid_t head;
     Oid_t v;
     eGsErr_t err;
 
+    /* D-137: il commit di origine e' HEAD, che contiene H. Senza HEAD
+     * (non succede: H viene da HEAD) la versione nasce senza origine. */
+    if (git_batch_query(b, "HEAD", &head) != GIT_OBJ_COMMIT) {
+        head.len = 0U;
+    }
     auth_blobs(b, &si->tip, &auth);
-    err = chain_commit(&si->h, &si->tip, NULL, &auth, str_cstr(&e->name), &v);
+    err = chain_commit_from(&si->h, &si->tip, NULL, &auth, str_cstr(&e->name),
+                            &head, &v);
 
     if (err == GS_OK) {
         /* Condizionata: se nel frattempo un peer ha cambiato T, non si

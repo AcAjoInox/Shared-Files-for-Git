@@ -74,6 +74,12 @@ for R in B C D E; do
 	expect_eq "veloce: T di $R" "$(tip $R)" "$T1"
 	expect_eq "veloce: commit in $R" "$(subject $R)" "Update p.h"
 done
+for R in B C D E; do
+	expect_eq "veloce: base di $R nel commit (D-137)" \
+		"$(git -C "$TRASH/$R" config --blob HEAD:.gitshared shared.p.h.base)" "$T1"
+done
+expect_eq "veloce: il commit porta file e base" \
+	"$(git -C "$TRASH/B" show --name-only --format= HEAD | tr '\n' ' ')" ".gitshared p.h "
 expect_eq "veloce: nessun figlio di ripiego" "$(as_peer "$TRASH/tr1")" 0
 expect_eq "veloce: 3 processi per peer" "$(peer_procs "$TRASH/tr1")" 12
 expect_eq "veloce: B pulita dopo" "$(git -C "$TRASH/B" status --porcelain)" ""

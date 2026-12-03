@@ -30,6 +30,8 @@ atteso() {
 	git config -f "$_e" "shared.$2.path" "$3"
 	_br=$(git symbolic-ref -q --short HEAD)
 	[ -z "$_br" ] || git config -f "$_e" --add "shared.$2.branch" "$_br"
+	# D-137: la base, dopo il branch
+	git config -f "$_e" "shared.$2.base" "$(git config -f .gitshared "shared.$2.base")"
 }
 
 # crea <path>: file tracciato e committato; 1 se il filesystem (o git) non

@@ -80,6 +80,7 @@ typedef struct {
 typedef struct {
     size_t chain;  /* indice della sua catena */
     Str_t path;    /* path nel peer, da .gitshared */
+    Str_t name;    /* nome della sezione nel .gitshared del peer (D-137) */
     Oid_t tp;      /* T del peer */
     Oid_t head;    /* blob del file in HEAD del peer */
     unsigned char kind; /* eFpKind_t */

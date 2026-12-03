@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cmd_common.h"
 #include "mem.h"
 #include "msg.h"
 #include "sha.h"
@@ -48,6 +49,7 @@ void fp_peer_free(FpPeer_t *pp)
 
     for (i = 0U; i < pp->n; i++) {
         str_free(&pp->f[i].path);
+        str_free(&pp->f[i].name);
     }
     free(pp->f);
     pp->f = NULL;
@@ -70,6 +72,7 @@ void fp_peer_add(FpPeer_t *pp, size_t chain, const char *id)
     f = &pp->f[pp->n++];
     f->chain = chain;
     str_init(&f->path);
+    str_init(&f->name);
     f->tp.len = 0U;
     f->head.len = 0U;
     f->kind = FP_FALLBACK;
@@ -923,6 +926,7 @@ void fp_classify(FpReader_t *rd, FpPeer_t *pp, FpChain_t *chains,
     Oid_t tree;
     Oid_t parents[2];
     unsigned np;
+    const char *sn;
     size_t hexlen = 0U;
     size_t i;
     size_t k;
@@ -1010,6 +1014,14 @@ void fp_classify(FpReader_t *rd, FpPeer_t *pp, FpChain_t *chains,
         }
         str_reset(&pp->f[i].path);
         str_add(&pp->f[i].path, str_cstr(&sh.paths[hit]));
+        str_reset(&pp->f[i].name);
+        for (sn = str_znext(&sh.names, NULL), k = 0U; (sn != NULL) && (k < hit);
+             sn = str_znext(&sh.names, sn), k++) {
+            /* il nome numero hit */
+        }
+        if (sn != NULL) {
+            str_add(&pp->f[i].name, sn);
+        }
         pp->f[i].kind = (unsigned char)classify_file(rd, pp, &pp->f[i],
                                                      &chains[pp->f[i].chain],
                                                      &tree, hexlen);
@@ -1562,6 +1574,7 @@ void fp_apply(FpReader_t *rd, FpPeer_t *peers, size_t n, FpChain_t *chains,
     Str_t gitout = STR_INIT;
     Str_t text = STR_INIT;
     Str_t hooks = STR_INIT;
+    char hex[OID_HEX_SIZE];
     FpPeer_t *pp;
     size_t k;
     size_t i;
@@ -1608,7 +1621,25 @@ void fp_apply(FpReader_t *rd, FpPeer_t *peers, size_t n, FpChain_t *chains,
         }
     }
 
-    /* 4. commit dei soli file applicati (D-075), con gli hook del peer */
+    /* 3. la base dei file applicati nel .gitshared del peer (D-137): la T
+     * appena scritta. In C, nessun processo; entra nel commit qui sotto. */
+    for (k = 0U; k < n; k++) {
+        pp = &peers[k];
+        for (i = 0U; (pp->kind == FPP_FAST) && (i < pp->n); i++) {
+            if (pp->f[i].kind != FP_APPLY) {
+                continue;
+            }
+            oid_to_hex(&chains[pp->f[i].chain].t, hex);
+            if ((pp->f[i].name.len == 0U) ||
+                (cmd_gitshared_set_top(str_cstr(&pp->root), str_cstr(&pp->f[i].name),
+                                       "base", hex) != GS_OK)) {
+                fail_files(pp, FP_APPLY, MSG_UPD_PEER_WRITE_FAILED, NULL);
+            }
+        }
+    }
+
+    /* 4. commit dei soli file applicati (D-075) e di .gitshared con la loro
+     * base (D-137), con gli hook del peer */
     for (k = 0U; k < n; k++) {
         pp = &peers[k];
         if ((pp->kind != FPP_FAST) || !has_kind(pp, FP_APPLY)) {
@@ -1629,7 +1660,7 @@ void fp_apply(FpReader_t *rd, FpPeer_t *peers, size_t n, FpChain_t *chains,
                      (napply == 1U) ? str_cstr(&pp->f[a].path) : msg(MSG_WORD_SHARED_FILES));
         }
         commit_cmd[3] = str_cstr(&text);
-        phase_start(pp, commit_pre, 3U, commit_cmd, 5U, FP_APPLY, NULL);
+        phase_start(pp, commit_pre, 3U, commit_cmd, 5U, FP_APPLY, ".gitshared");
     }
     for (k = 0U; k < n; k++) {
         pp = &peers[k];

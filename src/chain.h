@@ -29,6 +29,13 @@ eGsErr_t chain_commit(const Oid_t *blob, const Oid_t *parent,
                       const Oid_t *parent2, const AuthBlobs_t *auth,
                       const char *name, Oid_t *out);
 
+/* Come chain_commit, con il commit di origine (D-137): la riga
+ * "From: <commit>" nel messaggio dice da quale commit della repo che
+ * pubblica viene il contenuto. from NULL o vuoto: nessuna riga. */
+eGsErr_t chain_commit_from(const Oid_t *blob, const Oid_t *parent,
+                           const Oid_t *parent2, const AuthBlobs_t *auth,
+                           const char *name, const Oid_t *from, Oid_t *out);
+
 /* Prima versione: chain_commit + ref creata solo se non esiste. */
 eGsErr_t chain_create_first(const char *id, const Oid_t *blob,
                             const char *name);

@@ -65,7 +65,8 @@ run git shared update -c
 expect_rc "update -c: codice 0" 0
 expect_out "update -c: committata" "c.h: new version applied and committed."
 expect_eq "update -c: HEAD ha v4" "$(git show HEAD:c.h)" "v4"
-expect_eq "update -c: commit con il solo c.h" "$(git show --name-only --format= HEAD)" "c.h"
+expect_eq "update -c: commit con c.h e la sua base (D-137)" \
+	"$(git show --name-only --format= HEAD | tr '\n' ' ')" ".gitshared c.h "
 expect_eq "update -c: x.txt resta in staging" "$(git diff --cached --name-only)" "x.txt"
 git reset -q x.txt
 git checkout -q -- x.txt

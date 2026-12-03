@@ -134,8 +134,8 @@ run git shared update
 expect_rc "update: codice 0" 0
 expect_out "update: applicata, da committare" "new version applied. Commit it to confirm."
 expect_ok "update: contenuto di B" grep -q "riga aggiunta da B" "$TEST_FILE"
-expect_eq "update: file in staging, nessun commit" \
-	"$(git diff --cached --name-only)" "$TEST_FILE"
+expect_eq "update: file e base (D-137) in staging, nessun commit" \
+	"$(git diff --cached --name-only | tr '\n' ' ')" ".gitshared $TEST_FILE "
 git commit -q -m "aggiorno $TEST_FILE"
 run git shared status
 expect_out "A dopo il commit: allineato" "aligned"

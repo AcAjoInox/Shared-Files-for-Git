@@ -20,6 +20,13 @@ eGsErr_t chain_commit(const Oid_t *blob, const Oid_t *parent,
                       const Oid_t *parent2, const AuthBlobs_t *auth,
                       const char *name, Oid_t *out)
 {
+    return chain_commit_from(blob, parent, parent2, auth, name, NULL, out);
+}
+
+eGsErr_t chain_commit_from(const Oid_t *blob, const Oid_t *parent,
+                           const Oid_t *parent2, const AuthBlobs_t *auth,
+                           const char *name, const Oid_t *from, Oid_t *out)
+{
     static const char *const a_mktree[] = { "mktree", NULL };
     const char *a_commit[] = { "commit-tree", NULL, "-m", NULL, NULL, NULL,
                                NULL, NULL, NULL };
@@ -72,8 +79,13 @@ eGsErr_t chain_commit(const Oid_t *blob, const Oid_t *parent,
         goto exit;
     }
 
-    /* 2. Il commit. */
+    /* 2. Il commit. Con from, il commit di origine come trailer (D-137):
+     * la versione e' nata dal contenuto di quel commit. */
     str_addf(&msg, "shared: %s", name);
+    if ((from != NULL) && (from->len > 0U)) {
+        oid_to_hex(from, hex);
+        str_addf(&msg, "\n\nFrom: %s", hex);
+    }
     a_commit[1] = str_cstr(&tree);
     a_commit[3] = str_cstr(&msg);
     if (parent != NULL) {
