@@ -1433,8 +1433,10 @@ void fp_apply(FpReader_t *rd, FpPeer_t *peers, size_t n, FpChain_t *chains,
 {
     const char *restore_pre[] = { "--literal-pathspecs", "-c", NULL };
     const char *restore_cmd[] = { "restore", NULL, "--staged", "--worktree" };
+    /* core.safecrlf=false: .gitshared in LF nel commit del peer (D-140) */
     static const char *const commit_pre[] = { "--literal-pathspecs", "-c",
-                                              "maintenance.auto=false" };
+                                              "maintenance.auto=false", "-c",
+                                              "core.safecrlf=false" };
     const char *commit_cmd[] = { "commit", "-q", "-m", NULL, "--only" };
     Str_t gitout = STR_INIT;
     Str_t text = STR_INIT;
@@ -1525,7 +1527,7 @@ void fp_apply(FpReader_t *rd, FpPeer_t *peers, size_t n, FpChain_t *chains,
                      (napply == 1U) ? str_cstr(&pp->f[a].path) : msg(MSG_WORD_SHARED_FILES));
         }
         commit_cmd[3] = str_cstr(&text);
-        phase_start(pp, commit_pre, 3U, commit_cmd, 5U, FP_APPLY, ".gitshared");
+        phase_start(pp, commit_pre, 5U, commit_cmd, 5U, FP_APPLY, ".gitshared");
     }
     for (k = 0U; k < n; k++) {
         pp = &peers[k];

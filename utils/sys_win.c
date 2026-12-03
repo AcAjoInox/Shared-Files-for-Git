@@ -49,6 +49,10 @@ void sys_init(int *argc, char ***argv)
     wchar_t **wargv = CommandLineToArgvW(GetCommandLineW(), &n);
     char **args;
 
+    /* Tutto l'output in LF, come git (D-140): senza, il modo testo del CRT
+     * scrive CR LF per ogni a capo. Prima di qualsiasi scrittura. */
+    (void)_setmode(_fileno(stdout), _O_BINARY);
+    (void)_setmode(_fileno(stderr), _O_BINARY);
     if (wargv == NULL) {
         goto exit; /* si tengono gli argomenti originali */
     }
@@ -109,12 +113,6 @@ void sys_unsetenv(const char *name)
 void sys_sleep_ms(unsigned ms)
 {
     Sleep((DWORD)ms);
-}
-
-void sys_stdout_binary(void)
-{
-    (void)fflush(stdout);
-    (void)_setmode(_fileno(stdout), _O_BINARY);
 }
 
 int sys_stdin_is_tty(void)

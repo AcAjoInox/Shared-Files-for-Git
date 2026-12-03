@@ -871,9 +871,13 @@ int cmd_path_exists(const Repo_t *r, GitBatch_t *b, const char *path)
 
 eGsErr_t cmd_stage(const Repo_t *r, const char *path)
 {
-    const char *args[] = { "-C", NULL, "update-index", "--add", "--remove",
-                           "--", path, NULL };
+    const char *args[] = { "-C", NULL, "-c", "core.safecrlf=false",
+                           "update-index", "--add", "--remove", "--", path,
+                           NULL };
 
+    /* core.safecrlf=false (D-140): .gitshared e' sempre in LF; con
+     * core.autocrlf=true git avviserebbe a ogni scrittura, con
+     * core.safecrlf=true fallirebbe. */
     args[1] = str_cstr(&r->top);
     return git_run(args, 0U, NULL);
 }
@@ -991,16 +995,19 @@ exit:
 eGsErr_t cmd_commit(const Repo_t *r, const char *message, const Str_t *paths)
 {
     size_t n = str_zcount(paths);
-    const char **args = xmalloc((n + 10U) * sizeof *args);
+    const char **args = xmalloc((n + 12U) * sizeof *args); /* 11 fissi, NULL */
     const char *p;
     size_t i = 0U;
     eGsErr_t err;
 
     /* --only: solo questi path, anche se in staging c'e' altro (B-25).
      * --literal-pathspecs: un nome con '*' o '?' non diventa un glob che
-     * fa entrare altri file nel commit (C-06). */
+     * fa entrare altri file nel commit (C-06). core.safecrlf=false: i
+     * path sono file scritti da git-shared, .gitshared in LF (D-140). */
     args[i++] = "-C";
     args[i++] = str_cstr(&r->top);
+    args[i++] = "-c";
+    args[i++] = "core.safecrlf=false";
     args[i++] = "--literal-pathspecs";
     args[i++] = "commit";
     args[i++] = "-q";

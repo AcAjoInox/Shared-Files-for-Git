@@ -1,0 +1,4 @@
+# Fine riga: tutto in LF, anche su Windows (D-140). Vale piu' di
+# core.autocrlf: niente conversioni al checkout, niente avvisi su CRLF.
+* text=auto eol=lf
+*.exe binary

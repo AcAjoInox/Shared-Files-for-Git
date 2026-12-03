@@ -56,11 +56,10 @@ expect_err_none "sottocomando sconosciuto: nessun suggerimento" "most similar"
 
 # Suggerimenti (utils/suggest.h): Damerau-Levenshtein OSA, tasti
 # adiacenti a meta' prezzo, soglia un terzo della lunghezza, prefissi.
-# Su Windows stderr esce con CRLF: si confronta senza CR.
 T=$(printf '\t')
 run git shared stauts
 expect_rc "stauts: codice 129" 129
-expect_eq "stauts: errore e suggerimento come git" "$(printf '%s' "$ERR" | tr -d '\r')" "shared: 'stauts' is not a git command. See 'git shared -h'.
+expect_eq "stauts: errore e suggerimento come git" "$ERR" "shared: 'stauts' is not a git command. See 'git shared -h'.
 
 The most similar command is
 ${T}status"
@@ -81,7 +80,6 @@ expect_err "maiuscole: STATUS -> status" "${T}status"
 run git shared pu
 expect_err_none "prefisso di piu' comandi, corto: niente" "most similar"
 run git shared pusl
-ERR=$(printf '%s' "$ERR" | tr -d '\r')
 expect_err "pari distanza: piu' suggerimenti" "The most similar commands are
 ${T}pull
 ${T}push"

@@ -777,7 +777,6 @@ int cmd_status(int argc, char **argv)
         repo_check_self(&repo);
     }
     if (s_porc != 0) {
-        sys_stdout_binary(); /* solo LF, anche su Windows */
         porc_header(&repo);
     }
 

@@ -523,7 +523,6 @@ int cmd_log(int argc, char **argv)
         c.base.len = 0U; /* solo un segno in meno */
     }
     if (c.porcelain != 0) {
-        sys_stdout_binary(); /* solo LF, anche su Windows (D-119) */
         printf("# porcelain 1%c", c.eol);
         printf("# id %s%c", c.e->id, c.eol);
         printf("# path %s%c", c.e->in_gitshared ? str_cstr(&c.e->path) : "", c.eol);

@@ -80,17 +80,16 @@ has_exec_bit() {
 
 nl='
 '
-cr=$(printf '\r')
 
 # read_file <file>: il contenuto del file in $_rf, come $(cat <file>)
 # (senza gli a capo finali), ma senza processi: in MSYS ogni $(...) con
-# un comando esterno e' un fork emulato. Come $(...) della bash di Git for
-# Windows toglie il \r prima di ogni a capo: su Windows il programma scrive
-# CRLF. Per output di testo: i byte NUL non sono garantiti.
+# un comando esterno e' un fork emulato. Non toglie i \r: l'output e' in
+# LF anche su Windows (D-140), e un CR fa fallire il confronto. Per output
+# di testo: i byte NUL non sono garantiti.
 read_file() {
 	_rf=
 	while IFS= read -r _rf_l; do
-		_rf=$_rf${_rf_l%"$cr"}$nl
+		_rf=$_rf$_rf_l$nl
 	done <"$1"
 	_rf=$_rf$_rf_l
 	while :; do
