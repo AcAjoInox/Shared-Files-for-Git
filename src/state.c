@@ -372,30 +372,194 @@ int state_base_with_file(const Repo_t *r, const SharedEntry_t *e,
  * merge-base: il caso comune e' un publish fatto qualche commit fa. */
 #define NEAR_ANCESTORS 8U
 
+/* HEAD e i suoi primi NEAR_ANCESTORS antenati lungo i primi genitori,
+ * chiesti al cat-file una volta sola per tutte le versioni candidate. */
+typedef struct {
+    Oid_t v[NEAR_ANCESTORS + 1U];
+    unsigned n;
+    int loaded;
+} Near_t;
+
 /* 1 se c e' HEAD o uno dei suoi primi NEAR_ANCESTORS antenati lungo i
  * primi genitori: nessun processo. 0 se non lo e' o non si sa. */
-static int near_ancestor(GitBatch_t *b, const Oid_t *c)
+static int near_ancestor(GitBatch_t *b, Near_t *near, const Oid_t *c)
 {
     char name[24];
-    Oid_t a;
     unsigned i;
 
-    for (i = 0U; i <= NEAR_ANCESTORS; i++) {
-        (void)snprintf(name, sizeof name, "HEAD~%u", i);
-        if (git_batch_query(b, name, &a) != GIT_OBJ_COMMIT) {
-            return 0;
+    if (near->loaded == 0) {
+        near->loaded = 1;
+        near->n = 0U;
+        for (i = 0U; i <= NEAR_ANCESTORS; i++) {
+            (void)snprintf(name, sizeof name, "HEAD~%u", i);
+            if (git_batch_query(b, name, &near->v[near->n]) != GIT_OBJ_COMMIT) {
+                break;
+            }
+            near->n++;
         }
-        if (oid_eq(&a, c)) {
+    }
+    for (i = 0U; i < near->n; i++) {
+        if (oid_eq(&near->v[i], c)) {
             return 1;
         }
     }
     return 0;
 }
 
-/* Regola 3: il commit di origine ("From:") delle versioni candidate,
- * letto con un solo git log; from->v[k] len 0 se la versione non ne ha. */
-static eGsErr_t read_from(const OidList_t *commits, const unsigned char *cand,
-                          size_t n, OidList_t *from)
+/* Oltre questo numero di versioni candidate un solo git log costa meno di
+ * una lettura per versione. */
+#define FROM_READ_MAX 256U
+
+static int key_is_from(const char *p, size_t n)
+{
+    return (n == 4U) && ((p[0] == 'F') || (p[0] == 'f')) &&
+           ((p[1] == 'R') || (p[1] == 'r')) && ((p[2] == 'O') || (p[2] == 'o')) &&
+           ((p[3] == 'M') || (p[3] == 'm'));
+}
+
+/*
+ * Il "From:" di un commit letto per intero, come lo darebbe
+ * git log --format=%(trailers:key=From,valueonly,separator=%x2C): solo
+ * nelle forme in cui la risposta di git e' certa. 1 = deciso (from->len 0:
+ * nessuno, o un valore che non e' un oid), 0 = da chiedere a git.
+ *
+ * Certe: il messaggio di una versione, "shared: <nome>" e dopo una riga
+ * vuota un ultimo paragrafo di sole righe "Chiave: valore" (chiave di
+ * lettere, cifre e '-', subito seguita da ':'); un messaggio di un solo
+ * paragrafo, che non ha trailer; un ultimo paragrafo dove nessuna riga
+ * comincia con "from". Tutto il resto (intestazione encoding, ritorni
+ * carrello, righe vuote in testa, "---", righe continuate) e' di git.
+ */
+static int from_of(const Str_t *commit, Oid_t *from)
+{
+    const char *p = str_cstr(commit);
+    const char *end = p + commit->len;
+    const char *body;
+    const char *last;
+    const char *line;
+    const char *nl;
+    const char *q;
+    const char *val = NULL;
+    size_t vlen = 0U;
+    unsigned paragraphs = 1U;
+    unsigned nfrom = 0U;
+    int strict = 1;
+    int maybe = 0;
+
+    from->len = 0U;
+    if ((memchr(p, '\0', commit->len) != NULL) || (memchr(p, '\r', commit->len) != NULL)) {
+        return 0;
+    }
+    /* intestazioni, fino alla prima riga vuota */
+    for (line = p; (line < end) && (*line != '\n'); line = nl + 1) {
+        nl = memchr(line, '\n', (size_t)(end - line));
+        if ((nl == NULL) || (strncmp(line, "encoding ", 9U) == 0)) {
+            return 0;
+        }
+    }
+    if (line >= end) {
+        return 1; /* nessun messaggio */
+    }
+    body = line + 1;
+    while ((end > body) && (end[-1] == '\n')) {
+        end--; /* righe vuote in coda */
+    }
+    if ((body >= end) || (*body == '\n') || (*body == ' ') || (*body == '\t')) {
+        return (body >= end) ? 1 : 0;
+    }
+    /* l'ultimo paragrafo: dopo l'ultima riga vuota (di soli spazi: git) */
+    last = body;
+    for (line = body; line < end; line = (nl < end) ? (nl + 1) : end) {
+        nl = memchr(line, '\n', (size_t)(end - line));
+        nl = (nl != NULL) ? nl : end;
+        for (q = line; (q < nl) && ((*q == ' ') || (*q == '\t')); q++) {
+            /* spazi */
+        }
+        if (q == nl) {
+            if (nl != line) {
+                return 0; /* riga di soli spazi: la decide git */
+            }
+            last = (nl < end) ? (nl + 1) : end;
+            paragraphs++;
+        }
+        if ((nl - line >= 3) && (strncmp(line, "---", 3U) == 0)) {
+            return 0;
+        }
+    }
+    if (paragraphs < 2U) {
+        return 1; /* il titolo non ha trailer */
+    }
+    for (line = last; line < end; line = (nl < end) ? (nl + 1) : end) {
+        nl = memchr(line, '\n', (size_t)(end - line));
+        nl = (nl != NULL) ? nl : end;
+        for (q = line; (q < nl) && ((*q == ' ') || (*q == '\t')); q++) {
+            /* spazi */
+        }
+        if (((size_t)(nl - q) >= 4U) && key_is_from(q, 4U)) {
+            maybe = 1;
+        }
+        for (q = line; (q < nl) && (((*q >= 'A') && (*q <= 'Z')) ||
+                                    ((*q >= 'a') && (*q <= 'z')) ||
+                                    ((*q >= '0') && (*q <= '9')) || (*q == '-')); q++) {
+            /* chiave */
+        }
+        if ((q == line) || (q == nl) || (*q != ':')) {
+            strict = 0;
+        } else if (key_is_from(line, (size_t)(q - line))) {
+            nfrom++;
+            for (q++; (q < nl) && ((*q == ' ') || (*q == '\t')); q++) {
+                /* spazi dopo ':' */
+            }
+            val = q;
+            vlen = (size_t)(nl - q);
+            while ((vlen > 0U) && ((val[vlen - 1U] == ' ') || (val[vlen - 1U] == '\t'))) {
+                vlen--;
+            }
+        } else {
+            /* un'altra chiave */
+        }
+    }
+    if (maybe == 0) {
+        return 1; /* nessun From, trailer o no */
+    }
+    if (strict == 0) {
+        return 0;
+    }
+    if ((nfrom != 1U) || !oid_from_hex(from, val, vlen)) {
+        from->len = 0U; /* piu' di uno: git li unisce, e non e' un oid */
+    }
+    return 1;
+}
+
+/* read_from senza git log: i commit letti dal lettore dei contenuti, che
+ * resta aperto per tutti i file. 0 se un messaggio lo deve leggere git. */
+static int read_from_direct(GitBatch_t *b, const OidList_t *commits,
+                            const unsigned char *cand, size_t n, OidList_t *from)
+{
+    Str_t text = STR_INIT;
+    size_t k;
+    size_t count = 0U;
+    int ok = 1;
+
+    for (k = 0U; k < n; k++) {
+        count += (cand[k] != 0U) ? 1U : 0U;
+    }
+    ok = (count <= FROM_READ_MAX) && !git_direct_off();
+    for (k = 0U; ok && (k < n); k++) {
+        if (cand[k] != 0U) {
+            ok = (git_batch_read(b, &commits->v[k], &text) == GIT_OBJ_COMMIT) &&
+                 from_of(&text, &from->v[k]);
+        }
+    }
+    str_free(&text);
+    return ok;
+}
+
+/* Regola 3: il commit di origine ("From:") delle versioni candidate;
+ * from->v[k] len 0 se la versione non ne ha. Dai commit letti in C; con un
+ * solo git log se un messaggio non e' nella forma certa. */
+static eGsErr_t read_from(GitBatch_t *b, const OidList_t *commits,
+                          const unsigned char *cand, size_t n, OidList_t *from)
 {
     static const char *const args[] = {
         "log", "--no-walk=unsorted", "--stdin",
@@ -414,6 +578,13 @@ static eGsErr_t read_from(const OidList_t *commits, const unsigned char *cand,
     f.len = 0U;
     for (k = 0U; k < n; k++) {
         oidlist_add(from, &f);
+    }
+    if (read_from_direct(b, commits, cand, n, from)) {
+        err = GS_OK;
+        goto exit;
+    }
+    for (k = 0U; k < n; k++) {
+        from->v[k].len = 0U;
     }
     err = git_start(&p, args, PROC_STDIN_PIPE | PROC_STDERR_NULL);
     if (err != GS_OK) {
@@ -471,12 +642,15 @@ eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     int have = 0;
     int any = 0;
     int from_rule = 0; /* 1 se la base viene dalla regola 3 o 4 */
+    Near_t near;
     eGsErr_t err;
 
     (void)r;
     if (written != NULL) {
         written[0] = '\0';
     }
+    near.loaded = 0;
+    near.n = 0U;
     *found = 0;
     *base = 0U;
     *problem = BASE_OK;
@@ -534,7 +708,7 @@ eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
         any = any || (cand[k] != 0U);
     }
     if ((any != 0) && (head.len > 0U)) {
-        err = read_from(&commits, cand, n, &from);
+        err = read_from(b, &commits, cand, n, &from);
         if (err != GS_OK) {
             goto exit;
         }
@@ -544,10 +718,12 @@ eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
             }
             oid_to_hex(&from.v[k], fhex);
             /* il commit deve esserci: quello di una versione nata in
-             * un'altra repo non c'e', e si scarta senza processi */
-            if (oid_eq(&from.v[k], &head) || near_ancestor(b, &from.v[k]) ||
+             * un'altra repo non c'e', e si scarta con una domanda sola,
+             * senza processi */
+            if (oid_eq(&from.v[k], &head) ||
                 ((git_batch_query(b, fhex, &x) == GIT_OBJ_COMMIT) &&
-                 merge_is_ancestor(&from.v[k], &head))) {
+                 (near_ancestor(b, &near, &from.v[k]) ||
+                  merge_is_ancestor(&from.v[k], &head)))) {
                 bi = k;
                 have = 1;
                 from_rule = 1;

@@ -110,6 +110,23 @@ typedef struct {
     int open;
 } FpReader_t;
 
+/* ---- oggetti: usati anche dalla ricezione (receive.c) ------------------- */
+
+/* tree e genitori di un commit (al piu' 2). 0 se non torna. */
+int fp_parse_commit(const Str_t *c, size_t hexlen, Oid_t *tree,
+                    Oid_t parents[2], unsigned *np);
+
+/* Voce successiva di un tree, da *pos: modo, nome (termina con '\0' nel
+ * contenuto) e oid. 0 a fine tree, -1 se il tree non torna. */
+int fp_tree_next(const Str_t *t, size_t *pos, size_t rawlen,
+                 const char **mode, const char **name, Oid_t *oid);
+
+/* Scrive un oggetto sciolto in <git_dir>/objects (file temporaneo e
+ * rinomina); se c'e' gia' non si riscrive. Il nome non si controlla: lo
+ * fa chi chiama, se il contenuto viene da fuori. 1 se riesce. */
+int fp_obj_write(const char *git_dir, const char *type, const Oid_t *oid,
+                 const Str_t *content);
+
 void fp_peer_init(FpPeer_t *pp, const char *root);
 void fp_peer_free(FpPeer_t *pp);
 /* Aggiunge un file (l'ID e' quello della catena) al peer. */

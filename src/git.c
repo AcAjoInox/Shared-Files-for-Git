@@ -251,6 +251,10 @@ eGsErr_t git_batch_open(GitBatch_t *b)
     str_init(&b->line);
     b->size = 0UL;
     b->started = 0;
+    b->rd_started = 0;
+    str_init(&b->alt);
+    b->up_started = 0;
+    str_init(&b->up_reason);
     return GS_OK;
 }
 
@@ -325,6 +329,26 @@ int git_batch_blob(GitBatch_t *b, const char *name, Oid_t *oid)
     return git_batch_query(b, name, oid) == GIT_OBJ_BLOB;
 }
 
+static void reader_stop(GitBatch_t *b)
+{
+    int code = 0;
+
+    if (b->rd_started != 0) {
+        (void)proc_finish(&b->rd, &code);
+        b->rd_started = 0;
+    }
+}
+
+static void updater_stop(GitBatch_t *b)
+{
+    int code = 0;
+
+    if (b->up_started != 0) {
+        (void)proc_finish(&b->up, &code);
+        b->up_started = 0;
+    }
+}
+
 void git_batch_close(GitBatch_t *b)
 {
     int code = 0;
@@ -333,5 +357,195 @@ void git_batch_close(GitBatch_t *b)
         (void)proc_finish(&b->p, &code);
         b->started = 0;
     }
+    reader_stop(b);
+    updater_stop(b);
+    str_free(&b->alt);
+    str_free(&b->up_reason);
     str_free(&b->line);
+}
+
+/* ---- Lettore dei contenuti --------------------------------------------- */
+
+int git_direct_off(void)
+{
+    static int off = -1; /* -1 = non ancora letto */
+    char *v;
+
+    if (off < 0) {
+        v = sys_getenv("GIT_SHARED_TEST_NO_DIRECT");
+        off = ((v != NULL) && (v[0] != '\0')) ? 1 : 0;
+        free(v);
+    }
+    return off;
+}
+
+void git_batch_alternates(GitBatch_t *b, const Str_t *dirs)
+{
+#ifdef _WIN32
+    const char sep = ';';
+#else
+    const char sep = ':';
+#endif
+    Str_t alt = STR_INIT;
+    const char *d;
+
+    for (d = str_znext(dirs, NULL); d != NULL; d = str_znext(dirs, d)) {
+        /* un path con il separatore andrebbe tra virgolette: resta fuori,
+         * e i suoi oggetti mancano al lettore */
+        if ((d[0] == '\0') || (d[0] == '"') || (strchr(d, sep) != NULL)) {
+            continue;
+        }
+        if (alt.len > 0U) {
+            str_addch(&alt, sep);
+        }
+        str_add(&alt, d);
+    }
+    if (!str_eq(&b->alt, str_cstr(&alt))) {
+        reader_stop(b);
+        str_reset(&b->alt);
+        str_add(&b->alt, str_cstr(&alt));
+    }
+    str_free(&alt);
+}
+
+/* Avvia il lettore se non e' ancora partito. 0 se non parte. */
+static int reader_start(GitBatch_t *b)
+{
+    static const char *const args[] = { "cat-file", "--batch", NULL };
+    static const char var[] = "GIT_ALTERNATE_OBJECT_DIRECTORIES";
+    char *before;
+
+    if (b->rd_started == 0) {
+        if (b->alt.len == 0U) {
+            b->rd_started = (git_start(&b->rd, args, PROC_STDIN_PIPE) == GS_OK);
+        } else {
+            /* solo per questo processo: poi torna quella di prima */
+            before = sys_getenv(var);
+            if (sys_setenv(var, str_cstr(&b->alt)) == 0) {
+                b->rd_started = (git_start(&b->rd, args, PROC_STDIN_PIPE) == GS_OK);
+            }
+            if (before != NULL) {
+                (void)sys_setenv(var, before);
+                free(before);
+            } else {
+                sys_unsetenv(var);
+            }
+        }
+    }
+    return b->rd_started;
+}
+
+eGitObj_t git_batch_read(GitBatch_t *b, const Oid_t *oid, Str_t *content)
+{
+    char hex[OID_HEX_SIZE];
+    char buf[8192];
+    const char *sp;
+    const char *type;
+    unsigned long left;
+    size_t want;
+    size_t got;
+    eGitObj_t kind = GIT_OBJ_ERROR;
+
+    str_reset(content);
+    if ((oid->len == 0U) || !reader_start(b)) {
+        goto exit;
+    }
+    oid_to_hex(oid, hex);
+    if ((fprintf(b->rd.in, "%s\n", hex) < 0) || (fflush(b->rd.in) != 0) ||
+        (proc_read(&b->rd, '\n', &b->line) == 0)) {
+        goto fail;
+    }
+    /* "<oid> <tipo> <dimensione>" oppure "<oid> missing" */
+    sp = strchr(str_cstr(&b->line), ' ');
+    if (sp == NULL) {
+        goto fail;
+    }
+    type = sp + 1;
+    if (strcmp(type, "missing") == 0) {
+        kind = GIT_OBJ_MISSING;
+        goto exit;
+    }
+    sp = strchr(type, ' ');
+    if ((sp == NULL) || (sp[1] == '\0') ||
+        (strspn(sp + 1, "0123456789") != strlen(sp + 1))) {
+        goto fail;
+    }
+    if (strncmp(type, "blob ", 5U) == 0) {
+        kind = GIT_OBJ_BLOB;
+    } else if (strncmp(type, "tree ", 5U) == 0) {
+        kind = GIT_OBJ_TREE;
+    } else if (strncmp(type, "commit ", 7U) == 0) {
+        kind = GIT_OBJ_COMMIT;
+    } else {
+        kind = GIT_OBJ_OTHER;
+    }
+    for (left = strtoul(sp + 1, NULL, 10); left > 0UL; left -= (unsigned long)got) {
+        want = (left < sizeof buf) ? (size_t)left : sizeof buf;
+        got = fread(buf, 1U, want, b->rd.out);
+        if (got == 0U) {
+            goto fail;
+        }
+        str_addn(content, buf, got);
+    }
+    if (getc(b->rd.out) != '\n') {
+        goto fail;
+    }
+    goto exit;
+
+fail:
+    /* il lettore si chiude: la prossima lettura ne avvia un altro */
+    kind = GIT_OBJ_ERROR;
+    str_reset(content);
+    reader_stop(b);
+exit:
+    return kind;
+}
+
+/* ---- Sessione delle ref ------------------------------------------------ */
+
+/* Una riga alla sessione e la risposta attesa. 0 se non torna. */
+static int updater_say(GitBatch_t *b, const char *cmd, const char *reply)
+{
+    return (fputs(cmd, b->up.in) >= 0) && (fflush(b->up.in) == 0) &&
+           (proc_read(&b->up, '\n', &b->line) != 0) &&
+           (strcmp(str_cstr(&b->line), reply) == 0);
+}
+
+eGsErr_t git_batch_update_ref(GitBatch_t *b, const char *ref,
+                              const Oid_t *new_oid, const Oid_t *old_oid,
+                              const char *reason)
+{
+    const char *args[] = { "update-ref", "-m", reason, "--stdin", NULL };
+    char new_hex[OID_HEX_SIZE];
+    char old_hex[OID_HEX_SIZE];
+    Str_t cmd = STR_INIT;
+    eGsErr_t err = GS_ERR_GIT;
+
+    /* Senza valore vecchio, o con un nome che in una riga non sta: come
+     * prima. */
+    if (git_direct_off() || (old_oid == NULL) || (strpbrk(ref, " \t\r\n\"\\") != NULL)) {
+        return git_update_ref(ref, new_oid, old_oid, reason);
+    }
+    if (b->up_started == 0) {
+        str_reset(&b->up_reason);
+        str_add(&b->up_reason, reason);
+        b->up_started = (git_start(&b->up, args, PROC_STDIN_PIPE) == GS_OK);
+    }
+    if ((b->up_started == 0) || !str_eq(&b->up_reason, reason)) {
+        return git_update_ref(ref, new_oid, old_oid, reason);
+    }
+    oid_to_hex(new_oid, new_hex);
+    oid_to_hex(old_oid, old_hex);
+    str_addf(&cmd, "update %s %s %s\n", ref, new_hex, old_hex);
+    /* update non risponde; se non riesce git termina con il suo errore
+     * (su stderr, come git update-ref) e "commit: ok" non arriva. */
+    if (updater_say(b, "start\n", "start: ok") &&
+        (fputs(str_cstr(&cmd), b->up.in) >= 0) &&
+        updater_say(b, "commit\n", "commit: ok")) {
+        err = GS_OK;
+    } else {
+        updater_stop(b); /* la prossima volta riparte */
+    }
+    str_free(&cmd);
+    return err;
 }

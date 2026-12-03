@@ -472,6 +472,23 @@ void peers_tips(const char *id, const Str_t *peers, Oid_t *tips)
     free(viagit);
 }
 
+void peers_tips_read(const char *id, const Str_t *peers, Oid_t *tips)
+{
+    Str_t gd = STR_INIT;
+    const char *peer;
+    size_t k;
+    int member = 0;
+
+    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
+         k++, peer = str_znext(peers, peer)) {
+        tips[k].len = 0U;
+        if (!peer_plain(peer, id, &gd, &member) || (peer_ref(&gd, id, &tips[k]) != 1)) {
+            tips[k].len = 0U;
+        }
+    }
+    str_free(&gd);
+}
+
 void peers_check_read(const char *id, const Str_t *peers, uint8_t *state)
 {
     size_t n = str_zcount(peers);

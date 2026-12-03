@@ -89,6 +89,15 @@ typedef struct {
     unsigned long size; /* dimensione dell'oggetto dell'ultima domanda; 0 se
                          * mancava */
     int started;        /* cat-file avviato: lo fa la prima domanda */
+    /* Lettore dei contenuti (git_batch_read): un secondo cat-file, --batch,
+     * avviato alla prima lettura. */
+    Proc_t rd;
+    int rd_started;
+    Str_t alt;          /* cartelle di oggetti in piu' per il lettore */
+    /* Sessione delle ref (git_batch_update_ref): update-ref --stdin. */
+    Proc_t up;
+    int up_started;
+    Str_t up_reason;    /* il motivo con cui e' partita */
 } GitBatch_t;
 
 eGsErr_t git_batch_open(GitBatch_t *b);
@@ -96,5 +105,41 @@ eGitObj_t git_batch_query(GitBatch_t *b, const char *name, Oid_t *oid);
 /* 1 se il nome porta a un blob. */
 int git_batch_blob(GitBatch_t *b, const char *name, Oid_t *oid);
 void git_batch_close(GitBatch_t *b);
+
+/*
+ * 1 se le strade senza processi di questo modulo e di chi lo usa (lettore
+ * dei contenuti al posto di git fetch e di git log, sessione delle ref)
+ * sono spente: GIT_SHARED_TEST_NO_DIRECT non vuota. La suite prova cosi'
+ * anche le strade di prima, che restano il ripiego.
+ */
+int git_direct_off(void);
+
+/*
+ * Contenuto dell'oggetto oid, con un "git cat-file --batch" che parte alla
+ * prima lettura e resta aperto: un processo per comando, non per oggetto.
+ * GIT_OBJ_MISSING se non c'e', GIT_OBJ_ERROR se il dialogo si interrompe.
+ */
+eGitObj_t git_batch_read(GitBatch_t *b, const Oid_t *oid, Str_t *content);
+
+/*
+ * Cartelle di oggetti di altre repo che il lettore vede come alternate
+ * (GIT_ALTERNATE_OBJECT_DIRECTORIES, solo per quel processo, come in
+ * fastpeer.h): dirs e' un elenco compatto. Gli oggetti si cercano per
+ * hash: leggerne uno da li' e' come leggerlo in quella repo. Le domande di
+ * git_batch_query non le vedono mai: "c'e'" resta "c'e' in questa repo".
+ * Un lettore gia' partito con un altro elenco si chiude e riparte.
+ */
+void git_batch_alternates(GitBatch_t *b, const Str_t *dirs);
+
+/*
+ * Come git_update_ref, con un solo "git update-ref --stdin" per comando:
+ * ogni aggiornamento e' una transazione (start, update, commit), quindi
+ * atomico, condizionato e gia' scritto al ritorno, con gli hook e il
+ * formato delle ref di git. Se la sessione non parte o il motivo e' un
+ * altro, un git update-ref come prima.
+ */
+eGsErr_t git_batch_update_ref(GitBatch_t *b, const char *ref,
+                              const Oid_t *new_oid, const Oid_t *old_oid,
+                              const char *reason);
 
 #endif /* GS_GIT_H */

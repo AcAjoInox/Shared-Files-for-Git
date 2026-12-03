@@ -11,6 +11,7 @@
 #include "auth.h"
 #include "bounds.h"
 #include "chain.h"
+#include "fastpeer.h"
 #include "heirs.h"
 #include "inbox.h"
 #include "mem.h"
@@ -18,6 +19,8 @@
 #include "msg.h"
 #include "peers.h"
 #include "remote.h"
+#include "sha.h"
+#include "sys.h"
 
 /* Toglie i cambi di autorita' registrati. */
 static void changes_free(Received_t *rv)
@@ -89,39 +92,304 @@ typedef struct {
     Str_t src; /* elenco compatto, stesso ordine */
 } Tips_t;
 
-/*
- * Fetch dalle repo dell'elenco in refs/shared-incoming/<id>/<k>; le
- * versioni ottenute vanno in cand e in tips, le ref temporanee in fetched.
+/* ---- Ricezione senza fetch ---------------------------------------------
+ *
+ * Un peer locale ha le versioni in una cartella che si legge: invece di un
+ * git fetch (fetch, upload-pack, pack-objects, unpack-objects, rev-list:
+ * 5 processi per file e per peer) la sua ultima versione si legge dai file
+ * (peers_tips_read, D-139) e gli oggetti che mancano si copiano qui uno
+ * alla volta, letti dal lettore dei contenuti (git_batch_read), che ha le
+ * cartelle degli oggetti dei peer come alternate: un processo per comando,
+ * qualunque sia il numero di file e di peer. E' il verso opposto di
+ * update --peers (fastpeer.h, D-116), con le stesse funzioni.
+ *
+ * Si copia la storia della versione fino ai commit che la repo ha gia':
+ * prima i genitori, poi blob e tree, per ultimo il commit, cosi' un commit
+ * presente ha sempre tutto quello che gli serve, anche dopo
+ * un'interruzione. Ogni oggetto entra solo se il suo nome e' l'hash del
+ * contenuto, come con unpack-objects. Nessuna ref temporanea: la versione
+ * e' gia' nota.
+ *
+ * Tutto quello che non torna (peer che si legge solo con git, cartella
+ * degli oggetti altrove, un oggetto che manca o non torna, un commit con
+ * piu' di due genitori, un submodule nel tree) lascia quel peer al fetch
+ * di prima.
  */
-static void fetch_from(const SharedEntry_t *e, GitBatch_t *b, const Str_t *from,
-                       const Oid_t *t, OidList_t *cand, Tips_t *tips,
-                       Str_t *fetched)
+
+#define COPY_TREE_DEPTH 16U
+/* Lunghezza massima dell'elenco delle alternate: sotto il limite di una
+ * variabile d'ambiente su Windows (32767 caratteri). */
+#define COPY_ALT_MAX 24000U
+
+/* 1 se oid e' il nome dell'oggetto: l'hash di "<tipo> <dimensione>\0" e
+ * del contenuto. */
+static int obj_named(const char *type, const Str_t *content, const Oid_t *oid)
+{
+    uint8_t got[GS_OID_RAW_MAX];
+    Str_t hdr = STR_INIT;
+    Sha_t c;
+    int ok = 0;
+
+    if ((oid->len == SHA1_LEN) || (oid->len == SHA256_LEN)) {
+        str_addf(&hdr, "%s %lu", type, (unsigned long)content->len);
+        sha_init(&c, oid->len);
+        sha_update(&c, str_cstr(&hdr), hdr.len + 1U); /* con lo '\0' */
+        sha_update(&c, str_cstr(content), content->len);
+        sha_final(&c, got);
+        ok = (memcmp(got, oid->raw, oid->len) == 0);
+    }
+    str_free(&hdr);
+    return ok;
+}
+
+static int mode_is(const char *mode, const char *want)
+{
+    const size_t n = strlen(want);
+
+    return (strncmp(mode, want, n) == 0) && (mode[n] == ' ');
+}
+
+/* 1 se la repo ha l'oggetto, del tipo dato. */
+static int have_obj(GitBatch_t *b, const Oid_t *oid, eGitObj_t want)
+{
+    char hex[OID_HEX_SIZE];
+    Oid_t got;
+
+    oid_to_hex(oid, hex);
+    return git_batch_query(b, hex, &got) == want;
+}
+
+/* Copia un tree che la repo non ha, con quello che contiene. */
+static int copy_tree(GitBatch_t *b, const char *gd, const Oid_t *tree, unsigned depth)
+{
+    Str_t t = STR_INIT;
+    Str_t blob = STR_INIT;
+    const char *mode;
+    const char *name;
+    Oid_t oid;
+    size_t pos = 0U;
+    int r = 0;
+    int ok;
+
+    if (have_obj(b, tree, GIT_OBJ_TREE)) {
+        return 1;
+    }
+    ok = (depth < COPY_TREE_DEPTH) && (git_batch_read(b, tree, &t) == GIT_OBJ_TREE) &&
+         obj_named("tree", &t, tree);
+    while (ok && ((r = fp_tree_next(&t, &pos, tree->len, &mode, &name, &oid)) == 1)) {
+        if (mode_is(mode, "40000")) {
+            ok = copy_tree(b, gd, &oid, depth + 1U);
+        } else if (mode_is(mode, "160000")) {
+            ok = 0; /* submodule: il commit non e' un oggetto di questa storia */
+        } else if (!have_obj(b, &oid, GIT_OBJ_BLOB)) {
+            ok = (git_batch_read(b, &oid, &blob) == GIT_OBJ_BLOB) &&
+                 obj_named("blob", &blob, &oid) && fp_obj_write(gd, "blob", &oid, &blob);
+        } else {
+            /* il blob c'e' gia' */
+        }
+    }
+    ok = ok && (r == 0) && fp_obj_write(gd, "tree", tree, &t);
+    str_free(&blob);
+    str_free(&t);
+    return ok;
+}
+
+/* Un commit della storia che si sta copiando. */
+typedef struct {
+    Oid_t oid;
+    Oid_t tree;
+    Oid_t par[2];
+    unsigned np;
+    unsigned next; /* genitori gia' visitati */
+    Str_t text;    /* il commit, da scrivere per ultimo */
+} CopyNode_t;
+
+/*
+ * Copia nella repo la storia di tip che manca. *from_t = 1 se copiando si
+ * arriva a T: allora tip discende da T, e non serve chiederlo a git.
+ * 1 se alla fine la repo ha tip.
+ */
+static int copy_history(const Repo_t *r, GitBatch_t *b, const Oid_t *tip,
+                        const Oid_t *t, int *from_t)
+{
+    const char *gd = str_cstr(&r->git_dir);
+    CopyNode_t *st = NULL;
+    OidList_t done = OIDLIST_INIT;
+    CopyNode_t *nd;
+    const Oid_t *p;
+    size_t n = 0U;
+    size_t cap = 0U;
+    size_t seen = 1U;
+    int push = 1;
+    int ok = 1;
+    Oid_t cur = *tip;
+
+    *from_t = 0;
+    while (ok && ((n > 0U) || (push != 0))) {
+        if (push != 0) {
+            /* un commit nuovo: si legge, i genitori vengono prima */
+            if (n == cap) {
+                cap = (cap > 0U) ? (2U * cap) : 8U;
+                st = xrealloc(st, cap * sizeof *st);
+            }
+            nd = &st[n++];
+            nd->oid = cur;
+            nd->next = 0U;
+            str_init(&nd->text);
+            ok = (seen++ <= GS_SCAN_MAX) &&
+                 (git_batch_read(b, &cur, &nd->text) == GIT_OBJ_COMMIT) &&
+                 obj_named("commit", &nd->text, &cur) &&
+                 fp_parse_commit(&nd->text, 2U * (size_t)cur.len, &nd->tree, nd->par,
+                                 &nd->np);
+            push = 0;
+            continue;
+        }
+        nd = &st[n - 1U];
+        if (nd->next < nd->np) {
+            p = &nd->par[nd->next++];
+            if (oid_eq(p, t)) {
+                *from_t = 1;
+            } else if (!oidlist_has(&done, p) && !have_obj(b, p, GIT_OBJ_COMMIT)) {
+                cur = *p;
+                push = 1;
+            } else {
+                /* la repo ce l'ha gia', con la sua storia */
+            }
+            continue;
+        }
+        ok = copy_tree(b, gd, &nd->tree, 0U) &&
+             fp_obj_write(gd, "commit", &nd->oid, &nd->text);
+        oidlist_add(&done, &nd->oid);
+        str_free(&nd->text);
+        n--;
+    }
+    while (n > 0U) {
+        str_free(&st[--n].text);
+    }
+    free(st);
+    oidlist_free(&done);
+    return ok;
+}
+
+/*
+ * 1 se qui si possono scrivere gli oggetti sciolti: la cartella .git ha la
+ * sua cartella objects (non e' un worktree collegato) e git non ne usa
+ * un'altra. Il lettore riceve le cartelle degli oggetti dei peer di tutti
+ * i file, una volta sola.
+ */
+static int copy_ready(const Repo_t *r, GitBatch_t *b)
+{
+    Str_t dirs = STR_INIT;
+    Str_t d = STR_INIT;
+    const char *p;
+    char *env;
+    size_t i;
+    size_t total = 0U;
+    int ok;
+
+    env = sys_getenv("GIT_OBJECT_DIRECTORY");
+    ok = (env == NULL) && (r->git_dir.len > 0U) && !git_direct_off();
+    free(env);
+    if (ok) {
+        str_addf(&d, "%s/objects", str_cstr(&r->git_dir));
+        ok = sys_is_dir(str_cstr(&d));
+    }
+    if (ok && (b->alt.len == 0U)) {
+        for (i = 0U; i < r->n; i++) {
+            for (p = str_znext(&r->v[i].peers, NULL); p != NULL;
+                 p = str_znext(&r->v[i].peers, p)) {
+                str_reset(&d);
+                str_addf(&d, "%s/.git/objects", p);
+                if (!str_zhas(&dirs, str_cstr(&d)) &&
+                    ((total + d.len + 1U) <= COPY_ALT_MAX) && sys_is_dir(str_cstr(&d))) {
+                    str_addz(&dirs, str_cstr(&d));
+                    total += d.len + 1U;
+                }
+            }
+        }
+        git_batch_alternates(b, &dirs);
+    }
+    str_free(&d);
+    str_free(&dirs);
+    return ok;
+}
+
+/*
+ * Le versioni delle repo dell'elenco: copiate qui senza fetch dove si
+ * puo', altrimenti con un fetch in refs/shared-incoming/<id>/<k>. Le
+ * versioni ottenute vanno in cand e in tips, le ref temporanee dei fetch in
+ * fetched; in desc quelle che si sa gia' che discendono da T.
+ */
+static void fetch_from(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                       const Str_t *from, const Oid_t *t, OidList_t *cand,
+                       Tips_t *tips, Str_t *fetched, OidList_t *desc)
 {
     size_t n = str_zcount(from);
     uint8_t *ok = xmalloc((n > 0U) ? n : 1U);
+    uint8_t *got = xmalloc((n > 0U) ? n : 1U);
+    Oid_t *in = xmalloc(((n > 0U) ? n : 1U) * sizeof *in);
     PeerTally_t tally = { 0U, 0U, 0U };
     Str_t incoming = STR_INIT;
+    Str_t rest = STR_INIT; /* repo per cui serve il fetch */
     const char *src;
-    Oid_t in;
     size_t k;
+    size_t j;
+    int from_t;
 
-    peers_fetch(str_cstr(&e->path), e->id, from, ok, &tally);
-    for (k = 0U, src = str_znext(from, NULL); k < n;
-         k++, src = str_znext(from, src)) {
-        if (ok[k] != 0U) {
-            peers_incoming_ref(&incoming, e->id, (unsigned)k);
-            str_addz(fetched, str_cstr(&incoming));
-            if ((git_batch_query(b, str_cstr(&incoming), &in) == GIT_OBJ_COMMIT) &&
-                !oid_eq(&in, t)) {
-                if (!oidlist_has(cand, &in)) {
-                    oidlist_add(cand, &in);
+    /* 1. Senza fetch. */
+    memset(got, 0, (n > 0U) ? n : 1U);
+    if (copy_ready(r, b)) {
+        peers_tips_read(e->id, from, in);
+        for (k = 0U; k < n; k++) {
+            from_t = 0;
+            if ((in[k].len > 0U) && (in[k].len == t->len) &&
+                (oid_eq(&in[k], t) || have_commit(b, &in[k]) ||
+                 copy_history(r, b, &in[k], t, &from_t))) {
+                got[k] = 1U;
+                if ((from_t != 0) && !oidlist_has(desc, &in[k])) {
+                    oidlist_add(desc, &in[k]);
                 }
-                oidlist_add(&tips->oids, &in);
-                str_addz(&tips->src, src);
             }
         }
     }
+
+    /* 2. Il fetch, per le altre. */
+    for (k = 0U, src = str_znext(from, NULL); k < n; k++, src = str_znext(from, src)) {
+        if (got[k] == 0U) {
+            str_addz(&rest, src);
+        }
+    }
+    if (rest.len > 0U) {
+        peers_fetch(str_cstr(&e->path), e->id, &rest, ok, &tally);
+        for (k = 0U, j = 0U; k < n; k++) {
+            if (got[k] != 0U) {
+                continue;
+            }
+            if (ok[j] != 0U) {
+                peers_incoming_ref(&incoming, e->id, (unsigned)j);
+                str_addz(fetched, str_cstr(&incoming));
+                if (git_batch_query(b, str_cstr(&incoming), &in[k]) == GIT_OBJ_COMMIT) {
+                    got[k] = 1U;
+                }
+            }
+            j++;
+        }
+    }
+
+    /* 3. Le candidate, nell'ordine dell'elenco. */
+    for (k = 0U, src = str_znext(from, NULL); k < n; k++, src = str_znext(from, src)) {
+        if ((got[k] != 0U) && !oid_eq(&in[k], t)) {
+            if (!oidlist_has(cand, &in[k])) {
+                oidlist_add(cand, &in[k]);
+            }
+            oidlist_add(&tips->oids, &in[k]);
+            str_addz(&tips->src, src);
+        }
+    }
+    str_free(&rest);
     str_free(&incoming);
+    free(in);
+    free(got);
     free(ok);
 }
 
@@ -238,6 +506,8 @@ typedef struct {
     int t_family;   /* 1 se T ha "creator": e' della famiglia */
     Str_t hit;      /* valori di authorityAccepted che valgono per una
                      * versione ricevuta */
+    const OidList_t *desc; /* versioni che si sa gia' che discendono da T
+                            * (copiate senza fetch arrivando a T) */
 } Decide_t;
 
 /* Esito per una versione ricevuta. */
@@ -251,12 +521,13 @@ typedef enum {
 } eCand_t;
 
 static void decide_init(Decide_t *d, const SharedEntry_t *e, GitBatch_t *b,
-                        const Oid_t *t, const Oid_t *seen)
+                        const Oid_t *t, const Oid_t *seen, const OidList_t *desc)
 {
     Auth_t empty = AUTH_INIT;
 
     d->e = e;
     d->b = b;
+    d->desc = desc;
     d->t = *t;
     d->ta = empty;
     auth_blobs(b, t, &d->tb);
@@ -268,6 +539,16 @@ static void decide_init(Decide_t *d, const SharedEntry_t *e, GitBatch_t *b,
      * che non discende da T o che T non contiene (family_ok). */
     d->birth.len = 0U;
     d->t_family = -1;
+}
+
+/* Per chi non riceve: nessuna discendenza gia' nota. */
+static const OidList_t no_desc = OIDLIST_INIT;
+
+/* 1 se la versione c discende da T: senza processi se la copia l'ha gia'
+ * visto. */
+static int descends(const Decide_t *d, const Oid_t *c)
+{
+    return oidlist_has(d->desc, c) || merge_is_ancestor(&d->t, c);
 }
 
 /* La nascita e T della famiglia, al primo bisogno. */
@@ -292,7 +573,7 @@ static int family_ok(Decide_t *d, const Oid_t *c)
     if (d->birth.len == 0U) {
         return 1;
     }
-    if ((d->t_family != 0) && merge_is_ancestor(&d->t, c)) {
+    if ((d->t_family != 0) && descends(d, c)) {
         return chain_family_range(d->b, &d->t, c);
     }
     return chain_family(d->b, c, &d->birth);
@@ -388,7 +669,7 @@ static int heirs_gone(Decide_t *d, const Oid_t *c, const AuthBlobs_t *cb,
                       const Auth_t *ca, Str_t *gone)
 {
     if (!d->t_valid || (d->tb.heirs.len == 0U) || oid_eq(&cb->heirs, &d->tb.heirs) ||
-        !merge_is_ancestor(&d->t, c)) {
+        !descends(d, c)) {
         return 0;
     }
     return heirs_removed(d->b, &d->tb.heirs, &d->ta, &cb->heirs, ca, gone);
@@ -431,7 +712,7 @@ static eCand_t judge(Decide_t *d, const Oid_t *c, Auth_t *ca, int *with_creator,
     if (auth_same(&d->ta, ca)) {
         return heirs_gone(d, c, &cb, ca, gone) ? CAND_HEIRS : CAND_KEEP;
     }
-    anc = merge_is_ancestor(&d->t, c);
+    anc = descends(d, c);
     if (!anc) {
         if (merge_base(&d->t, c, &mb) != GS_OK) {
             mb.len = 0U;
@@ -627,7 +908,7 @@ static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
     size_t k;
     size_t pick;
     size_t na = 0U;
-    eGsErr_t err;
+    eGsErr_t err = GS_OK;
 
     args[na++] = "merge-base";
     args[na++] = "--independent";
@@ -641,7 +922,14 @@ static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
         args[na++] = h;
     }
     args[na] = NULL;
-    err = git_run(args, 0U, &out);
+    if ((cand->n == 1U) && oidlist_has(d->desc, &cand->v[0])) {
+        /* una sola candidata, che discende da T: resta lei, e git non
+         * serve */
+        oid_to_hex(&cand->v[0], hex);
+        str_add(&out, hex);
+    } else {
+        err = git_run(args, 0U, &out);
+    }
     if (err != GS_OK) {
         goto exit;
     }
@@ -668,8 +956,8 @@ static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
             }
         }
         chain_ref(&ref, e->id);
-        err = git_update_ref(str_cstr(&ref), &tops.v[pick], t,
-                             "git shared: receive");
+        err = git_batch_update_ref(d->b, str_cstr(&ref), &tops.v[pick], t,
+                                   "git shared: receive");
         if (err != GS_OK) {
             goto exit;
         }
@@ -930,6 +1218,7 @@ eGsErr_t receive_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     Auth_t ta = AUTH_INIT;
     Str_t from = STR_INIT;    /* repo da cui fare il fetch */
     Str_t fetched = STR_INIT; /* ref temporanee da cancellare */
+    OidList_t desc = OIDLIST_INIT; /* ricevute che discendono da T */
     Str_t ref = STR_INIT;
     uint8_t *done = NULL;     /* avvisi gia' trattati */
     const char *who;
@@ -956,7 +1245,7 @@ eGsErr_t receive_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     if (rv->creator.len > 0U) {
         from_authority(e, b, &t, &cand, &tips, rv, &seen);
     }
-    decide_init(&d, e, b, &t, &seen);
+    decide_init(&d, e, b, &t, &seen, &desc);
     decided = 1;
     if ((in.oids.n == 0U) && (all == 0) && (cand.n == 0U)) {
         goto cleanup; /* il caso comune: nessun processo */
@@ -989,7 +1278,7 @@ eGsErr_t receive_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
         str_addn(&from, e->peers.buf, e->peers.len);
     }
     if (from.len > 0U) {
-        fetch_from(e, b, &from, &t, &cand, &tips, &fetched);
+        fetch_from(r, e, b, &from, &t, &cand, &tips, &fetched, &desc);
         for (k = 0U; k < in.oids.n; k++) {
             if ((done[k] == 0U) && !oidlist_has(&cand, &in.oids.v[k]) &&
                 !oid_eq(&in.oids.v[k], &t) && have_commit(b, &in.oids.v[k])) {
@@ -1065,6 +1354,7 @@ exit:
     }
     free(done);
     auth_free(&ta);
+    oidlist_free(&desc);
     oidlist_free(&tips.oids);
     str_free(&tips.src);
     oidlist_free(&cand);
@@ -1111,7 +1401,7 @@ eGsErr_t receive_pending_auth(const Repo_t *r, const SharedEntry_t *e,
             oidlist_add(&cand, &in.oids.v[k]);
         }
     }
-    decide_init(&d, e, b, &t, &seen);
+    decide_init(&d, e, b, &t, &seen, &no_desc);
     decide_filter(&d, &cand, &tips, &in, &held, &dropped, rv);
     decide_free(&d);
 

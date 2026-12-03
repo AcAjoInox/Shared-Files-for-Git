@@ -89,6 +89,11 @@ void peers_check_read(const char *id, const Str_t *peers, uint8_t *state);
  * peer che non si leggono con sicurezza. */
 void peers_tips(const char *id, const Str_t *peers, Oid_t *tips);
 
+/* Come peers_tips, ma solo dai file: nessun processo. tips[k].len = 0 anche
+ * per un peer che si leggerebbe solo con git (chi chiama ha un'altra
+ * strada: la ricezione, che per lui fa il fetch). */
+void peers_tips_read(const char *id, const Str_t *peers, Oid_t *tips);
+
 /* 1 se <repo>/.git esiste (cartella, o file di un worktree). */
 int peers_repo_exists(const char *repo);
 

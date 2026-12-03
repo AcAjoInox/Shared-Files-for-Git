@@ -272,8 +272,8 @@ exit:
 /* ---- commit e tree ----------------------------------------------------- */
 
 /* tree e genitori di un commit (al piu' 2). 0 se non torna. */
-static int parse_commit(const Str_t *c, size_t hexlen, Oid_t *tree,
-                        Oid_t parents[2], unsigned *np)
+int fp_parse_commit(const Str_t *c, size_t hexlen, Oid_t *tree,
+                    Oid_t parents[2], unsigned *np)
 {
     const char *p = str_cstr(c);
     const char *end = p + c->len;
@@ -304,8 +304,8 @@ static int parse_commit(const Str_t *c, size_t hexlen, Oid_t *tree,
  * Voce successiva di un tree, da *pos: modo, nome (termina con '\0' nel
  * contenuto) e oid. 0 a fine tree, -1 se il tree non torna.
  */
-static int tree_next(const Str_t *t, size_t *pos, size_t rawlen,
-                     const char **mode, const char **name, Oid_t *oid)
+int fp_tree_next(const Str_t *t, size_t *pos, size_t rawlen,
+                 const char **mode, const char **name, Oid_t *oid)
 {
     const char *p = str_cstr(t) + *pos;
     const char *end = str_cstr(t) + t->len;
@@ -362,7 +362,7 @@ static int tree_lookup(FpReader_t *rd, const Oid_t *tree, const char *path,
         found = 0;
         if (rd_get(rd, &cur, &t) == GIT_OBJ_TREE) {
             pos = 0U;
-            while ((r = tree_next(&t, &pos, cur.len, &mode, &name, &oid)) == 1) {
+            while ((r = fp_tree_next(&t, &pos, cur.len, &mode, &name, &oid)) == 1) {
                 if (strcmp(name, str_cstr(&part)) == 0) {
                     if (last && (mode_is(mode, "100644") || mode_is(mode, "100755"))) {
                         *blob = oid;
@@ -428,7 +428,7 @@ static int read_version_tree(FpReader_t *rd, FpNode_t *v, Str_t *t)
     int r;
     int ok = (rd_get(rd, &v->tree, t) == GIT_OBJ_TREE);
 
-    while (ok && ((r = tree_next(t, &pos, v->tree.len, &mode, &name, &oid)) != 0)) {
+    while (ok && ((r = fp_tree_next(t, &pos, v->tree.len, &mode, &name, &oid)) != 0)) {
         slot = NULL;
         if (r < 0) {
             ok = 0;
@@ -469,7 +469,7 @@ void fp_chain_load(FpReader_t *rd, FpChain_t *c)
     /* in ampiezza da T: v[0] = T, i genitori dopo */
     for (i = 0U; ok && (i < c->n); i++) {
         ok = (rd_get(rd, &c->v[i].commit, &obj) == GIT_OBJ_COMMIT) &&
-             parse_commit(&obj, 2U * c->t.len, &c->v[i].tree, parents, &np) &&
+             fp_parse_commit(&obj, 2U * c->t.len, &c->v[i].tree, parents, &np) &&
              read_version_tree(rd, &c->v[i], &obj);
         for (k = 0U; ok && (k < np); k++) {
             j = chain_find(c, &parents[k]);
@@ -851,7 +851,7 @@ void fp_classify(FpReader_t *rd, FpPeer_t *pp, FpChain_t *chains,
     str_add(&branch, text.buf + 5);
     if ((ref_lookup(pp, str_cstr(&branch), hexlen, &head) != 1) ||
         (rd_get(rd, &head, &text) != GIT_OBJ_COMMIT) ||
-        !parse_commit(&text, hexlen, &tree, parents, &np)) {
+        !fp_parse_commit(&text, hexlen, &tree, parents, &np)) {
         goto exit;
     }
 
@@ -959,9 +959,9 @@ static int zlib_stored(FILE *f, const Str_t *data)
     return ok && (fwrite(tail, 1U, sizeof tail, f) == sizeof tail);
 }
 
-/* Oggetto sciolto nel peer: se c'e' gia' non si riscrive. */
-static int obj_write(const FpPeer_t *pp, const char *type, const Oid_t *oid,
-                     const Str_t *content)
+/* Oggetto sciolto nella repo di git_dir: se c'e' gia' non si riscrive. */
+int fp_obj_write(const char *git_dir, const char *type, const Oid_t *oid,
+                 const Str_t *content)
 {
     char hex[OID_HEX_SIZE];
     uint8_t rnd[6];
@@ -974,7 +974,7 @@ static int obj_write(const FpPeer_t *pp, const char *type, const Oid_t *oid,
     int ok = 0;
 
     oid_to_hex(oid, hex);
-    str_addf(&dir, "%s/objects/%.2s", str_cstr(&pp->git_dir), hex);
+    str_addf(&dir, "%s/objects/%.2s", git_dir, hex);
     str_addf(&path, "%s/%s", str_cstr(&dir), hex + 2);
     if (file_exists(str_cstr(&path))) {
         ok = 1;
@@ -1018,7 +1018,7 @@ static int obj_copy(FpReader_t *rd, const FpPeer_t *pp, const Oid_t *oid,
     static const char *const names[] = { "", "blob", "tree", "commit" };
 
     return (oid->len == 0U) ||
-           ((rd_get(rd, oid, buf) == want) && obj_write(pp, names[want], oid, buf));
+           ((rd_get(rd, oid, buf) == want) && fp_obj_write(str_cstr(&pp->git_dir), names[want], oid, buf));
 }
 
 /* Le versioni che il peer non ha (non raggiungibili dalla sua T). */
@@ -1210,7 +1210,7 @@ static int build_tree(const FpPeer_t *pp, const TreeItem_t *items, size_t n,
         sha_update(&sha, str_cstr(&content), content.len);
         sha_final(&sha, out->raw);
         out->len = (uint8_t)rawlen;
-        ok = obj_write(pp, "tree", out, &content);
+        ok = fp_obj_write(str_cstr(&pp->git_dir), "tree", out, &content);
     }
     str_free(&hdr);
     str_free(&content);
