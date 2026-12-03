@@ -146,6 +146,8 @@ A few things to know:
 |---|---|
 | `git shared set <file>` | Makes a file of the repository shared |
 | `git shared link <file-in-other-repo> [<dest>]` | Links a file shared by another repository; a copy that already exists is kept and `update` aligns it |
+| `git shared link <url> [<name> [<dest>]]` | Remote (beta): links by name a file that `<url>` shares and is the authority of; without `<name>`, its only shared file. With the signed ID in place of the name, also from a copy |
+| `git shared ls <url>` | Remote (beta): lists the shared files of a remote repository, with name, signed ID, creator and authority; `--porcelain` for scripts |
 | `git shared unlink <file>` | Stops sharing the file, which stays as a regular file |
 | `git shared mv <file> <dest>` | Renames a shared file, only in this repository |
 | `git shared status [--peers] [--remote] [--porcelain] [-z]` | State of each shared file; with `--peers`, also that of the peers; with `--remote`, first asks the creators; with `--porcelain`, a stable format for scripts; with `--no-receive`, changes nothing |
@@ -212,11 +214,17 @@ As in git, the network is used only when you ask: `publish`, `update` and `statu
 # Repository A: its remote becomes the creator of common.h
 git shared push origin common.h
 
-# Any other repository: link the file from the creator, by signed ID
-# <uuid><birth> (shown by 'git shared status' in repository A): the
-# birth is the version with which the file entered the remote, so a
+# Any other repository: see what the creator shares, and link the file
+# by name (the URL must be the authority of the file: its creator, or
+# the sovereign that took its place)
+git shared ls https://github.com/you/A
+git shared link -c https://github.com/you/A common.h inc/common.h
+
+# From a repository that only has a copy of the file, link it by signed
+# ID <uuid><birth> (shown by 'git shared ls' and 'git shared status'):
+# the birth is the version with which the file entered the remote, so a
 # repository with another file under the same ID is refused
-git shared link -c https://github.com/you/A 0f8c3e5a9b2d4c71a6e0d9b8c7f612349b7d3e0c41a6e0d9b8c7f612340f8c3e5a9b2d4c inc/common.h
+git shared link -c https://github.com/someone/copy 0f8c3e5a9b2d4c71a6e0d9b8c7f612349b7d3e0c41a6e0d9b8c7f612340f8c3e5a9b2d4c inc/common.h
 
 # From then on: publish locally, then push to the creator
 # (if you can write there) and a copy to your own remote
@@ -230,7 +238,7 @@ git shared pull -c
 Whoever cannot write to the creator is a **reader**: their version stays with them, locally and on their own remote, and git shared does not deliver it. To propose a change, a reader can open a pull request on the authority's repository (the creator, or its sovereign: see below), like for any other file there; after the merge, `git shared publish` (by hand or from CI) makes it a new version.
 
 > [!Note]
-> Not supported yet: linking by name, signatures.
+> Not supported yet: signatures.
 
 ### What if the creator is gone?
 

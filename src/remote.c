@@ -722,6 +722,25 @@ static const Str_t *configured_remotes(void)
     return &pairs;
 }
 
+int remote_arg_is_repo(const char *cwd, const char *arg)
+{
+    Str_t tmp = STR_INIT;
+    int is_repo;
+
+    if (!url_is_path(arg)) {
+        is_repo = 1; /* schema://..., utente@host:path */
+    } else if ((strchr(arg, '/') == NULL) && (strchr(arg, '\\') == NULL) &&
+               (arg[0] != '-') && config_url(arg, &tmp)) {
+        is_repo = 1; /* il nome di un remote */
+    } else if (path_is_absolute(arg)) {
+        is_repo = sys_is_dir(arg);
+    } else {
+        is_repo = join_abs(cwd, arg, &tmp) && sys_is_dir(str_cstr(&tmp));
+    }
+    str_free(&tmp);
+    return is_repo;
+}
+
 /*
  * Come si raggiunge url (AB-03): se e' l'URL di un remote configurato (in
  * forma normale, quindi anche senza le credenziali che remote_url toglie),

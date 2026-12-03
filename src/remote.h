@@ -92,6 +92,15 @@ eGsErr_t remote_arg_url(const char *top, const char *cwd, const char *arg,
                         Str_t *url);
 
 /*
+ * 1 se l'argomento di "link" indica una repo e non un file (D-131): un URL
+ * di rete, il nome di un remote di questa repo, o una cartella che esiste
+ * (un path relativo vale da `cwd`). Il file condiviso di un'altra repo
+ * locale, la forma di sempre, e' un path che non e' una cartella. Non dice
+ * se l'URL si puo' usare: lo fa remote_arg_url.
+ */
+int remote_arg_is_repo(const char *cwd, const char *arg);
+
+/*
  * 1 se a e b sono la stessa repo remota (D-112, P-04): si confrontano in
  * forma normale. Rete: host senza utente ne' porta, path senza "/" e
  * ".git" finali, tutto in minuscolo, quindi https://github.com/luca/A,

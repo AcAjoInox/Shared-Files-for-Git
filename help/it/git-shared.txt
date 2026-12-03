@@ -29,6 +29,7 @@ PER INIZIARE
 COMANDI
     set        condivide un file di questo repository
     link       collega un file condiviso da un altro repository
+    ls         elenca i file shared di un repository remoto (remoto)
     unlink     smette di condividere un file
     mv         rinomina un file condiviso
     status     mostra lo stato di ogni file shared e dei suoi peer

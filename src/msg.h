@@ -427,6 +427,23 @@ typedef enum {
     MSG_VERIFY_NOT_REMOTE_AT, /* file, url */
     MSG_VERIFY_AUTH_CHANGED, /* file, url nuova, url di prima */
 
+    /* link per nome e git shared ls (D-131) */
+    MSG_USAGE_LS,
+    MSG_ERR_LS_FETCH,        /* url */
+    MSG_LS_NONE,             /* url */
+    MSG_LS_CREATOR,          /* creatore, che e' l'autorita' */
+    MSG_LS_SOVEREIGN,        /* creatore, autorita' */
+    MSG_LS_COPY,             /* creatore */
+    MSG_LS_COPY_SOVEREIGN,   /* creatore, autorita' */
+    MSG_LS_SKIPPED,          /* quante */
+    MSG_ERR_LINK_NONE_AT,    /* url */
+    MSG_ERR_LINK_MANY_AT,    /* url, url */
+    MSG_ERR_LINK_NO_NAME,    /* nome, url, url */
+    MSG_ERR_LINK_NOT_AUTH,   /* url, nome, autorita', autorita', nome */
+    MSG_ERR_LINK_AMBIGUOUS,  /* url, quanti, nome */
+    MSG_ERR_LINK_NAME_FROM_COPY,
+    MSG_LINK_NAMED_AUTH,     /* nome, creatore, autorita' */
+
     MSG_COUNT
 } eMsgId_t;
 

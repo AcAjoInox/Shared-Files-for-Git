@@ -29,6 +29,7 @@ GETTING STARTED
 COMMANDS
     set        share a file of this repository
     link       link a file shared by another repository
+    ls         list the shared files of a remote repository (remote)
     unlink     stop sharing a file
     mv         rename a shared file
     status     show the state of each shared file, and of its peers

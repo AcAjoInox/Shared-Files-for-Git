@@ -12,6 +12,7 @@ static const char *const msg_en[] = {
         "\n"
         "    set       declare a file of this repository as shared\n"
         "    link      link a shared file of another repository\n"
+        "    ls        list the shared files of a remote repository\n"
         "    unlink    stop sharing a file\n"
         "    mv        rename a shared file\n"
         "    status    show the shared files of this repository\n"
@@ -56,10 +57,16 @@ static const char *const msg_en[] = {
         "usage: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
         "                       [--] <source-file> [<destination>]\n"
         "   or: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
+        "                       [--] <url> [<name> [<destination>]]\n"
+        "   or: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
         "                       [--from-copy] [--] <url> <uuid><birth>\n"
         "                       [<destination>]\n"
         "\n"
         "    <source-file>     the shared file in the other repository\n"
+        "    <url> [<name>]    a file published to a remote, by its name:\n"
+        "                      <url> must be its authority; without\n"
+        "                      <name>, the only shared file of <url>\n"
+        "                      ('git shared ls <url>' lists them)\n"
         "    <url> <uuid><birth>\n"
         "                      a file published to a remote: its creator\n"
         "                      (or a copy) and the signed ID of the file,\n"
@@ -896,6 +903,38 @@ static const char *const msg_en[] = {
         "                      or the current authority, instead of origin\n"
         "    --base <rev>      the base branch of the pull request: the ID\n"
         "                      and the birth in .gitshared must not change\n",
+    [MSG_USAGE_LS] =
+        "usage: git shared ls [--porcelain] [-z] [--] <url>\n"
+        "\n"
+        "List the shared files of a remote repository: name, signed ID,\n"
+        "creator and authority. <url> can be the name of a remote.\n"
+        "\n"
+        "    --porcelain       stable output for scripts\n"
+        "    -z                like --porcelain, lines end with NUL\n",
+    [MSG_ERR_LS_FETCH] =
+        "cannot read the shared files of %s: can the repository be reached?",
+    [MSG_LS_NONE] = "no shared file at %s",
+    [MSG_LS_CREATOR] = "creator %s (authority)",
+    [MSG_LS_SOVEREIGN] = "creator %s, authority %s",
+    [MSG_LS_COPY] = "creator %s: copy",
+    [MSG_LS_COPY_SOVEREIGN] = "creator %s, authority %s: copy",
+    [MSG_LS_SKIPPED] =
+        "%u chains skipped: not published (no creator) or not valid",
+    [MSG_ERR_LINK_NONE_AT] = "no shared file at %s",
+    [MSG_ERR_LINK_MANY_AT] =
+        "%s has more than one shared file: give its name ('git shared ls "
+        "%s' lists them)",
+    [MSG_ERR_LINK_NO_NAME] =
+        "no shared file named '%s' at %s ('git shared ls %s' lists them)",
+    [MSG_ERR_LINK_NOT_AUTH] =
+        "%s is not the authority of '%s' (a copy, or a renamed "
+        "repository): the chain names %s. Run 'git shared link %s %s'",
+    [MSG_ERR_LINK_AMBIGUOUS] =
+        "%s has %u shared files named '%s': use the signed ID instead of "
+        "the name",
+    [MSG_ERR_LINK_NAME_FROM_COPY] =
+        "--from-copy needs the signed ID <uuid><birth>, not a name",
+    [MSG_LINK_NAMED_AUTH] = "%s: creator %s, authority %s (crowned)",
     [MSG_VERIFY_NONE] = "no shared file here",
     [MSG_VERIFY_NOT_SHARED] = "'%s' is not a file declared in .gitshared",
     [MSG_VERIFY_ALIGNED] = "%s: ok, the latest version",

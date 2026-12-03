@@ -7,6 +7,8 @@ SYNOPSIS
     git shared link [-c | -m <message>] [-f | --merge] [--adopt]
                     [--] <source-file> [<destination>]
     git shared link [-c | -m <message>] [-f | --merge] [--adopt]
+                    [--] <url> [<name> [<destination>]]
+    git shared link [-c | -m <message>] [-f | --merge] [--adopt]
                     [--from-copy] [--] <url> <uuid><birth>
                     [<destination>]
 
@@ -45,8 +47,30 @@ DESCRIPTION
     file is not touched, and the link works at once, without a commit.
 
 REMOTE (BETA)
-    With <url> <uuid><birth> you link a file shared through a remote
-    (see 'git shared push --help'): <url> is its creator, or a
+    A file shared through a remote (see 'git shared push --help') is
+    linked from a repository, not from a file: the first argument is a
+    URL, the name of a remote of this repository, or a folder.
+
+    By name: 'git shared link <url> <name>'. You need only the URL and
+    the name of the file, the one 'git shared ls <url>' shows (or the
+    section name in the .gitshared of that repository). Without <name>,
+    link takes the only shared file of <url>; if there are more it asks
+    for the name. One fetch brings the version chains of <url>, not the
+    project.
+
+    By name, <url> must be the authority of the file: its creator, or
+    the sovereign that took its place (git shared crown --help). You
+    trust the URL you wrote, as with 'git clone <url>', and the birth of
+    the file is learned from there and written in .gitshared. From a
+    copy (a repository that has the file but is not its authority), or
+    from a repository that was renamed, link by name stops and tells the
+    URL of the authority, to use instead. If <url> has more than one file
+    with that name, link shows their signed IDs: use one of them in
+    place of the name. When the authority is a sovereign, link says who
+    the creator is and who rules now.
+
+    With <url> <uuid><birth> you link the file by its signed ID, from
+    any repository that has it: <url> is its creator, or a
     repository that has a copy, also as the name of a remote of this
     repository or as a path relative to the current folder;
     <uuid><birth> is the signed ID of the file, the UUID followed by the
@@ -103,8 +127,11 @@ EXAMPLES
     git shared link -c ../firmware-a/include/common.h
     git shared link -c ../firmware-a/include/common.h inc/common.h
     git shared link --adopt -c ../firmware-a/include/common.h
+    git shared link -c https://github.com/luca/A common.h inc/common.h
+    git shared link -c https://github.com/luca/A   # its only shared file
     # $ID: the signed ID <uuid><birth> that 'git shared status' shows
     git shared link -c https://github.com/luca/A "$ID" inc/common.h
 
 SEE ALSO
-    git shared set --help, git shared unlink --help, git shared mv --help
+    git shared set --help, git shared unlink --help, git shared mv --help,
+    git shared ls --help

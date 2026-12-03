@@ -143,6 +143,8 @@ Qualche cosa da sapere:
 |---|---|
 | `git shared set <file>` | Dichiara shared un file della repo |
 | `git shared link <file-in-altra-repo> [<dest>]` | Collega un file shared di un'altra repo; una copia che esiste già resta com'è e `update` la allinea |
+| `git shared link <url> [<nome> [<dest>]]` | Remoto (beta): collega per nome un file che `<url>` condivide e di cui è l'autorità; senza `<nome>`, il suo unico file shared. Con l'ID firmato al posto del nome, anche da una copia |
+| `git shared ls <url>` | Remoto (beta): elenca i file shared di una repo remota, con nome, ID firmato, creatore e autorità; `--porcelain` per gli script |
 | `git shared unlink <file>` | Smette di condividere il file, che resta come file normale |
 | `git shared mv <file> <dest>` | Rinomina un file shared, solo in questa repo |
 | `git shared status [--peers] [--remote] [--porcelain] [-z]` | Stato di ogni file shared; con `--peers`, anche quello dei peer; con `--remote`, prima chiede ai creatori; con `--porcelain`, un formato stabile per gli script; con `--no-receive`, senza cambiare nulla |
@@ -209,12 +211,18 @@ Come in git, la rete si usa solo quando la chiedi: `publish`, `update` e `status
 # Repository A: il suo remote diventa il creatore di common.h
 git shared push origin common.h
 
-# Qualsiasi altra repository: collega il file dal creatore, con l'ID
-# firmato <uuid><nascita> (lo mostra 'git shared status' nella
-# repository A): la nascita e' la versione con cui il file e' entrato in
+# Qualsiasi altra repository: guarda che cosa condivide il creatore e
+# collega il file per nome (l'URL deve essere l'autorita' del file: il
+# suo creatore, o il sovrano che ne ha preso il posto)
+git shared ls https://github.com/tu/A
+git shared link -c https://github.com/tu/A common.h inc/common.h
+
+# Da una repository che ha solo una copia del file, collegalo con l'ID
+# firmato <uuid><nascita> (lo mostrano 'git shared ls' e 'git shared
+# status'): la nascita e' la versione con cui il file e' entrato in
 # remoto, quindi una repository con un altro file sotto lo stesso ID si
 # rifiuta
-git shared link -c https://github.com/tu/A 0f8c3e5a9b2d4c71a6e0d9b8c7f612349b7d3e0c41a6e0d9b8c7f612340f8c3e5a9b2d4c inc/common.h
+git shared link -c https://github.com/qualcuno/copia 0f8c3e5a9b2d4c71a6e0d9b8c7f612349b7d3e0c41a6e0d9b8c7f612340f8c3e5a9b2d4c inc/common.h
 
 # Da qui in poi: publish in locale, poi push al creatore
 # (se puoi scriverci) e una copia al tuo remote
@@ -228,7 +236,7 @@ git shared pull -c
 Chi non può scrivere sul creatore è un **lettore**: la sua personale versione resta con lui, in locale e sul suo remote, e git shared non la consegna al creatore. Per proporre una modifica, il lettore può aprire una pull request sulla repository del creatore, come per qualunque altro file di quella repository; dopo il merge, `git shared publish` (a mano o dalla CI) ne fa una versione nuova.
 
 > [!Note]
-> Manca ancora il supporto a: collegare per nome, le firme.
+> Manca ancora il supporto a: le firme.
 
 ### E se il creatore sparisce?
 

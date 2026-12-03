@@ -1,0 +1,71 @@
+GIT-SHARED-LS(1)
+
+NOME
+    git shared ls - elenca i file shared di un repository remoto
+
+SINTASSI
+    git shared ls [--porcelain] [-z] [--] <url>
+
+DESCRIZIONE
+    Remoto (beta). Mostra i file che un repository remoto condivide, per
+    sapere che cosa si puo' collegare da li': per ognuno il nome, l'ID
+    firmato, il creatore e l'autorita'. <url> puo' essere anche il nome
+    di un remote di questo repository, o un path relativo alla cartella
+    corrente.
+
+        $ git shared ls https://github.com/mario/C
+        common.h  0f8c...9b7d  creator https://github.com/luca/A, authority https://github.com/mario/C
+        tools.h   3c90...d41f  creator https://github.com/mario/C (authority)
+        util.h    a5e2...6c17  creator https://github.com/luca/B: copy
+
+    (gli ID firmati sono stampati per intero: 72 cifre esadecimali, 96
+    con SHA-256.)
+
+    E' un comando di rete: un fetch delle catene delle versioni, non del
+    progetto. In questo repository non resta nulla. Va lanciato dentro un
+    repository, come link.
+
+    Un file di cui <url> e' l'autorita' si collega per nome:
+        git shared link <url> <nome>
+    Una "copy" e' un file la cui autorita' e' un altro repository: link
+    per nome la rifiuta e dice dov'e' l'autorita'; con l'ID firmato si
+    collega anche dalla copia (git shared link --help).
+
+    Il nome viene dalla catena delle versioni, scritto da chi ha
+    pubblicato il file. La nascita dentro l'ID firmato e' quella che la
+    catena dichiara: ls non la controlla contro niente, lo fa link.
+
+    Le catene che non si possono collegare si saltano, e un'ultima riga
+    le conta: catene mai pubblicate in remoto (senza creatore: arrivate
+    con un 'git push --mirror', o a mano) e catene non valide.
+
+OPZIONI
+    --porcelain
+        Formato stabile per gli script, non tradotto. Una riga per
+        informazione; al piu' un campo libero per riga, l'ultimo:
+
+            # porcelain 1
+            # url <url>
+            chain <uuid> <nascita> <authority|copy> <nome>
+            creator <uuid> <url>
+            authority <uuid> <url>
+            skipped <no-creator|invalid> <nome della ref dopo refs/shared/>
+
+        "authority" in una riga chain: <url> e' l'autorita' del file.
+        Le righe con una prima parola sconosciuta vanno ignorate.
+
+    -z
+        Come --porcelain, con ogni riga chiusa da NUL invece che da un
+        a capo.
+
+CODICE DI USCITA
+    0 anche quando il repository non condivide nulla; 1 se non si
+    raggiunge.
+
+ESEMPI
+    git shared ls https://github.com/luca/A
+    git shared ls origin
+    git shared link -c https://github.com/luca/A common.h inc/common.h
+
+VEDI ANCHE
+    git shared link --help, git shared push --help, git shared status --help

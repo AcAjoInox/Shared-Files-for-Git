@@ -38,6 +38,14 @@
  * la destinazione di default e' il nome. Al commit solo la catena: nessuna
  * membership, il creatore non registra nulla. Vale anche come ri-aggancio
  * dopo un clone, con l'URL di origin (ideeRemote §4.4).
+ *
+ * Per nome (D-131): "link <url> [<nome> [<dest>]]". Il primo argomento
+ * indica una repo e non un file (un URL di rete, il nome di un remote, una
+ * cartella: remote_arg_is_repo) e il secondo non e' un ID. Un fetch porta
+ * tutte le catene dell'URL (rlist.h); vale quella con quel nome, o
+ * l'unica. La nascita, che l'utente non ha dato, si prende dalla catena
+ * solo se l'URL e' l'autorita' che la catena dichiara: da una copia si
+ * rifiuta, con l'URL dell'autorita'. Poi tutto come per ID firmato.
  */
 #include <ctype.h>
 #include <stdio.h>
@@ -51,6 +59,7 @@
 #include "path.h"
 #include "peers.h"
 #include "remote.h"
+#include "rlist.h"
 #include "state.h"
 #include "sys.h"
 
@@ -157,42 +166,6 @@ exit:
     str_free(&prefix);
     str_free(&dir);
     return e;
-}
-
-/*
- * Nome del file shared dal messaggio di una versione: "shared: <nome>"
- * (chain_commit). Si legge con cat-file (plumbing). Senza il prefisso, o
- * con un nome vuoto, vale l'ID.
- */
-static void version_name(const Oid_t *v, const char *id, Str_t *name)
-{
-    static const char prefix[] = "shared: ";
-    const char *args[] = { "cat-file", "commit", NULL, NULL };
-    char hex[OID_HEX_SIZE];
-    Str_t out = STR_INIT;
-    Str_t raw = STR_INIT;
-    const char *subj;
-    const char *end;
-
-    oid_to_hex(v, hex);
-    args[2] = hex;
-    str_reset(name);
-    if (git_run(args, 0U, &out) == GS_OK) {
-        subj = strstr(str_cstr(&out), "\n\n");
-        if ((subj != NULL) &&
-            (strncmp(subj + 2, prefix, sizeof prefix - 1U) == 0)) {
-            subj += 2U + (sizeof prefix - 1U);
-            end = strchr(subj, '\n');
-            str_addn(&raw, subj, (end != NULL) ? (size_t)(end - subj) : strlen(subj));
-            /* scritto da altri: niente controlli per il terminale (S-07) */
-            str_add_printable(name, str_cstr(&raw));
-        }
-    }
-    if (name->len == 0U) {
-        str_add(name, id);
-    }
-    str_free(&raw);
-    str_free(&out);
 }
 
 /*
@@ -318,7 +291,7 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
             url = str_cstr(&resolved);
         }
     }
-    version_name(&tip, id, name);
+    rlist_version_name(b, &tip, id, name);
     str_add(&s->top, url);
     rc = GS_EXIT_OK;
 
@@ -329,6 +302,145 @@ exit:
     str_free(&cwd);
     str_free(&creator);
     str_free(&ref);
+    return rc;
+}
+
+/*
+ * Per nome (D-131): tutte le catene di <url> in ref temporanee, e tra
+ * quelle valide la catena con il nome `want` (NULL: l'unica). La nascita
+ * viene dalla catena, e vale solo se <url> e' l'autorita' che la catena
+ * dichiara: una copia (o una repo rinominata) e' un errore che nomina
+ * l'autorita'. La catena scelta passa in refs/shared-incoming/<id>/0, come
+ * la lascia remote_source; le altre ref si tolgono. In uuid e birth
+ * l'identita' trovata, in name il nome, in s->top l'URL. GS_EXIT_OK o il
+ * codice di uscita (messaggio stampato).
+ */
+static int named_source(Repo_t *r, GitBatch_t *b, const char *arg,
+                        const char *want, Source_t *s, Str_t *name,
+                        char uuid[GS_ID_HEX_LEN + 1U], Oid_t *birth)
+{
+    const char *upd[] = { "update-ref", NULL, NULL, NULL };
+    char hex[OID_HEX_SIZE];
+    Rlist_t list = RLIST_INIT;
+    Str_t cwd = STR_INIT;
+    Str_t resolved = STR_INIT;
+    Str_t ref = STR_INIT;
+    Str_t sid = STR_INIT;
+    const RlistChain_t *c;
+    const RlistChain_t *hit = NULL;  /* la catena di cui l'URL e' l'autorita' */
+    const RlistChain_t *copy = NULL; /* una copia con quel nome */
+    const SharedEntry_t *e;
+    const char *url;
+    unsigned nhit = 0U;
+    unsigned ncopy = 0U;
+    size_t k;
+    int rc = GS_EXIT_ERROR;
+
+    str_addf(&cwd, "%s/%s", str_cstr(&r->top), str_cstr(&r->prefix));
+    if (remote_arg_url(str_cstr(&r->top), str_cstr(&cwd), arg, &resolved) != GS_OK) {
+        msg_error(MSG_ERR_CROWN_BAD_URL, arg);
+        goto exit;
+    }
+    url = str_cstr(&resolved);
+    if (rlist_fetch(b, url, &list) != GS_OK) {
+        msg_error(MSG_ERR_LS_FETCH, url);
+        goto exit;
+    }
+    for (k = 0U; k < list.n; k++) {
+        c = &list.v[k];
+        if ((c->why != RLIST_OK) ||
+            ((want != NULL) && !str_eq(&c->name, want))) {
+            continue;
+        }
+        if (c->here) {
+            hit = c;
+            nhit++;
+        } else {
+            copy = c;
+            ncopy++;
+        }
+    }
+    if ((nhit + ncopy) == 0U) {
+        if (want != NULL) {
+            msg_error(MSG_ERR_LINK_NO_NAME, want, url, url);
+        } else {
+            msg_error(MSG_ERR_LINK_NONE_AT, url);
+        }
+        goto exit;
+    }
+    if (want == NULL) {
+        /* Senza nome: solo se l'URL ha un file shared solo, copie comprese
+         * (chi scrive "link <url>" non sa quale delle due intende). */
+        if ((nhit + ncopy) > 1U) {
+            msg_error(MSG_ERR_LINK_MANY_AT, url, url);
+            goto exit;
+        }
+    } else if ((nhit > 1U) || ((nhit == 0U) && (ncopy > 1U))) {
+        /* Piu' catene con quel nome: gli ID firmati, da usare al posto
+         * del nome. */
+        msg_error(MSG_ERR_LINK_AMBIGUOUS, url, (nhit > 1U) ? nhit : ncopy, want);
+        for (k = 0U; k < list.n; k++) {
+            c = &list.v[k];
+            if ((c->why == RLIST_OK) && str_eq(&c->name, want) &&
+                ((nhit > 1U) ? c->here : !c->here)) {
+                rlist_signed_id(c, &sid);
+                (void)fprintf(stderr, "\t%s  %s\n", str_cstr(&sid),
+                              str_cstr(&c->creator));
+            }
+        }
+        goto exit;
+    } else {
+        /* una sola, o una dell'autorita' e delle copie: vale la prima */
+    }
+    if (hit == NULL) {
+        /* Da una copia non si segue l'indirizzo che la copia scrive: lo
+         * sceglie l'utente, ripetendo il comando. */
+        msg_error(MSG_ERR_LINK_NOT_AUTH, url, str_cstr(&copy->name),
+                  str_cstr(&copy->authority), str_cstr(&copy->authority),
+                  str_cstr(&copy->name));
+        goto exit;
+    }
+    /* Un file gia' collegato non si tocca: la ref /0 puo' essere quella di
+     * un link in attesa. */
+    e = repo_find_id(r, hit->id);
+    if ((e != NULL) && e->in_config) {
+        msg_error(MSG_ERR_ALREADY_LINKED,
+                  e->in_gitshared ? str_cstr(&e->name) : hit->id, hit->id);
+        goto exit;
+    }
+    /* La nascita dichiarata deve reggere al controllo di famiglia, come
+     * quella scritta dall'utente (D-130). */
+    if (!chain_family(b, &hit->tip, &hit->birth)) {
+        msg_error(MSG_ERR_NOT_FAMILY, url, hit->id);
+        goto exit;
+    }
+    peers_incoming_ref(&ref, hit->id, 0U);
+    oid_to_hex(&hit->tip, hex);
+    upd[1] = str_cstr(&ref);
+    upd[2] = hex;
+    if (git_run(upd, 0U, NULL) != GS_OK) {
+        msg_error(MSG_ERR_REMOTE_FETCH, hit->id, url);
+        goto exit;
+    }
+    /* Chi si aspettava il creatore deve vedere che comanda un altro. */
+    if (hit->sovereign) {
+        printf(msg(MSG_LINK_NAMED_AUTH), str_cstr(&hit->name),
+               str_cstr(&hit->creator), str_cstr(&hit->authority));
+        putchar('\n');
+    }
+    memcpy(uuid, hit->id, GS_ID_HEX_LEN + 1U);
+    *birth = hit->birth;
+    str_reset(name);
+    str_add(name, str_cstr(&hit->name));
+    str_add(&s->top, url);
+    rc = GS_EXIT_OK;
+
+exit:
+    rlist_drop(&list);
+    str_free(&sid);
+    str_free(&ref);
+    str_free(&resolved);
+    str_free(&cwd);
     return rc;
 }
 
@@ -614,6 +726,10 @@ int cmd_link(int argc, char **argv)
     int first;
     int npos;
     int remote = 0;   /* forma remota: <url> <id> [<dest>] (D-106) */
+    int by_name = 0;  /* forma remota per nome: <url> [<nome> [<dest>]] */
+    int has_dest = 0; /* l'ultimo argomento e' la destinazione */
+    Str_t cwd = STR_INIT;
+    Str_t second = STR_INIT; /* nome o ID firmato, per i messaggi */
     int relink = 0;
     int adopt = 0;
     int existing = 0; /* la destinazione c'e' gia' (D-062) */
@@ -652,7 +768,7 @@ int cmd_link(int argc, char **argv)
             goto exit;
         }
     }
-    if ((npos < 1) || (npos > (remote ? 3 : 2))) {
+    if ((npos < 1) || (npos > 3)) {
         msg_error((npos < 1) ? MSG_ERR_MISSING_PATH : MSG_ERR_TOO_MANY_ARGS);
         fputs(msg(MSG_USAGE_LINK), stderr);
         goto exit;
@@ -667,10 +783,58 @@ int cmd_link(int argc, char **argv)
         goto exit;
     }
     opened = 1;
+    /* Per nome (D-131): il secondo argomento non e' un ID e il primo
+     * indica una repo, non il file di un'altra repo locale. */
+    str_addf(&cwd, "%s/%s", str_cstr(&repo.top), str_cstr(&repo.prefix));
+    if (!remote && remote_arg_is_repo(str_cstr(&cwd), argv[first])) {
+        remote = 1;
+        by_name = 1;
+    }
+    if (npos > (remote ? 3 : 2)) {
+        msg_error(MSG_ERR_TOO_MANY_ARGS);
+        fputs(msg(MSG_USAGE_LINK), stderr);
+        rc = GS_EXIT_USAGE;
+        goto exit;
+    }
+    if (by_name && (o.from_copy != 0U)) {
+        msg_error(MSG_ERR_LINK_NAME_FROM_COPY);
+        rc = GS_EXIT_USAGE;
+        goto exit;
+    }
+    has_dest = (npos == (remote ? 3 : 2));
     rc = GS_EXIT_ERROR;
 
     /* --- sorgente ----------------------------------------------------- */
-    if (remote) {
+    if (by_name) {
+        if (named_source(&repo, &batch, argv[first],
+                         (npos >= 2) ? argv[first + 1] : NULL, &src, &name, uuid,
+                         &want) != GS_EXIT_OK) {
+            goto exit;
+        }
+        /* Se .gitshared dice gia' una nascita (un clone), deve essere
+         * quella della catena. */
+        e = repo_find_id(&repo, uuid);
+        if ((e != NULL) && e->in_gitshared && !shared_birth_is_zero(e->birth)) {
+            oid_to_hex(&want, hex);
+            if (strcmp(hex, e->birth) != 0) {
+                msg_error(MSG_ERR_LINK_BIRTH_DIFFERS, str_cstr(&e->path), e->birth);
+                str_reset(&text);
+                peers_incoming_ref(&text, uuid, 0U);
+                str_addz(&paths, str_cstr(&text));
+                (void)git_delete_refs(&paths);
+                str_reset(&paths);
+                goto exit;
+            }
+        }
+        str_add(&id, uuid);
+        if (npos >= 2) {
+            str_add(&second, argv[first + 1]);
+        } else {
+            oid_to_hex(&want, hex);
+            str_addf(&second, "%s%s", uuid, hex);
+        }
+    } else if (remote) {
+        str_add(&second, argv[first + 1]);
         /* Un file gia' collegato non si tocca: il fetch sovrascriverebbe
          * la ref temporanea di un link in attesa. */
         e = repo_find_id(&repo, uuid);
@@ -709,7 +873,7 @@ int cmd_link(int argc, char **argv)
     }
 
     /* --- destinazione (D-028) ----------------------------------------- */
-    if (npos == (remote ? 3 : 2)) {
+    if (has_dest) {
         if (!cmd_repo_path(&repo, argv[argc - 1], &dest) ||
             (strchr(argv[argc - 1], '\n') != NULL)) {
             msg_error(MSG_ERR_DEST_PATH, argv[argc - 1]);
@@ -721,7 +885,7 @@ int cmd_link(int argc, char **argv)
         if (!name_is_simple(str_cstr(&name)) ||
             !path_join_norm("", str_cstr(&name), &dest)) {
             msg_error(MSG_ERR_LINK_NAME_UNSAFE, str_cstr(&name), argv[first],
-                      argv[first + 1]);
+                      str_cstr(&second));
             goto exit;
         }
     } else {
@@ -736,7 +900,7 @@ int cmd_link(int argc, char **argv)
     if (relink) {
         /* Ri-aggancio: vale la sezione che c'e' (nome e path locali). Il
          * file non si tocca mai: -f, --merge e --adopt non c'entrano. */
-        if ((npos == (remote ? 3 : 2)) && !str_eq(&e->path, str_cstr(&dest))) {
+        if (has_dest && !str_eq(&e->path, str_cstr(&dest))) {
             msg_error(MSG_ERR_RELINK_PATH, str_cstr(&e->name),
                       str_cstr(&e->path));
             goto exit;
@@ -1034,6 +1198,8 @@ exit:
     }
     source_free(&src);
     str_free(&old.name);
+    str_free(&second);
+    str_free(&cwd);
     str_free(&paths);
     str_free(&text);
     str_free(&peers);

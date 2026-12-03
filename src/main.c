@@ -45,6 +45,7 @@ static const CmdDef_t commands[] = {
     { "lang", cmd_lang, MSG_USAGE_LANG, 0 },
     { "link", cmd_link, MSG_USAGE_LINK, 0 },
     { "log", cmd_log, MSG_USAGE_LOG, 0 },
+    { "ls", cmd_ls, MSG_USAGE_LS, 0 },
     { "mv", cmd_mv, MSG_USAGE_MV, 0 },
     { "prune", cmd_prune, MSG_USAGE_PRUNE, 0 },
     { "publish", cmd_publish, MSG_USAGE_PUBLISH, 0 },
