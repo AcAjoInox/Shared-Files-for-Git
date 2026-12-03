@@ -89,6 +89,16 @@ eGsErr_t cmd_write_gitshared(const Repo_t *r, const char *name,
                              const char *path);
 
 /*
+ * shared.<name>.<key> = <value> in .gitshared, come "git config -f
+ * .gitshared" ma senza processi nelle forme che scrive git (riga della
+ * chiave riscritta, aggiunta in fondo alla sezione, o sezione nuova). Un
+ * lock gia' presente: errore con il messaggio. In caso di errore
+ * .gitshared resta com'era.
+ */
+eGsErr_t cmd_gitshared_set(const Repo_t *r, const char *name, const char *key,
+                           const char *value);
+
+/*
  * Toglie la sezione [shared "<name>"] da .gitshared; se non resta nessuna
  * sezione, toglie il file. Poi lo mette in staging (anche la
  * cancellazione). Usata da unlink e da link --adopt.

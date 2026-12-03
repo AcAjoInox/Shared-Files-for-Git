@@ -73,11 +73,8 @@ static int gitshared_clean(const Repo_t *r, GitBatch_t *b)
 static void record_birth(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
                          const Oid_t *v)
 {
-    const char *args[] = { "config", "-f", NULL, NULL, NULL, NULL };
     const char *label = str_cstr(&e->path);
     char hex[OID_HEX_SIZE];
-    Str_t file = STR_INIT;
-    Str_t key = STR_INIT;
     Str_t text = STR_INIT;
     Str_t paths = STR_INIT;
     int clean;
@@ -89,12 +86,7 @@ static void record_birth(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     /* Prima di scrivere: dopo, .gitshared e' modificato per forza. */
     clean = (r->branch.len > 0U) && !cmd_repo_busy(r) && gitshared_clean(r, b);
     oid_to_hex(v, hex);
-    str_addf(&file, "%s/.gitshared", str_cstr(&r->top));
-    str_addf(&key, "shared.%s.birth", str_cstr(&e->name));
-    args[2] = str_cstr(&file);
-    args[3] = str_cstr(&key);
-    args[4] = hex;
-    if (git_run(args, 0U, NULL) != GS_OK) {
+    if (cmd_gitshared_set(r, str_cstr(&e->name), "birth", hex) != GS_OK) {
         msg_warning(MSG_WARN_BIRTH_NOT_WRITTEN, label);
         goto exit;
     }
@@ -112,8 +104,6 @@ static void record_birth(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
 exit:
     str_free(&paths);
     str_free(&text);
-    str_free(&key);
-    str_free(&file);
 }
 
 /*

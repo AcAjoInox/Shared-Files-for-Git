@@ -156,4 +156,60 @@ expect_ok "link in una cartella: byte per byte come git config" cmp -s .gitshare
 expect_eq "link in una cartella: path riletto" \
 	"$(git config -f .gitshared 'shared.con spazio.h.path')" "sotto dir/ è qui.h"
 
+# --- una chiave riscritta: la nascita del primo push, come git config ------------
+# cmd_gitshared_set riscrive la riga della chiave nella sua sezione; il
+# riferimento e' git config sulla stessa copia di partenza.
+git config --global shared.heir false
+git init -q --bare -b main "$TRASH/srv.git"
+make_repo P
+cd "$TRASH/P" || exit 1
+git remote add origin "$TRASH/srv.git"
+put o.txt o
+for n in uno.h "due con spazi.h" "tre#;.h" quattro.h; do
+	crea "$n"
+	git shared set -c -- "$n" >/dev/null
+done
+git config -f .gitshared altro.x "$(printf 'riga')"
+
+# prova_push <descrizione> <path>: primo push del path, poi i controlli
+prova_push() {
+	cp .gitshared "$TRASH/.prima"
+	run git shared push origin -- "$2"
+	expect_rc "$1: push, codice 0" 0
+	_b=$(git config -f .gitshared "shared.$2.birth")
+	expect_ok "$1: nascita scritta" test "$_b" != "$(git config -f "$TRASH/.prima" "shared.$2.birth")"
+	cp "$TRASH/.prima" "$TRASH/.atteso"
+	git config -f "$TRASH/.atteso" "shared.$2.birth" "$_b"
+	if cmp -s .gitshared "$TRASH/.atteso"; then
+		ok "$1: byte per byte come git config"
+	else
+		not_ok "$1: byte per byte come git config" \
+			"prodotto: $(od -c .gitshared | tail -n 8 | tr '\n' '|')" \
+			"atteso:   $(od -c "$TRASH/.atteso" | tail -n 8 | tr '\n' '|')"
+	fi
+}
+
+git add .gitshared
+git commit -q -m altro
+prova_push "chiave nella prima sezione" uno.h
+
+# Un commento nella sezione e tutto il file in CRLF
+sed -i 's/^\[shared "due con spazi.h"\]$/&\n# una nota/' .gitshared
+sed -i 's/$/\r/' .gitshared
+git -c core.autocrlf=false commit -q -a -m "commento e CRLF"
+prova_push "chiave in mezzo, commento, CRLF" "due con spazi.h"
+
+# La sezione in fondo e il file senza a capo finale
+sed -i 's/\r$//' .gitshared
+grep -v '^\[altro\]\|^	x = ' .gitshared >"$TRASH/.senza" && mv "$TRASH/.senza" .gitshared
+printf '[altro]\n\tx = riga\n' >"$TRASH/.coda"
+printf '%s' "$(cat .gitshared)" >"$TRASH/.senza" && mv "$TRASH/.senza" .gitshared
+git commit -q -a -m "senza a capo finale"
+grep -q '"quattro.h"' .gitshared && prova_push "chiave nell'ultima sezione, senza a capo finale" quattro.h
+
+# Una riga continuata in un'altra sezione: si ripiega su git config
+printf '\n[altro]\n\tx = una \\\n\triga\n' >>.gitshared
+git commit -q -a -m "riga continuata"
+prova_push "riga continuata altrove: ripiego su git config" "tre#;.h"
+
 done_testing
