@@ -39,6 +39,13 @@ GIT_COMMITTER_EMAIL="committer@example.com"
 export HOME GIT_CONFIG_NOSYSTEM GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL \
 	GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 
+# Niente manutenzione automatica di git: dopo ogni commit e ogni fetch git
+# lancerebbe "git maintenance run --auto", un processo in piu' (~30 ms su
+# Windows, ~4% dei processi della suite) che in repo di prova non serve
+# mai. Scritto nel file, senza un processo git. Chi la vuole (t0029) la
+# riaccende con git config --global maintenance.auto true.
+printf '[maintenance]\n\tauto = false\n' >"$HOME/.gitconfig"
+
 n_test=0
 n_fail=0
 

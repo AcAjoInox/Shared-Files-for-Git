@@ -6,6 +6,7 @@
 #   make test       compila ed esegue i test in test/ (serve sh: Git Bash),
 #                   JOBS alla volta: di default meta' dei processori,
 #                   make test JOBS=1 per uno alla volta
+#                   make test T="t0009 0024" solo quei file (sviluppo)
 #   make test-uso   test d'uso in test/uso/: l'utente che usa i comandi e
 #                   legge status (GS_GITHUB_BASE=... anche su GitHub)
 #   make doc        pagina HTML e man page di "git shared --help"
@@ -178,7 +179,7 @@ ifdef CMD_SHELL
 	@echo make test richiede sh: lanciarlo da Git Bash
 	@exit 1
 else
-	sh test/run.sh
+	sh test/run.sh $(T)
 endif
 
 test-uso: $(BIN) $(MAPS_BIN)

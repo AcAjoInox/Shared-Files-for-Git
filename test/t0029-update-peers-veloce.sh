@@ -8,6 +8,10 @@
 
 . "$(dirname "$0")/lib.sh"
 
+# La manutenzione automatica di git come per l'utente: il commit nei peer
+# deve spegnerla da se' (fastpeer.c), ed e' quello che si verifica.
+git config --global maintenance.auto true
+
 tip() {
 	git -C "$TRASH/$1" rev-parse -q --verify "refs/shared/$ID"
 }

@@ -2,3 +2,4 @@ report/
 build/
 *-test
 test/uso/
+test/prestazioni/

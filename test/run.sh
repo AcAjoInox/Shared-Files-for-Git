@@ -1,10 +1,13 @@
 #!/bin/sh
-# run.sh - esegue tutti i test t[0-9]*.sh, JOBS alla volta, e riassume
+# run.sh - esegue i test t[0-9]*.sh, JOBS alla volta, e riassume
 # l'esito.
 #
-#   sh test/run.sh              JOBS = meta' dei processori logici
+#   sh test/run.sh              tutti; JOBS = meta' dei processori logici
 #   JOBS=1 sh test/run.sh       uno alla volta, come prima
 #   make test JOBS=4
+#   sh test/run.sh t0009 0024   solo i file indicati (inizio del nome, con
+#   make test T="t0009 0024"    o senza la t): per lo sviluppo; la suite
+#                               completa prima di un commit
 #
 # I file sono indipendenti (ognuno nella sua cartella temporanea, lib.sh):
 # girano in processi separati, il sistema li distribuisce sui core. Il
@@ -28,16 +31,34 @@ case "$JOBS" in
 esac
 [ "$JOBS" -ge 1 ] || JOBS=1
 
+# File da eseguire: tutti, oppure quelli che cominciano con un argomento
+# (t0009, 0009, t0009-merge.sh, test/t0009-merge.sh).
+if [ $# -eq 0 ]; then
+	FILES=$(ls t[0-9]*.sh)
+else
+	FILES=
+	for a in "$@"; do
+		a=${a##*/}
+		a=${a%.sh}
+		case "$a" in t*) ;; *) a="t$a" ;; esac
+		m=$(ls "$a"*.sh 2>/dev/null)
+		[ -n "$m" ] || { echo "nessun test comincia con $a"; exit 1; }
+		FILES="$FILES $m"
+	done
+	FILES=$(printf '%s\n' $FILES | sort -u)
+fi
+
 LOGS=$(mktemp -d "${TMPDIR:-/tmp}/git-shared-run.XXXXXX") || exit 1
 trap 'rm -rf "$LOGS"' EXIT
 
 # Versione di git provata (matrice di D-032): quella che il PATH trova,
 # es. PATH="$HOME/git-latest/bin:$PATH" make test
 echo "# $(git --version) ($(uname -s)), $JOBS alla volta"
+[ $# -eq 0 ] || echo "# solo:" $FILES
 start=$(date +%s)
 
 # Piu' righe prima. Ogni file: log, codice di uscita, riga di avanzamento.
-for t in t[0-9]*.sh; do
+for t in $FILES; do
 	echo "$(wc -l <"$t") $t"
 done | sort -rn | awk '{ print $2 }' |
 	xargs -P "$JOBS" -n 1 sh -c '
@@ -49,7 +70,7 @@ done | sort -rn | awk '{ print $2 }' |
 		echo "# $esito $1 ($(( $(date +%s) - s )) s)"' "$LOGS"
 
 failed=""
-for t in t[0-9]*.sh; do
+for t in $FILES; do
 	echo "# --- $t"
 	cat "$LOGS/$t.log" 2>/dev/null
 	[ "$(cat "$LOGS/$t.rc" 2>/dev/null)" = 0 ] || failed="$failed $t"
@@ -57,7 +78,11 @@ done
 
 echo "# $(( $(date +%s) - start )) s"
 if [ -z "$failed" ]; then
-	echo "# tutti i test passati"
+	if [ $# -eq 0 ]; then
+		echo "# tutti i test passati"
+	else
+		echo "# passati i $(echo $FILES | wc -w | tr -d ' ') file scelti (non la suite completa)"
+	fi
 else
 	echo "# falliti:$failed"
 	exit 1
