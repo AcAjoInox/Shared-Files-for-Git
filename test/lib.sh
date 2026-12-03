@@ -78,13 +78,38 @@ has_exec_bit() {
 	! [ -x "$TRASH/.exec" ]
 }
 
+nl='
+'
+cr=$(printf '\r')
+
+# read_file <file>: il contenuto del file in $_rf, come $(cat <file>)
+# (senza gli a capo finali), ma senza processi: in MSYS ogni $(...) con
+# un comando esterno e' un fork emulato. Come $(...) della bash di Git for
+# Windows toglie il \r prima di ogni a capo: su Windows il programma scrive
+# CRLF. Per output di testo: i byte NUL non sono garantiti.
+read_file() {
+	_rf=
+	while IFS= read -r _rf_l; do
+		_rf=$_rf${_rf_l%"$cr"}$nl
+	done <"$1"
+	_rf=$_rf$_rf_l
+	while :; do
+		case $_rf in
+		*"$nl") _rf=${_rf%"$nl"} ;;
+		*) break ;;
+		esac
+	done
+}
+
 # run <comando...>: esegue e salva codice di uscita, stdout e stderr
 # in $RC, $OUT, $ERR.
 run() {
 	"$@" >"$TRASH/.out" 2>"$TRASH/.err"
 	RC=$?
-	OUT=$(cat "$TRASH/.out")
-	ERR=$(cat "$TRASH/.err")
+	read_file "$TRASH/.out"
+	OUT=$_rf
+	read_file "$TRASH/.err"
+	ERR=$_rf
 }
 
 # expect_rc <descrizione> <codice atteso>
