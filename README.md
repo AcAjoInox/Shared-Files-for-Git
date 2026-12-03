@@ -411,6 +411,37 @@ It changes nothing, here or in the other repositories: it only reads, with `git 
 
 `maps` is a separate program, `git-shared-maps`, installed next to `git-shared`: when `git-shared` has no such command, `git shared <name>` runs `git-shared-<name>` from the `PATH`, as git does with `git-<name>`. The core does not know about it. Its page: `git shared maps --help`.
 
+## Performance
+
+Measured on Windows 11 with git 2.56.1, where starting a process costs the most: `git --version` alone takes about 30 ms. Each figure is the median of 7 runs, the best one recorded so far (December 2026), on a machine with nothing else running; from one run to the next the times move by 25–30%.
+
+| Command | Scenario | Time |
+|---|---|---|
+| `git shared status` | 1 shared file, aligned | 82 ms |
+| `git shared status` | 20 shared files | 130 ms |
+| `git shared status` | a file shared with 32 peers | 89 ms |
+| `git shared status --peers` | 32 peers | 96 ms |
+| `git shared status` | repository with 100,000 commits | 95–140 ms |
+| `git shared publish` | to 32 peers | 171 ms |
+| `git shared update -c` | one new version from a peer | 223 ms |
+| `git shared update -c` | with a clean merge | 343 ms |
+| `git shared update --peers` | 32 peers to update | 902 ms |
+| `git shared update --peers` | 32 peers already aligned | 143 ms |
+
+`status` does not read the history of the project, so it does not slow down as the repository grows.
+
+Remote (beta), measured against a repository on the same disk: it is the work of git shared, without the network.
+
+| Command | Time |
+|---|---|
+| `git shared status` (file with a creator, no network) | 122 ms |
+| `git shared status --remote` | 233 ms |
+| `git shared push` (one version) | 463 ms |
+| `git shared pull -c` (one version) | 517 ms |
+| `git shared link -c <url> <id>` | 692 ms |
+
+Towards GitHub add the network: a command that uses it took 2 to 7 seconds in our trials, as a `git fetch` or `git push` does. Only `push`, `pull`, `status --remote`, `link <url>`, `ls` and `crown` use the network; everything else stays local. Not measured yet: Linux and macOS, and files with signatures.
+
 ## Limits of Shared Files for Git
 
 - At most 32 local peers per file.

@@ -409,6 +409,37 @@ Non cambia nulla, né qui né nelle altre repo: legge soltanto, con `git shared 
 
 `maps` è un programma a parte, `git-shared-maps`, installato accanto a `git-shared`: se `git-shared` non ha un comando, `git shared <nome>` lancia `git-shared-<nome>` dal `PATH`, come fa git con `git-<nome>`. Il core non lo conosce. La sua pagina: `git shared maps --help`.
 
+## Prestazioni
+
+Misurate su Windows 11 con git 2.56.1, dove avviare un processo costa di più: `git --version` da solo impiega circa 30 ms. Ogni valore è la mediana di 7 esecuzioni, la migliore registrata finora (dicembre 2026), su una macchina senza altro in esecuzione; da un giro all'altro i tempi cambiano del 25–30%.
+
+| Comando | Scenario | Tempo |
+|---|---|---|
+| `git shared status` | 1 file shared, allineato | 82 ms |
+| `git shared status` | 20 file shared | 130 ms |
+| `git shared status` | un file condiviso con 32 peer | 89 ms |
+| `git shared status --peers` | 32 peer | 96 ms |
+| `git shared status` | repository con 100.000 commit | 95–140 ms |
+| `git shared publish` | verso 32 peer | 171 ms |
+| `git shared update -c` | una versione nuova da un peer | 223 ms |
+| `git shared update -c` | con un'unione pulita | 343 ms |
+| `git shared update --peers` | 32 peer da aggiornare | 902 ms |
+| `git shared update --peers` | 32 peer già allineati | 143 ms |
+
+`status` non legge la storia del progetto, quindi non rallenta quando la repository cresce.
+
+Remoto (beta), misurato verso una repository sullo stesso disco: è il lavoro di git shared, senza la rete.
+
+| Comando | Tempo |
+|---|---|
+| `git shared status` (file con un creatore, senza rete) | 122 ms |
+| `git shared status --remote` | 233 ms |
+| `git shared push` (una versione) | 463 ms |
+| `git shared pull -c` (una versione) | 517 ms |
+| `git shared link -c <url> <id>` | 692 ms |
+
+Verso GitHub si aggiunge la rete: nelle nostre prove un comando che la usa ha impiegato da 2 a 7 secondi, come un `git fetch` o un `git push`. Usano la rete solo `push`, `pull`, `status --remote`, `link <url>`, `ls` e `crown`; tutto il resto resta locale. Non ancora misurati: Linux e macOS, e i file con le firme.
+
 ## Limiti di Shared Files for Git
 
 - Al massimo 32 peer locali per file.
