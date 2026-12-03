@@ -240,16 +240,32 @@ eGsErr_t git_delete_refs(const Str_t *refs)
 
 /* ---- Interrogazioni in serie ------------------------------------------- */
 
+/*
+ * Il cat-file parte alla prima domanda, non all'apertura: i comandi che non
+ * ne fanno (status senza file shared, gli hook dove nessun file e' attivo,
+ * gli errori) non pagano il processo. Aprirlo piu' tardi lo rende solo piu'
+ * recente: chi cambia l'index lo riapre comunque (refresh).
+ */
 eGsErr_t git_batch_open(GitBatch_t *b)
+{
+    str_init(&b->line);
+    b->size = 0UL;
+    b->started = 0;
+    return GS_OK;
+}
+
+/* Avvia il cat-file se non e' ancora partito. 0 se non parte. */
+static int batch_start(GitBatch_t *b)
 {
     static const char *const args[] = {
         "cat-file", "--batch-check=%(objecttype) %(objectname) %(objectsize)",
         NULL
     };
 
-    str_init(&b->line);
-    b->size = 0UL;
-    return git_start(&b->p, args, PROC_STDIN_PIPE);
+    if ((b->started == 0) && (git_start(&b->p, args, PROC_STDIN_PIPE) == GS_OK)) {
+        b->started = 1;
+    }
+    return b->started;
 }
 
 eGitObj_t git_batch_query(GitBatch_t *b, const char *name, Oid_t *oid)
@@ -273,7 +289,8 @@ eGitObj_t git_batch_query(GitBatch_t *b, const char *name, Oid_t *oid)
     b->size = 0UL;
     /* cat-file svuota il proprio output a ogni risposta: domanda, fflush,
      * risposta, senza rischio di blocco (proc.h). */
-    if ((fputs(name, b->p.in) < 0) || (fputc('\n', b->p.in) == EOF) ||
+    if (!batch_start(b) ||
+        (fputs(name, b->p.in) < 0) || (fputc('\n', b->p.in) == EOF) ||
         (fflush(b->p.in) != 0) || (proc_read(&b->p, '\n', &b->line) == 0)) {
         goto exit;
     }
@@ -312,6 +329,9 @@ void git_batch_close(GitBatch_t *b)
 {
     int code = 0;
 
-    (void)proc_finish(&b->p, &code);
+    if (b->started != 0) {
+        (void)proc_finish(&b->p, &code);
+        b->started = 0;
+    }
     str_free(&b->line);
 }

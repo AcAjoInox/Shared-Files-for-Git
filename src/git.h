@@ -88,6 +88,7 @@ typedef struct {
     Str_t line;
     unsigned long size; /* dimensione dell'oggetto dell'ultima domanda; 0 se
                          * mancava */
+    int started;        /* cat-file avviato: lo fa la prima domanda */
 } GitBatch_t;
 
 eGsErr_t git_batch_open(GitBatch_t *b);

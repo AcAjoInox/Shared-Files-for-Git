@@ -4,9 +4,11 @@
 #include "shared.h"
 
 #include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfgtext.h"
 #include "chain.h"
 #include "mem.h"
 #include "merge.h"
@@ -574,6 +576,80 @@ static void parse_local_rec(Repo_t *r, const char *rec)
     }
 }
 
+/* Lettura in C di .gitshared (D-138): ogni chiave della sezione "shared"
+ * diventa il record che darebbe "git config -z --get-regexp ^shared\.":
+ * "shared.<sotto>.<chiave>\n<valore>", senza "\n<valore>" per una chiave
+ * senza "=" (che parse_gitshared_rec scarta, come con git). */
+typedef struct {
+    Repo_t *r;
+    int with_branches;
+    Str_t rec;
+} GsLoad_t;
+
+static void gitshared_key_fn(void *ctx, const char *sect, const char *sub,
+                             const char *key, const char *val)
+{
+    GsLoad_t *l = ctx;
+
+    if (strcmp(sect, "shared") != 0) {
+        return; /* altre sezioni (include, ...): git config -f non le segue */
+    }
+    str_reset(&l->rec);
+    str_add(&l->rec, "shared.");
+    if (sub != NULL) {
+        str_add(&l->rec, sub);
+        str_addch(&l->rec, '.');
+    }
+    str_add(&l->rec, key);
+    if (val != NULL) {
+        str_addch(&l->rec, '\n');
+        str_add(&l->rec, val);
+    }
+    parse_gitshared_rec(l->r, str_cstr(&l->rec), l->with_branches);
+}
+
+/*
+ * Il file in C: 1 se letto (anche se non c'e': nessuna chiave, come git),
+ * 0 se il parser rinuncia e serve git config. Il parser puo' rinunciare a
+ * meta' file, dopo aver gia' passato delle chiavi: per non lasciare voci
+ * che il ripiego aggiungerebbe di nuovo, la prima lettura va in una repo di
+ * prova, e solo se tutto torna il testo si rilegge nella repo vera
+ * (microsecondi, nessun processo).
+ */
+static int gitshared_read_c(Repo_t *r, const char *path, int with_branches)
+{
+    char buf[4096];
+    FILE *f = sys_fopen(path, "rb");
+    Str_t text = STR_INIT;
+    GsLoad_t l;
+    Repo_t tmp = REPO_INIT;
+    size_t got;
+    int ok;
+
+    if (f == NULL) {
+        return !sys_is_dir(path); /* assente: nessuna chiave, come git */
+    }
+    while ((got = fread(buf, 1U, sizeof buf, f)) > 0U) {
+        str_addn(&text, buf, got);
+    }
+    ok = !ferror(f);
+    (void)fclose(f);
+    /* Un byte nullo non e' testo: lo giudica git config. */
+    ok = ok && ((text.len == 0U) || (memchr(text.buf, '\0', text.len) == NULL));
+    l.with_branches = with_branches;
+    str_init(&l.rec);
+    l.r = &tmp;
+    ok = ok && cfg_text_parse(&text, gitshared_key_fn, &l);
+    if (ok) {
+        l.r = r;
+        ok = cfg_text_parse(&text, gitshared_key_fn, &l);
+    }
+    repo_close(&tmp);
+    str_free(&l.rec);
+    str_free(&text);
+    return ok;
+}
+
 eGsErr_t repo_load_gitshared(Repo_t *r, const char *src, int is_blob,
                              int with_branches)
 {
@@ -583,8 +659,14 @@ eGsErr_t repo_load_gitshared(Repo_t *r, const char *src, int is_blob,
     Proc_t p;
     int code = 0;
     size_t i;
-    eGsErr_t err;
+    eGsErr_t err = GS_OK;
 
+    /* Il file del working tree si legge in C, senza processi (D-138); un
+     * blob, o un file che il parser non tratta con sicurezza, con git
+     * config come prima. */
+    if (!is_blob && gitshared_read_c(r, src, with_branches)) {
+        goto checks;
+    }
     args[2] = is_blob ? "--blob" : "-f";
     args[3] = src;
     err = git_start(&p, args, is_blob ? PROC_STDERR_NULL : 0U);
@@ -600,6 +682,8 @@ eGsErr_t repo_load_gitshared(Repo_t *r, const char *src, int is_blob,
     if ((err == GS_OK) && (code > 1) && !is_blob) {
         err = GS_ERR_FORMAT;
     }
+
+checks:
     for (i = 0U; i < r->n; i++) {
         if (r->v[i].in_gitshared) {
             /* una nascita della lunghezza sbagliata per questa repo non vale
