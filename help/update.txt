@@ -24,6 +24,13 @@ DESCRIPTION
     overwritten: update stops, unless -f is given. A version applied by
     an earlier update and not committed yet is not a change of yours.
 
+    To see what the version just received changes, before committing
+    it: the version is in the index, so
+        git diff --cached -- <file>
+    compares it with the last commit. After a clean merge it shows
+    what the merge adds to your version. After -c or -m the version is
+    already committed: 'git show -- <file>'.
+
     Merging. If you changed the file on an older version, or two peers
     published without seeing each other, update merges the versions as
     git merge does. After a clean merge the file is "applied, to

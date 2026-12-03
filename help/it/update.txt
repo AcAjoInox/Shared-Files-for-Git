@@ -23,6 +23,13 @@ DESCRIZIONE
     sovrascritte: update si ferma, salvo -f. Una versione applicata da un
     update precedente e non ancora committata non e' una tua modifica.
 
+    Per vedere cosa cambia la versione appena ricevuta, prima di
+    committarla: la versione e' nell'index, quindi
+        git diff --cached -- <file>
+    la confronta con l'ultimo commit. Dopo un'unione pulita mostra cosa
+    l'unione aggiunge alla tua versione. Dopo -c o -m la versione e'
+    gia' committata: 'git show -- <file>'.
+
     Unione. Se hai modificato il file su una versione vecchia, o due peer
     hanno pubblicato senza vedersi, update unisce le versioni come
     git merge. Dopo un'unione pulita il file e' "applied, to commit":
