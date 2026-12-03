@@ -7,8 +7,8 @@
  *
  * La nascita (D-130) e' l'oid della versione con cui il file e' entrato in
  * remoto, la prima con la voce "creator": con l'UUID forma l'ID firmato
- * "<uuid>:<nascita>". Zero (null OID) = non ancora nota: vale quella della
- * catena locale.
+ * "<uuid><nascita>", attaccati. Zero (null OID) = non ancora nota: vale
+ * quella della catena locale.
  */
 #ifndef GS_SHARED_H
 #define GS_SHARED_H
@@ -144,12 +144,22 @@ typedef struct {
 int shared_branches_gone(BranchNames_t *bn, const SharedEntry_t *e, Str_t *list);
 void branchnames_free(BranchNames_t *bn);
 
-/* 1 se s e' un ID valido: 32 cifre esadecimali minuscole (D-006). */
-int shared_id_is_valid(const char *s);
+/* Un argomento letto come ID (D-130). */
+typedef enum {
+    SHARED_ARG_NOT_ID = 0, /* non comincia con un UUID: un path, un nome */
+    SHARED_ARG_UUID,       /* solo l'UUID */
+    SHARED_ARG_SIGNED,     /* l'ID firmato */
+    SHARED_ARG_BAD         /* un UUID seguito da altro che non e' una nascita */
+} eSharedArg_t;
 
-/* 1 se s e' una nascita valida (D-130): 40 o 64 cifre esadecimali
- * minuscole, zero compreso. */
-int shared_birth_is_valid(const char *s);
+/* Legge s come ID (D-130). L'ID firmato e' l'UUID seguito dalla nascita,
+ * senza separatore: GS_ID_HEX_LEN + 40 cifre esadecimali minuscole (SHA-1)
+ * o GS_ID_HEX_LEN + 64 (SHA-256). Le lunghezze sono fisse: l'UUID sono le
+ * prime GS_ID_HEX_LEN cifre, la nascita il resto. Se s non e' NOT_ID
+ * copia l'UUID in uuid; con SHARED_ARG_SIGNED *birth punta alla nascita
+ * dentro s (zero compreso: lo rifiuta chi chiama). */
+eSharedArg_t shared_split_id(const char *s, char uuid[GS_ID_HEX_LEN + 1U],
+                             const char **birth);
 
 /* 1 se s e' la nascita zero (solo cifre 0) o vuota. */
 int shared_birth_is_zero(const char *s);

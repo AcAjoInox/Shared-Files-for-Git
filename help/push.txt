@@ -20,7 +20,7 @@ DESCRIPTION
     creator of the file: a new version, with the same content as the
     latest one, records its URL and is pushed there. The local peers
     receive it as any other version. That version is the birth of the
-    file: with the ID it makes the signed ID <uuid>:<birth> that
+    file: with the ID it makes the signed ID <uuid><birth> that
     'git shared status' shows. push writes the birth in .gitshared and
     commits .gitshared alone, as 'set -c' does: what you have staged
     stays out. If it cannot commit (a merge or rebase in progress, a

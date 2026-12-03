@@ -20,7 +20,7 @@ DESCRIZIONE
     creatore del file: una versione nuova, con lo stesso contenuto
     dell'ultima, ne registra l'URL e viene inviata li'. I peer locali la
     ricevono come ogni altra versione. Quella versione e' la nascita del
-    file: con l'ID forma l'ID firmato <uuid>:<nascita> che
+    file: con l'ID forma l'ID firmato <uuid><nascita> che
     'git shared status' mostra. push scrive la nascita in .gitshared e
     committa il solo .gitshared, come 'set -c': cio' che hai in staging
     resta fuori. Se non puo' committare (un merge o un rebase in corso,

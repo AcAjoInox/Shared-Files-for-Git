@@ -42,14 +42,14 @@ expect_eq "la nascita ricordata in .git/config" "$(git config "shared.$ID.birth"
 expect_eq "il branch non va sul remoto" "$(git --git-dir="$TRASH/A.git" rev-parse -q --verify refs/heads/main)" ""
 run git shared status
 expect_no_out "status: nessun promemoria" "not committed yet"
-expect_out "status: l'ID firmato" "    id     $ID:$B"
+expect_out "status: l'ID firmato" "    id     $ID$B"
 
 # Un altro branch, fermo a prima della nascita: zero, vale la catena.
 git stash -q
 git checkout -q -b vecchio "$H0"
 expect_eq "altro branch: nascita zero" "$(birth_at HEAD)" "$zero"
 run git shared status
-expect_out "altro branch: l'ID firmato dalla catena" "    id     $ID:$B"
+expect_out "altro branch: l'ID firmato dalla catena" "    id     $ID$B"
 expect_no_out "altro branch: nessun promemoria" "not committed yet"
 git checkout -q main
 

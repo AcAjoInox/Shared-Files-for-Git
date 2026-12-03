@@ -8,10 +8,10 @@ SINTASSI
 
 DESCRIZIONE
     Mostra ogni file shared con path, ID, stato e cosa fare. Quando il
-    file e' in remoto, l'ID e' l'ID firmato <uuid>:<nascita>, quello da
-    dare a chi collega il file: la nascita e' la versione con cui il file
-    e' entrato nel remoto. Gli stati sono scritti in inglese, come li
-    stampa il comando:
+    file e' in remoto, l'ID e' l'ID firmato <uuid><nascita>, UUID e
+    nascita senza separatore, quello da dare a chi collega il file: la
+    nascita e' la versione con cui il file e' entrato nel remoto. Gli
+    stati sono scritti in inglese, come li stampa il comando:
 
     aligned               hai l'ultima versione: niente da fare
     new version to apply  un peer ne ha pubblicata una nuova: update
@@ -130,7 +130,7 @@ PORCELAIN
                                         absent
     name <id> <nome>                    il nome in .gitshared
     birth <id> <oid>                    la nascita: la versione con cui il
-                                        file e' entrato in remoto; con l'id
+                                        file e' entrato in remoto; <id><oid>
                                         e' l'ID firmato da dare agli altri
                                         (solo quando e' nota)
     birth-uncommitted <id>              la nascita e' in .gitshared ma non

@@ -594,10 +594,9 @@ int cmd_link(int argc, char **argv)
     char birth_hex[OID_HEX_SIZE];
     char uuid[GS_ID_HEX_LEN + 1U];
     char hex[OID_HEX_SIZE];
-    const char *colon;
-    size_t len;
+    const char *barg = NULL; /* la nascita dentro l'ID firmato */
+    eSharedArg_t kind;
     Oid_t want;       /* la nascita voluta, in remoto (D-130) */
-    int birth_arg = 0;
     uint8_t fetched = 0U;
     int first;
     int npos;
@@ -623,23 +622,16 @@ int cmd_link(int argc, char **argv)
     }
     npos = argc - first;
     /* Forma remota (D-106, D-130): il secondo argomento e' l'ID firmato
-     * <uuid>:<nascita>, o solo l'UUID per il ri-aggancio di un file la cui
-     * nascita e' gia' in .gitshared. */
+     * <uuid><nascita>, attaccati; solo l'UUID e' riconosciuto per dire
+     * che manca la nascita. */
     uuid[0] = '\0';
     want.len = 0U;
-    birth_arg = 0;
     if (npos >= 2) {
-        colon = strchr(argv[first + 1], ':');
-        len = (colon != NULL) ? (size_t)(colon - argv[first + 1]) : strlen(argv[first + 1]);
-        if (len == GS_ID_HEX_LEN) {
-            memcpy(uuid, argv[first + 1], len);
-            uuid[len] = '\0';
-            remote = shared_id_is_valid(uuid);
-            birth_arg = remote && (colon != NULL);
-        }
-        if (birth_arg &&
-            (!shared_birth_is_valid(colon + 1) || shared_birth_is_zero(colon + 1) ||
-             !oid_from_hex(&want, colon + 1, strlen(colon + 1)))) {
+        kind = shared_split_id(argv[first + 1], uuid, &barg);
+        remote = (kind != SHARED_ARG_NOT_ID);
+        if ((kind == SHARED_ARG_BAD) ||
+            ((kind == SHARED_ARG_SIGNED) &&
+             (shared_birth_is_zero(barg) || !oid_from_hex(&want, barg, strlen(barg))))) {
             msg_error(MSG_ERR_LINK_BAD_BIRTH, argv[first + 1]);
             fputs(msg(MSG_USAGE_LINK), stderr);
             goto exit;
@@ -852,7 +844,7 @@ int cmd_link(int argc, char **argv)
     }
     /* La nascita (D-130): in locale, quella della catena della sorgente,
      * che e' fidata come ogni dato locale (S-13); zero se il file e' solo
-     * locale. In remoto: la fase 3 (la coppia <uuid>:<nascita>). */
+     * locale. In remoto: quella dell'ID firmato <uuid><nascita>. */
     birth_hex[0] = '\0';
     if (remote) {
         oid_to_hex(&want, birth_hex); /* controllata da remote_source */

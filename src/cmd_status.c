@@ -100,7 +100,7 @@ static void print_entry(const Repo_t *r, const SharedEntry_t *e, eState_t st,
      * file e' gia' in remoto. */
     if (birth->len > 0U) {
         oid_to_hex(birth, hex);
-        printf("    %-6s %s:%s\n", msg(MSG_STATUS_FIELD_ID), e->id, hex);
+        printf("    %-6s %s%s\n", msg(MSG_STATUS_FIELD_ID), e->id, hex);
     } else {
         printf("    %-6s %s\n", msg(MSG_STATUS_FIELD_ID), e->id);
     }

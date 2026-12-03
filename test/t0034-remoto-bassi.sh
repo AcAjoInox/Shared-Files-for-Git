@@ -298,7 +298,7 @@ expect_rc "AB-06: nome di un remote: codice 0" 0
 expect_no_out "AB-06: nome di un remote: non e' una copia" "is a copy"
 expect_ok "AB-06: nome di un remote: ultima versione vista registrata" \
 	git config "shared.$ID.authoritySeen"
-run git shared link -c nessuno "$(shared_id o.txt 2>/dev/null || echo 0123456789abcdef0123456789abcdef):$FAKE_BIRTH"
+run git shared link -c nessuno "$(shared_id o.txt 2>/dev/null || echo 0123456789abcdef0123456789abcdef)$FAKE_BIRTH"
 expect_rc "AB-06: parola che non e' un remote: codice 1" 1
 
 # --- AB-09: iscrizione respinta perche' l'autorita' e' piu' avanti ----------------

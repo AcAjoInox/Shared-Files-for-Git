@@ -144,20 +144,27 @@ git remote add origin "$TRASH/srv/C.git"
 put c.txt c
 SRV_C=$(git remote get-url origin)
 
-run git shared link ../D "$ID_D:$FAKE_BIRTH" q.h
+run git shared link ../D "$ID_D$FAKE_BIRTH" q.h
 expect_rc "link remoto senza creatore: codice 1" 1
 expect_err "link remoto senza creatore: messaggio" "was never published to a remote"
 expect_fail "link remoto senza creatore: nessuna ref temporanea" \
 	git rev-parse -q --verify "refs/shared-incoming/$ID_D/0"
 run git shared link "$SRV_A" 0123456789abcdef0123456789abcdef
 expect_rc "link remoto senza nascita: uso (D-130)" 129
-expect_err "link remoto senza nascita: chiede l'ID firmato" "give the signed ID <uuid>:<birth>"
-run git shared link "$SRV_A" "0123456789abcdef0123456789abcdef:0000000000000000000000000000000000000000"
+expect_err "link remoto senza nascita: chiede l'ID firmato" "give the signed ID <uuid><birth>"
+run git shared link "$SRV_A" "0123456789abcdef0123456789abcdef0000000000000000000000000000000000000000"
 expect_rc "link remoto, nascita zero: uso (D-130)" 129
 run git shared link "$SRV_A" "0123456789abcdef0123456789abcdef:$FAKE_BIRTH"
+expect_rc "link remoto, UUID e nascita separati da ':': uso" 129
+expect_err "link remoto, separati da ':': lo dice" "not a valid signed ID <uuid><birth>"
+run git shared link "$SRV_A" "0123456789abcdef0123456789abcdef${FAKE_BIRTH%?}"
+expect_rc "link remoto, nascita di 39 cifre: uso" 129
+run git shared link "$SRV_A" "0123456789abcdef0123456789abcdef${FAKE_BIRTH}0"
+expect_rc "link remoto, nascita di 41 cifre: uso" 129
+run git shared link "$SRV_A" "0123456789abcdef0123456789abcdef$FAKE_BIRTH"
 expect_rc "link remoto, ID sconosciuto: codice 1" 1
 expect_err "link remoto, ID sconosciuto: messaggio" "cannot get '0123456789abcdef0123456789abcdef'"
-run git shared link "$TRASH/non-esiste.git" "$ID:$FAKE_BIRTH"
+run git shared link "$TRASH/non-esiste.git" "$ID$FAKE_BIRTH"
 expect_rc "link remoto, repo inesistente: codice 1" 1
 run git shared link "$SRV_A" "$(sid "$SRV_A" "$ID")" a b
 expect_rc "link remoto, troppi argomenti: uso" 129

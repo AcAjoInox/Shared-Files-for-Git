@@ -24,7 +24,7 @@ git shared push origin p.h >/dev/null 2>&1
 git push -q origin main 2>/dev/null
 A=$(git remote get-url origin)
 N=$(git rev-parse "refs/shared/$ID")
-SIG="$ID:$N"
+SIG="$ID$N"
 
 # Il mirror M: una copia della catena con una versione in piu' (la proposta
 # di un lettore, o un contenuto malevolo), sopra quella vera.

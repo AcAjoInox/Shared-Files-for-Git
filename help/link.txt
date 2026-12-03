@@ -7,7 +7,7 @@ SYNOPSIS
     git shared link [-c | -m <message>] [-f | --merge] [--adopt]
                     [--] <source-file> [<destination>]
     git shared link [-c | -m <message>] [-f | --merge] [--adopt]
-                    [--from-copy] [--] <url> <uuid>:<birth>
+                    [--from-copy] [--] <url> <uuid><birth>
                     [<destination>]
 
 DESCRIPTION
@@ -45,13 +45,14 @@ DESCRIPTION
     file is not touched, and the link works at once, without a commit.
 
 REMOTE (BETA)
-    With <url> <uuid>:<birth> you link a file shared through a remote
+    With <url> <uuid><birth> you link a file shared through a remote
     (see 'git shared push --help'): <url> is its creator, or a
     repository that has a copy, also as the name of a remote of this
     repository or as a path relative to the current folder;
-    <uuid>:<birth> is the signed ID of the file, which
-    'git shared status' shows in every repository that uses it. The
-    birth is the version with which the file entered the remote: the
+    <uuid><birth> is the signed ID of the file, the UUID followed by the
+    birth with no separator (72 hexadecimal digits, 96 with SHA-256),
+    which 'git shared status' shows in every repository that uses it.
+    The birth is the version with which the file entered the remote: the
     chain at <url> must have it, otherwise it is another file with the
     same ID and link refuses it. Only the version chain is fetched, not
     the project. The default
@@ -102,7 +103,7 @@ EXAMPLES
     git shared link -c ../firmware-a/include/common.h
     git shared link -c ../firmware-a/include/common.h inc/common.h
     git shared link --adopt -c ../firmware-a/include/common.h
-    # $ID: the signed ID <uuid>:<birth> that 'git shared status' shows
+    # $ID: the signed ID <uuid><birth> that 'git shared status' shows
     git shared link -c https://github.com/luca/A "$ID" inc/common.h
 
 SEE ALSO

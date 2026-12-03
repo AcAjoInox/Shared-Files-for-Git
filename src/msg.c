@@ -56,13 +56,14 @@ static const char *const msg_en[] = {
         "usage: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
         "                       [--] <source-file> [<destination>]\n"
         "   or: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
-        "                       [--from-copy] [--] <url> <uuid>:<birth>\n"
+        "                       [--from-copy] [--] <url> <uuid><birth>\n"
         "                       [<destination>]\n"
         "\n"
         "    <source-file>     the shared file in the other repository\n"
-        "    <url> <uuid>:<birth>\n"
+        "    <url> <uuid><birth>\n"
         "                      a file published to a remote: its creator\n"
-        "                      (or a copy) and the signed ID of the file\n"
+        "                      (or a copy) and the signed ID of the file,\n"
+        "                      UUID and birth with no separator\n"
         "    --from-copy       from a copy, take its content as it is\n"
         "                      instead of the authority's\n"
         "    <destination>     path in this repository "
@@ -449,11 +450,11 @@ static const char *const msg_en[] = {
         "version %s from %s is not the same file (another birth): not "
         "taken",
     [MSG_ERR_LINK_NEED_BIRTH] =
-        "%s: give the signed ID <uuid>:<birth>, as 'git shared status' "
+        "%s: give the signed ID <uuid><birth>, as 'git shared status' "
         "shows it in a repository that has the file",
     [MSG_ERR_LINK_BAD_BIRTH] =
-        "%s: not a valid signed ID <uuid>:<birth> (the birth is 40 "
-        "hexadecimal digits, 64 with SHA-256, and not zero)",
+        "%s: not a valid signed ID <uuid><birth> (72 hexadecimal digits, "
+        "96 with SHA-256, with no separator; the birth is not zero)",
     [MSG_ERR_LINK_BIRTH_DIFFERS] =
         "%s: .gitshared says the birth is %s: a different file with the "
         "same ID",

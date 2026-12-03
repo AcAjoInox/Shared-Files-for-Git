@@ -1,13 +1,18 @@
 #!/bin/sh
 # t0040-nascita.sh - la nascita, fase 1 di D-130: il campo birth di
 # .gitshared (zero al set, validato), la nascita ricavata dalla catena (la
-# versione d'ingresso del creatore), l'ID firmato <uuid>:<nascita> in
+# versione d'ingresso del creatore), l'ID firmato <uuid><nascita> in
 # status e la riga birth di --porcelain, anche con SHA-256.
 
 . "$(dirname "$0")/lib.sh"
 
 ZERO40=0000000000000000000000000000000000000000
 ZERO64=$ZERO40$(printf '%024d' 0)
+
+# id_line: la riga id dell'ultimo status
+id_line() {
+	printf '%s\n' "$OUT" | grep '^    id '
+}
 
 git init -q --bare -b main "$TRASH/srv.git"
 make_repo A
@@ -21,7 +26,7 @@ ID=$(shared_id p.h)
 expect_eq "set: birth a zero in .gitshared" "$(git config -f .gitshared shared.p.h.birth)" "$ZERO40"
 run git shared status
 expect_out "solo locale: l'ID senza nascita" "    id     $ID"
-expect_no_out "solo locale: nessun ':'" "$ID:"
+expect_eq "solo locale: solo l'UUID" "$(id_line)" "    id     $ID"
 run git shared status --porcelain
 expect_no_out "solo locale, porcelain: nessuna riga birth" "birth $ID"
 
@@ -33,7 +38,8 @@ expect_fail "il genitore no" git cat-file -e "$B^:creator"
 expect_eq "il push ricorda la nascita in .git/config" "$(git config "shared.$ID.birth")" "$B"
 git config --unset "shared.$ID.birth"
 run git shared status
-expect_out "dopo il push: l'ID firmato" "    id     $ID:$B"
+expect_out "dopo il push: l'ID firmato" "    id     $ID$B"
+expect_eq "dopo il push: 72 cifre, senza separatore" "$(id_line | awk '{ print length($2) }')" 72
 expect_eq "status: la nascita, calcolata, si ricorda" "$(git config "shared.$ID.birth")" "$B"
 run git shared status --porcelain
 expect_out "dopo il push, porcelain: birth" "birth $ID $B"
@@ -44,26 +50,26 @@ git shared publish >/dev/null 2>&1
 git shared push >/dev/null 2>&1
 expect_ok "una versione dopo" test "$(git rev-parse "refs/shared/$ID")" != "$B"
 run git shared status
-expect_out "versione dopo: stessa nascita" "    id     $ID:$B"
+expect_out "versione dopo: stessa nascita" "    id     $ID$B"
 
 # --- .gitshared con la nascita scritta ------------------------------------------------
 git config -f .gitshared shared.p.h.birth "$B"
 run git shared status
-expect_out "nascita in .gitshared, uguale: l'ID firmato" "    id     $ID:$B"
+expect_out "nascita in .gitshared, uguale: l'ID firmato" "    id     $ID$B"
 
 # Non valida: la voce non vale (come un id non valido).
 git config -f .gitshared shared.p.h.birth "XYZ"
 run git shared status
-expect_no_out "nascita non valida: nessun ID firmato" "$ID:"
+expect_no_out "nascita non valida: nessun ID firmato" "$ID$B"
 git config -f .gitshared shared.p.h.birth "$ZERO64"
 run git shared status
-expect_no_out "nascita SHA-256 in una repo SHA-1: non vale" "$ID:"
+expect_no_out "nascita SHA-256 in una repo SHA-1: non vale" "$ID$B"
 git config -f .gitshared shared.p.h.birth "$ZERO40"
 
 # --- la nascita ricordata si usa senza ricalcolarla -----------------------------------
 git config "shared.$ID.birth" "$(git rev-parse HEAD)"
 run git shared status
-expect_out "nascita ricordata: si usa quella" "    id     $ID:$(git rev-parse HEAD)"
+expect_out "nascita ricordata: si usa quella" "    id     $ID$(git rev-parse HEAD)"
 git config "shared.$ID.birth" "$B"
 
 # --- due nascite nella catena: nessun ID firmato -------------------------------------
@@ -96,6 +102,7 @@ git shared push origin q.h >/dev/null 2>&1
 BS=$(git rev-parse "refs/shared/$IDS")
 expect_eq "SHA-256: nascita di 64 cifre" "${#BS}" 64
 run git shared status
-expect_out "SHA-256: l'ID firmato" "    id     $IDS:$BS"
+expect_out "SHA-256: l'ID firmato" "    id     $IDS$BS"
+expect_eq "SHA-256: 96 cifre, senza separatore" "$(id_line | awk '{ print length($2) }')" 96
 
 done_testing

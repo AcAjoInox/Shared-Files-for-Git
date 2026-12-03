@@ -9,8 +9,9 @@ SYNOPSIS
 DESCRIPTION
     Shows each shared file with its path, ID and state, and what to do.
     Once the file is in a remote, the ID is the signed ID
-    <uuid>:<birth>, the one to give to whoever links the file: the birth
-    is the version with which the file entered the remote.
+    <uuid><birth>, UUID and birth with no separator, the one to give to
+    whoever links the file: the birth is the version with which the file
+    entered the remote.
 
     First status receives the versions the peers announced: nothing is
     fetched unless there is something new, and the working tree is not
@@ -126,9 +127,9 @@ PORCELAIN
                                         absent
     name <id> <name>                    the name in .gitshared
     birth <id> <oid>                    the birth: the version with which
-                                        the file entered a remote; with the
-                                        id it is the signed ID to give to
-                                        others (only once it is known)
+                                        the file entered a remote; <id><oid>
+                                        is the signed ID to give to others
+                                        (only once it is known)
     birth-uncommitted <id>              the birth is in .gitshared but not
                                         committed yet
     birth-mismatch <id> <gitshared> <chain>

@@ -1,6 +1,6 @@
 #!/bin/sh
 # t0042-famiglia.sh - il controllo di famiglia, fase 3 di D-130: link vuole
-# l'ID firmato <uuid>:<nascita> e rifiuta una catena di un'altra nascita;
+# l'ID firmato <uuid><nascita> e rifiuta una catena di un'altra nascita;
 # il ri-aggancio dopo un clone prende la nascita da .gitshared; la
 # ricezione scarta le versioni di un'altra famiglia (una catena rifatta da
 # zero con lo stesso creatore scritto, o una seconda nascita sopra T);
@@ -41,32 +41,32 @@ N=$(git rev-parse "refs/shared/$ID")
 make_repo R
 cd "$TRASH/R" || exit 1
 put o.txt o
-run git shared link "$A" "$ID:$FAKE_BIRTH"
+run git shared link "$A" "$ID$FAKE_BIRTH"
 expect_rc "link con un'altra nascita: codice 1" 1
 expect_err "link con un'altra nascita: lo dice" "has a different file with the ID $ID (another birth)"
 expect_fail "link con un'altra nascita: niente .gitshared" test -f .gitshared
 expect_fail "link con un'altra nascita: nessuna ref temporanea" \
 	git rev-parse -q --verify "refs/shared-incoming/$ID/0"
-run git shared link -c "$A" "$ID:$N"
+run git shared link -c "$A" "$ID$N"
 expect_rc "link con l'ID firmato: codice 0" 0
 expect_eq "link: la nascita in .gitshared" "$(git config -f .gitshared shared.p.h.birth)" "$N"
 run git shared status
-expect_out "link: l'ID firmato in status" "    id     $ID:$N"
+expect_out "link: l'ID firmato in status" "    id     $ID$N"
 
 # --- ri-aggancio dopo un clone: sempre l'ID firmato ----------------------------------
 git clone -q "$TRASH/R" "$TRASH/K"
 cd "$TRASH/K" || exit 1
-run git shared link "$A" "$ID:$FAKE_BIRTH"
+run git shared link "$A" "$ID$FAKE_BIRTH"
 expect_rc "clone, nascita diversa da .gitshared: codice 1" 1
 expect_err "clone, nascita diversa: lo dice" ".gitshared says the birth is $N"
 run git shared link "$A" "$ID"
 expect_rc "clone, solo l'UUID: uso (serve l'ID firmato)" 129
-expect_err "clone, solo l'UUID: lo dice" "give the signed ID <uuid>:<birth>"
-run git shared link "$A" "$ID:$N"
+expect_err "clone, solo l'UUID: lo dice" "give the signed ID <uuid><birth>"
+run git shared link "$A" "$ID$N"
 expect_rc "clone, l'ID firmato: codice 0" 0
 run git shared status
 expect_out "clone: allineato" "aligned"
-expect_out "clone: l'ID firmato" "    id     $ID:$N"
+expect_out "clone: l'ID firmato" "    id     $ID$N"
 
 # --- ricezione: una catena rifatta da zero, stesso creatore scritto ------------------
 git init -q -b main "$TRASH/X"

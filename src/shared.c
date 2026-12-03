@@ -238,11 +238,6 @@ static int id_is_valid(const char *s, size_t len)
     return ok;
 }
 
-int shared_id_is_valid(const char *s)
-{
-    return id_is_valid(s, strlen(s));
-}
-
 /* Cifre esadecimali minuscole, lunghezza 40 (SHA-1) o 64 (SHA-256). */
 static int birth_is_valid(const char *s, size_t len)
 {
@@ -255,9 +250,29 @@ static int birth_is_valid(const char *s, size_t len)
     return ok;
 }
 
-int shared_birth_is_valid(const char *s)
+eSharedArg_t shared_split_id(const char *s, char uuid[GS_ID_HEX_LEN + 1U],
+                             const char **birth)
 {
-    return birth_is_valid(s, strlen(s));
+    eSharedArg_t k = SHARED_ARG_NOT_ID;
+    const char *b;
+
+    /* id_is_valid si ferma alla prima cifra non esadecimale, quindi anche
+     * al '\0' di una stringa piu' corta: s[GS_ID_HEX_LEN] si legge solo se
+     * le prime GS_ID_HEX_LEN sono cifre. */
+    if (id_is_valid(s, GS_ID_HEX_LEN)) {
+        memcpy(uuid, s, GS_ID_HEX_LEN);
+        uuid[GS_ID_HEX_LEN] = '\0';
+        b = &s[GS_ID_HEX_LEN];
+        if (*b == '\0') {
+            k = SHARED_ARG_UUID;
+        } else if (birth_is_valid(b, strlen(b))) {
+            *birth = b;
+            k = SHARED_ARG_SIGNED;
+        } else {
+            k = SHARED_ARG_BAD;
+        }
+    }
+    return k;
 }
 
 int shared_birth_is_zero(const char *s)

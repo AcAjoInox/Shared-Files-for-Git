@@ -170,11 +170,11 @@ Come in git, la rete si usa solo quando la chiedi: `publish`, `update` e `status
 git shared push origin common.h
 
 # Qualsiasi altra repository: collega il file dal creatore, con l'ID
-# firmato <uuid>:<nascita> (lo mostra 'git shared status' nella
+# firmato <uuid><nascita> (lo mostra 'git shared status' nella
 # repository A): la nascita e' la versione con cui il file e' entrato in
 # remoto, quindi una repository con un altro file sotto lo stesso ID si
 # rifiuta
-git shared link -c https://github.com/tu/A 0f8c3e5a9b2d4c71a6e0d9b8c7f61234:9b7d3e0c41a6e0d9b8c7f612340f8c3e5a9b2d4c inc/common.h
+git shared link -c https://github.com/tu/A 0f8c3e5a9b2d4c71a6e0d9b8c7f612349b7d3e0c41a6e0d9b8c7f612340f8c3e5a9b2d4c inc/common.h
 
 # Da qui in poi: publish in locale, poi push al creatore
 # (se puoi scriverci) e una copia al tuo remote

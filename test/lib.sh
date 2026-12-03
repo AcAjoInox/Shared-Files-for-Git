@@ -200,7 +200,7 @@ pending_field() {
 # Una nascita valida che nessuna catena ha (D-130): per le prove d'errore.
 FAKE_BIRTH=0000000000000000000000000000000000000001
 
-# sid <url|remote> <id>: l'ID firmato <id>:<nascita> del file nella repo
+# sid <url|remote> <id>: l'ID firmato <id><nascita> del file nella repo
 # all'URL (D-130): la catena scaricata in una repo d'appoggio, la nascita e'
 # la versione con "creator" il cui genitore non ce l'ha. Vuota se l'URL non
 # ha la catena.
@@ -219,7 +219,7 @@ sid() {
 			fi
 		done
 	fi
-	printf '%s:%s' "$2" "$_sid_b"
+	printf '%s%s' "$2" "$_sid_b"
 }
 
 # done_testing: piano TAP; codice di uscita 1 se un test e' fallito
