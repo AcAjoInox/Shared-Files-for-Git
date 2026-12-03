@@ -61,6 +61,12 @@ eGsErr_t chain_blobs_ref(GitBatch_t *b, const char *ref, OidList_t *out);
 eGsErr_t chain_versions_ref(GitBatch_t *b, const char *ref, OidList_t *out,
                             OidList_t *commits);
 
+/* Come chain_versions_ref, e in par1/par2 (se non NULL) i genitori di ogni
+ * versione nello stesso ordine (len 0 se mancano): il grafo per la base
+ * (D-137). Nessun processo in piu': i genitori si chiedono gia'. */
+eGsErr_t chain_graph_ref(GitBatch_t *b, const char *ref, OidList_t *out,
+                         OidList_t *commits, OidList_t *par1, OidList_t *par2);
+
 /*
  * La nascita (D-130): la versione con cui il file e' entrato in remoto,
  * cioe' una versione con la voce "creator" nessuno dei cui genitori ce

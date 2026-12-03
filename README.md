@@ -92,6 +92,46 @@ The peers work in parallel. In each one, only a new version on a file with no lo
 - **One history per file.** Each shared file has its own small history of versions, the same in every peer and separate from the project's. It is used to tell which version is newer.
 - **Publish, receive, apply.** `publish` creates a version and notifies the peers. Each peer receives it by itself at its next `git shared` command, without touching your files. `update` brings it into the project, and you confirm it with a commit.
 
+## The `.gitshared` file
+
+`.gitshared` sits at the root of the repository and is committed like any other file: every commit carries the list of its shared files and, for each one, the version its content comes from. The extension writes it; you read it in diffs and pull requests. Example, with two shared files:
+
+```ini
+# Managed by 'git shared': do not edit by hand.
+# This repository shares files with other repositories: run 'git shared status'.
+[shared "common.h"]
+	id = 3f2a9c4e7b1d4e0f8a6c2b5d9e1f7a3c
+	birth = 9c41e0b5d2a7f3c8e6b1a4d0f9e2c7b5a3d8e1f6
+	path = include/common.h
+	branch = main
+	base = 7d2e5b9a1c4f8e3d6b0a2c5f9e1d4b7a8c3e6f0d
+[shared "config.json"]
+	id = b81e47d02c9f4a6e93d5f0a1c7e2b648
+	birth = 0000000000000000000000000000000000000000
+	path = config/config.json
+	oldpath = settings.json
+	branch = main
+	branch = release
+	base = 0000000000000000000000000000000000000000
+```
+
+| Entry | What it says | Written by |
+|---|---|---|
+| `[shared "<name>"]` | The name of the file in the group: the same in every peer, even where the path differs | `set`, `link` |
+| `id` | The UUID of the shared file, the key of its history of versions | `set`; `link` copies it |
+| `birth` | The version with which the file entered a remote (the creator). With the UUID it forms the signed ID `<uuid><birth>` shown by `git shared status`. Zero while the file is only local | the first `push` (with its own commit of `.gitshared`) |
+| `path` | Where the file is in this repository | `set`, `link`, `mv` |
+| `oldpath` | The paths it had before a `git shared mv`, one line each | `mv` |
+| `branch` | The default branches where the file is shared, one line each. `set`, `link` and a cloned repository copy them into the local list, which `git shared branch` changes; on a branch that is not in it the file is a regular file (*suspended*) | `set`, `link`, `git shared branch --default` |
+| `base` | The version the committed content comes from: what tells a new version to apply from a change of yours to publish. Zero means the first version; `none` means no common version yet (after `link --merge`) | `link`, and `update`, `pull`, `update --peers` together with the file |
+
+A few things to know:
+
+- **It travels with the commits.** Switching branch, resetting, merging or pulling a branch from a colleague brings the right `.gitshared` along, so the state of the file is always the one of the commit you are on. `publish` does not touch it: the new version records the commit it comes from (`From: <commit>`) instead.
+- **Do not edit it by hand.** A `base` that is not a version of the file, or no `base` at all, makes the file *inconsistent*. `publish` refuses a `base` that entered with a commit that did not touch the file, because publishing on a base moved by hand would undo the versions of the peers. `verify --base` fails if `id` or `birth` change, or if `base` goes back.
+- **On a merge conflict in `.gitshared`** (two branches that applied different versions of the same file), keep the newer `base` for each file, then `git add .gitshared`; `git shared status` says so.
+- **What is only yours stays out.** The peers of the file, operations waiting for their commit and what was last seen on the remote are per-repository data: they live in `.git/config`, under `[shared "<id>"]`, and are never committed.
+
 ## The rules
 
 1. **Only committed work counts.** An uncommitted change is never published. `set`, `link`, `unlink` and `mv` take effect at the commit: until then you can cancel them with `git restore`.

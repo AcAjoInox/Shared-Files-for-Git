@@ -31,8 +31,11 @@ git update-ref "refs/shared/$ID" "$V2"
 run git shared status
 expect_out "storia A, catena A-B: da applicare" "new version to apply"
 
-# storia A, B: allineato
-put f.h B
+# storia A, B: allineato. B si applica con update, che scrive la base in
+# .gitshared (D-137): un commit fatto a mano con lo stesso contenuto non
+# sposterebbe la base, ed e' proprio cio' che distingue una prova locale da
+# un'applicazione (B-58).
+git shared update -c >/dev/null 2>&1
 C_B=$(git rev-parse HEAD)
 run git shared status
 expect_out "storia A-B, catena A-B: allineato" "aligned"

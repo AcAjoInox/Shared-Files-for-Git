@@ -81,8 +81,15 @@ int cmd_publish(int argc, char **argv)
         if (state_is_derived(st) && !shared_is_active(e, str_cstr(&repo.branch))) {
             cmd_warn_suspended(e, &names); /* atto esplicito: si fa */
         }
-        if (((st == STATE_TO_PUBLISH) || (st == STATE_ALIGNED)) &&
-            (rv.heads.n > 0U)) {
+        if ((st == STATE_TO_PUBLISH) && (si.base_written[0] != '\0') &&
+            !state_base_with_file(&repo, e, si.base_written)) {
+            /* D-137, controllo 2: la base scritta e' entrata in un commit
+             * che non ha toccato il file (spostata a mano, un conflitto
+             * risolto male): pubblicare annullerebbe le versioni dei peer. */
+            msg_error(MSG_ERR_BASE_NEVER, label);
+            rc = GS_EXIT_ERROR;
+        } else if (((st == STATE_TO_PUBLISH) || (st == STATE_ALIGNED)) &&
+                   (rv.heads.n > 0U)) {
             /* La versione di un peer non discende da T: prima si unisce,
              * come quando il push veniva rifiutato (REQ-F-011). */
             msg_error(MSG_PUB_TO_MERGE, label);

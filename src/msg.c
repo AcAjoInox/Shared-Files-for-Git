@@ -220,6 +220,15 @@ static const char *const msg_en[] = {
     [MSG_ERR_PROC] = "cannot run '%s'",
     [MSG_ERR_READ_GITSHARED] = "cannot read '.gitshared'",
     [MSG_ERR_WRITE_GITSHARED] = "cannot write '.gitshared'",
+    [MSG_ERR_GITSHARED_CONFLICT] =
+        ".gitshared has a merge conflict: keep the newer base for each file, "
+        "then 'git add .gitshared'",
+    [MSG_ERR_BASE_MISSING] = "%s: no base in .gitshared: link the file again",
+    [MSG_ERR_BASE_NOT_VERSION] =
+        "%s: the base in .gitshared is not a version of this file",
+    [MSG_ERR_BASE_NEVER] =
+        "%s: the base in .gitshared was never in this file's history",
+    [MSG_ERR_BASE_BACK] = "%s: the base in .gitshared went back from %s to %s",
     [MSG_ERR_GITSHARED_LOCKED] =
         "'.gitshared.lock' exists: another git command is writing '.gitshared'; "
         "if none is running, remove '.gitshared.lock'",

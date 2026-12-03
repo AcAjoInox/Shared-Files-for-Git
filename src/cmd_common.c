@@ -145,7 +145,7 @@ int cmd_open(Repo_t *r, GitBatch_t *b)
 
     if (err != GS_OK) {
         msg_fatal((err == GS_ERR_NOT_REPO)  ? MSG_ERR_NOT_REPO
-                  : (err == GS_ERR_FORMAT) ? MSG_ERR_READ_GITSHARED
+                  : (err == GS_ERR_FORMAT) ? cmd_gitshared_unreadable(r)
                                            : MSG_ERR_PROC,
                   "git");
         repo_close(r);
@@ -315,6 +315,31 @@ static int gitshared_read(const char *path, Str_t *out)
         (void)fclose(f);
     }
     return ok;
+}
+
+eMsgId_t cmd_gitshared_unreadable(const Repo_t *r)
+{
+    Str_t file = STR_INIT;
+    Str_t text = STR_INIT;
+    const char *p;
+    eMsgId_t id = MSG_ERR_READ_GITSHARED;
+
+    /* D-137: i marker di un merge in conflitto, a inizio riga */
+    if (r->top.len > 0U) {
+        str_addf(&file, "%s/.gitshared", str_cstr(&r->top));
+        if (gitshared_read(str_cstr(&file), &text)) {
+            for (p = str_cstr(&text); (p != NULL) && (id == MSG_ERR_READ_GITSHARED);) {
+                if (strncmp(p, "<<<<<<< ", 8U) == 0) {
+                    id = MSG_ERR_GITSHARED_CONFLICT;
+                }
+                p = strchr(p, '\n');
+                p = (p != NULL) ? (p + 1) : NULL;
+            }
+        }
+    }
+    str_free(&text);
+    str_free(&file);
+    return id;
 }
 
 /* "<tab><chiave> = <valore>" come lo scrive git config (config.c,
@@ -904,12 +929,17 @@ int cmd_has_local_changes(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b
     const char *path = str_cstr(&e->path);
     OidList_t chain = OIDLIST_INIT;
     Str_t name = STR_INIT;
+    char tip_hex[OID_HEX_SIZE];
     Oid_t h;
     Oid_t i;
+    Oid_t tip;
     int local = 1; /* nel dubbio, il lavoro dell'utente si protegge */
     size_t base = 0U;
     size_t k;
     int found = 0;
+    eBaseProblem_t problem = BASE_OK;
+
+    h.len = 0U;
 
     /* 1. Working tree diverso dall'index: modifica non in staging. */
     if (cmd_worktree_differs(r, path)) {
@@ -932,9 +962,16 @@ int cmd_has_local_changes(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b
      * (D-076). Uguale alla base o a una versione piu' vecchia e' un revert
      * voluto, e si protegge (B-43). Senza base, come prima: basta che sia
      * una versione. */
-    if ((chain_blobs(b, e->id, &chain) == GS_OK) && oidlist_has(&chain, &i)) {
-        if ((state_find_base(r, path, &e->old_paths, &chain, &base, &found) == GS_OK) &&
-            (found != 0)) {
+    chain_ref(&name, e->id);
+    if (git_batch_query(b, str_cstr(&name), &tip) != GIT_OBJ_COMMIT) {
+        goto exit; /* catena assente: nel dubbio si protegge */
+    }
+    oid_to_hex(&tip, tip_hex);
+    /* D-137: la base scritta in .gitshared (con H per la regola 4) */
+    if ((state_base(r, e, b, tip_hex, &h, &chain, &base, &found, &problem,
+                    NULL) == GS_OK) &&
+        oidlist_has(&chain, &i)) {
+        if ((problem == BASE_OK) && (found != 0)) {
             for (k = 0U; (k < base) && (local != 0); k++) {
                 if (oid_eq(&chain.v[k], &i)) {
                     local = 0;

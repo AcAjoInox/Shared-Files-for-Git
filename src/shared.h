@@ -48,6 +48,10 @@ typedef struct {
     char id[GS_ID_HEX_LEN + 1U]; /* "" se in .gitshared non e' valido */
     char birth[GS_OID_HEX_MAX + 1U]; /* nascita da .gitshared (D-130),
                                       * anche zero; "" se assente */
+    char base[GS_OID_HEX_MAX + 1U]; /* base da .gitshared (D-137): oid della
+                                     * versione, zero = la prima, "none" =
+                                     * nessuna; "" se assente; "?" se non
+                                     * valida */
     char birth_seen[GS_OID_HEX_MAX + 1U]; /* .git/config shared.<id>.birth:
                                            * la nascita della catena locale,
                                            * ricordata la prima volta che

@@ -90,7 +90,9 @@ expect_err "abort con -c: messaggio" "--abort cannot be used with -c, -m, -f, --
 run git shared update -f --abort
 expect_rc "abort con -f: uso" 129
 
-# --- squash: falso divergente, si chiude da solo (B-42) --------------------------
+# --- squash: nessun falso divergente (B-42; con D-137 la base e' nello squash) ----
+# Lo squash porta .gitshared con la base scritta da update: la modifica e'
+# sull'ultima versione, da pubblicare subito.
 pair G H
 cd "$TRASH/G" || exit 1
 change G1 b c d e
@@ -100,11 +102,7 @@ git shared update -c >/dev/null
 change G1 b c d H5
 git reset -q --soft HEAD~2
 git commit -q -m squash
-expect_eq "squash: divergente" "$(state)" "    state  diverged"
-run git shared update
-expect_rc "squash: codice 0" 0
-expect_out "squash: niente da committare" "f.h: merged, nothing to commit"
-expect_eq "squash: allineato" "$(state)" "    state  aligned"
+expect_eq "squash: da pubblicare" "$(state)" "    state  to publish"
 expect_eq "squash: file intatto" "$(tr '\n' ' ' <f.h)" "G1 b c d H5 "
 run git shared publish
 expect_out "squash: inviata" "1 of 1 peers notified"
@@ -124,7 +122,9 @@ expect_eq "amend: allineato" "$(state)" "    state  aligned"
 run git shared publish
 expect_rc "amend: publish accettato" 0
 
-# --- link e modifica prima del commit: nessuna base (B-41, D-029) -----------------
+# --- link e modifica prima del commit: la base c'e' (B-41 chiuso da D-137) --------
+# link scrive la base in .gitshared, che entra nel commit con la modifica:
+# la modifica e' sull'ultima versione, da pubblicare, senza unione.
 make_repo I
 cd "$TRASH/I" || exit 1
 put o.txt o
@@ -132,16 +132,10 @@ git shared link ../G/f.h >/dev/null
 printf 'in piu\n' >>f.h
 git add f.h
 git commit -q -m "link e modifica"
-expect_eq "senza base: divergente" "$(state)" "    state  diverged"
-run git shared update
-expect_rc "senza base: conflitto" 1
-expect_eq "senza base: come in git" "$(git status --short f.h)" "UU f.h"
-git checkout -q --ours -- f.h
-printf 'risolto\n' >>f.h
-git add f.h
-run git shared update -c
-expect_rc "senza base: conclusa" 0
-expect_eq "senza base: allineato" "$(state)" "    state  aligned"
+expect_eq "B-41: da pubblicare, non divergente" "$(state)" "    state  to publish"
+run git shared publish
+expect_rc "B-41: publish accettato" 0
+expect_eq "B-41: allineato" "$(state)" "    state  aligned"
 
 # --- modifiche locali protette anche nell'unione -----------------------------------
 pair J K

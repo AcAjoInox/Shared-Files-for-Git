@@ -130,6 +130,8 @@ eGsErr_t chain_create_first(const char *id, const Oid_t *blob,
 typedef struct {
     Oid_t commit;
     Oid_t blob;   /* valido se done */
+    Oid_t p1;     /* genitori, se done (len 0 se mancano) */
+    Oid_t p2;
     int done;     /* genitori gia' messi in pila: alla prossima uscita e'
                    * finita */
 } ChainFrame_t;
@@ -149,27 +151,34 @@ static void stack_push(ChainStack_t *s, const Oid_t *commit,
     }
     s->v[s->n].commit = *commit;
     s->v[s->n].blob = (blob != NULL) ? *blob : *commit;
+    s->v[s->n].p1.len = 0U;
+    s->v[s->n].p2.len = 0U;
     s->v[s->n].done = done;
     s->n++;
 }
 
-/* Mette in pila il genitore n-esimo di hex, se c'e' e non e' gia' visitato. */
+/* Mette in pila il genitore n-esimo di hex, se c'e' e non e' gia' visitato;
+ * in *out il genitore (len 0 se non c'e'). */
 static eGsErr_t push_parent(GitBatch_t *b, ChainStack_t *s, const char *hex,
-                            unsigned n, const OidList_t *seen)
+                            unsigned n, const OidList_t *seen, Oid_t *out)
 {
     Str_t name = STR_INIT;
     Oid_t parent;
     eGitObj_t type;
     eGsErr_t err = GS_OK;
 
+    out->len = 0U;
     str_addf(&name, "%s^%u", hex, n);
     type = git_batch_query(b, str_cstr(&name), &parent);
     if (type == GIT_OBJ_ERROR) {
         err = GS_ERR_PROC;
-    } else if ((type == GIT_OBJ_COMMIT) && !oidlist_has(seen, &parent)) {
-        stack_push(s, &parent, NULL, 0);
+    } else if (type == GIT_OBJ_COMMIT) {
+        *out = parent;
+        if (!oidlist_has(seen, &parent)) {
+            stack_push(s, &parent, NULL, 0);
+        }
     } else {
-        /* nessun genitore n-esimo, o gia' visitato */
+        /* nessun genitore n-esimo */
     }
     str_free(&name);
     return err;
@@ -203,22 +212,39 @@ eGsErr_t chain_blobs_ref(GitBatch_t *b, const char *ref, OidList_t *out)
 eGsErr_t chain_versions_ref(GitBatch_t *b, const char *ref, OidList_t *out,
                             OidList_t *commits)
 {
+    return chain_graph_ref(b, ref, out, commits, NULL, NULL);
+}
+
+eGsErr_t chain_graph_ref(GitBatch_t *b, const char *ref, OidList_t *out,
+                         OidList_t *commits, OidList_t *par1, OidList_t *par2)
+{
     char hex[OID_HEX_SIZE];
     ChainStack_t stack = { NULL, 0U, 0U };
     OidList_t seen = OIDLIST_INIT; /* versioni gia' espanse */
     OidList_t post = OIDLIST_INIT; /* blob in post-ordine: dalla piu' vecchia */
     OidList_t postc = OIDLIST_INIT; /* i loro commit, nello stesso ordine */
+    OidList_t post1 = OIDLIST_INIT; /* i loro genitori (len 0 se mancano) */
+    OidList_t post2 = OIDLIST_INIT;
     ChainFrame_t f;
     Str_t name = STR_INIT;
     Oid_t commit;
     Oid_t blob;
+    Oid_t p1;
+    Oid_t p2;
     eGitObj_t type;
     size_t j;
+    size_t d;
     eGsErr_t err = GS_OK;
 
     out->n = 0U;
     if (commits != NULL) {
         commits->n = 0U;
+    }
+    if (par1 != NULL) {
+        par1->n = 0U;
+    }
+    if (par2 != NULL) {
+        par2->n = 0U;
     }
     type = git_batch_query(b, ref, &commit);
     if (type == GIT_OBJ_COMMIT) {
@@ -235,6 +261,8 @@ eGsErr_t chain_versions_ref(GitBatch_t *b, const char *ref, OidList_t *out,
         if (f.done != 0) {
             oidlist_add(&post, &f.blob);
             oidlist_add(&postc, &f.commit);
+            oidlist_add(&post1, &f.p1);
+            oidlist_add(&post2, &f.p2);
         } else if (!oidlist_has(&seen, &f.commit)) {
             oidlist_add(&seen, &f.commit);
             oid_to_hex(&f.commit, hex);
@@ -243,11 +271,14 @@ eGsErr_t chain_versions_ref(GitBatch_t *b, const char *ref, OidList_t *out,
             if (git_batch_blob(b, str_cstr(&name), &blob) == 0) {
                 err = GS_ERR_FORMAT; /* versione senza "content" */
             } else {
+                d = stack.n;
                 stack_push(&stack, &f.commit, &blob, 1);
-                err = push_parent(b, &stack, hex, 1U, &seen);
+                err = push_parent(b, &stack, hex, 1U, &seen, &p1);
                 if (err == GS_OK) {
-                    err = push_parent(b, &stack, hex, 2U, &seen);
+                    err = push_parent(b, &stack, hex, 2U, &seen, &p2);
                 }
+                stack.v[d].p1 = p1;
+                stack.v[d].p2 = (err == GS_OK) ? p2 : stack.v[d].p2;
             }
         } else {
             /* gia' raggiunta da un altro figlio */
@@ -260,12 +291,20 @@ eGsErr_t chain_versions_ref(GitBatch_t *b, const char *ref, OidList_t *out,
             if (commits != NULL) {
                 oidlist_add(commits, &postc.v[j - 1U]);
             }
+            if (par1 != NULL) {
+                oidlist_add(par1, &post1.v[j - 1U]);
+            }
+            if (par2 != NULL) {
+                oidlist_add(par2, &post2.v[j - 1U]);
+            }
         }
     }
     free(stack.v);
     oidlist_free(&seen);
     oidlist_free(&post);
     oidlist_free(&postc);
+    oidlist_free(&post1);
+    oidlist_free(&post2);
     str_free(&name);
     return err;
 }

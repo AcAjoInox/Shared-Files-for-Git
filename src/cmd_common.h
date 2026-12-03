@@ -100,6 +100,10 @@ eGsErr_t cmd_write_gitshared(const Repo_t *r, const char *name,
 eGsErr_t cmd_gitshared_set(const Repo_t *r, const char *name, const char *key,
                            const char *value);
 
+/* Il messaggio per un .gitshared che non si legge: quello del conflitto se
+ * ha i marker di un merge (D-137), altrimenti "cannot read". */
+eMsgId_t cmd_gitshared_unreadable(const Repo_t *r);
+
 /* Come cmd_gitshared_set, nel .gitshared della repo con radice top (un
  * peer, update --peers). */
 eGsErr_t cmd_gitshared_set_top(const char *top, const char *name,

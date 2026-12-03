@@ -67,6 +67,7 @@ static void entry_init(SharedEntry_t *e)
     e->seen_at = 0UL;
     e->id[0] = '\0';
     e->birth[0] = '\0';
+    e->base[0] = '\0';
     e->birth_seen[0] = '\0';
     e->birth_bad = 0U;
     e->in_gitshared = 0U;
@@ -410,6 +411,15 @@ static void parse_gitshared_rec(Repo_t *r, const char *rec, int with_branches)
         } else if (field_is(&k, "path")) {
             str_reset(&e->path);
             str_add(&e->path, k.value);
+        } else if (field_is(&k, "base")) {
+            /* D-137: un oid (anche zero) o "none"; altro non e' valido */
+            if ((strcmp(k.value, "none") == 0) ||
+                birth_is_valid(k.value, strlen(k.value))) {
+                memcpy(e->base, k.value, strlen(k.value) + 1U);
+            } else {
+                e->base[0] = '?';
+                e->base[1] = '\0';
+            }
         } else if (field_is(&k, "oldpath")) {
             str_addz(&e->old_paths, k.value); /* D-101 */
         } else if (with_branches && field_is(&k, "branch")) {

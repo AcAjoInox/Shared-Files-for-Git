@@ -144,17 +144,21 @@ caso "diff3" "a|b|c|d|e" "a|b|X|d|e" "a|b|Y|d|e"
 git -C "$TRASH/B" config --unset merge.conflictStyle
 STILE=
 
-# --- unione senza base (D-029): link e modifica prima del commit -------------------
+# --- unione senza base (D-029, D-102): link --merge su un file che esiste ---------
+# Il file di N non e' nessuna versione: link --merge scrive base = none
+# (D-137) e update unisce senza base.
 riallinea "senza base|a|b|c|d|e"
 make_repo N
 cd "$TRASH/N" || exit 1
 put o.txt o
-git shared link ../A/f.h >/dev/null
-printf 'in piu\n' >>f.h
+scrivi f.h "mio|senza base|a|b"
 git add f.h
-git commit -q -m "link e modifica"
+git commit -q -m "f.h di N"
+git shared link -c --merge ../A/f.h >/dev/null
+expect_eq "senza base: base none in .gitshared" \
+	"$(git config -f .gitshared shared.f.h.base)" none
 : >"$TRASH/m.vuoto"
-scrivi "$TRASH/m.ours" "senza base|a|b|c|d|e|in piu"
+scrivi "$TRASH/m.ours" "mio|senza base|a|b"
 scrivi "$TRASH/m.theirs" "senza base|a|b|c|d|e"
 git merge-file -p -L ours -L base -L theirs \
 	"$TRASH/m.ours" "$TRASH/m.vuoto" "$TRASH/m.theirs" >"$TRASH/m.exp"

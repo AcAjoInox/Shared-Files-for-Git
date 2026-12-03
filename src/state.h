@@ -38,16 +38,49 @@ const char *state_keyword(eState_t st);
 /* Cio' che lo stato ha usato: chi agisce dopo (publish, update) parte da
  * questi valori invece di rileggerli (reportIdea B-31). Un oid con
  * len = 0 non e' stato ricavato. */
+/* Perche' la base scritta in .gitshared non vale (D-137). */
+typedef enum {
+    BASE_OK = 0,
+    BASE_MISSING,     /* campo base assente: ricollegare il file */
+    BASE_NOT_VERSION  /* non e' una versione della catena di questo file */
+} eBaseProblem_t;
+
 typedef struct {
     Oid_t h;    /* blob del file in HEAD */
     Oid_t t;    /* blob dell'ultima versione */
     Oid_t tip;  /* commit dell'ultima versione (refs/shared/<id>) */
     Oid_t base; /* blob della base; solo per "divergente", 0 = nessuna base */
+    eBaseProblem_t base_problem; /* se lo stato e' incoerente per la base */
+    char base_written[GS_OID_HEX_MAX + 1U]; /* la base scritta in .gitshared,
+                                             * se e' lei la base finale
+                                             * (regole 1-2); "" se no */
 } StateInfo_t;
 
 /* info puo' essere NULL. */
 eGsErr_t state_derive(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
                       eState_t *st, StateInfo_t *info);
+
+/*
+ * La base effettiva (D-137) tra le versioni della catena da tip_hex: in
+ * *blobs le versioni (v[0] = T, indici crescenti = piu' vecchie), in *base
+ * l'indice della base, *found = 0 se non c'e' (base "none" e nessuna
+ * versione propria o uguale a h). h: il blob del file in HEAD (regola 4),
+ * len 0 per non usarla. *problem != BASE_OK: la base scritta non vale.
+ */
+eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                    const char *tip_hex, const Oid_t *h, OidList_t *blobs,
+                    size_t *base, int *found, eBaseProblem_t *problem,
+                    char *written);
+
+/*
+ * Controllo 2 (D-137): il commit che ha introdotto in .gitshared la riga
+ * "base = <br>" ha cambiato anche il file. Cosi' entra una base scritta da
+ * link e update; una spostata a mano entra con un commit del solo
+ * .gitshared. Un processo (git log -1 -S). Zero: esente (la prima versione,
+ * scritta da set). 1 se va bene.
+ */
+int state_base_with_file(const Repo_t *r, const SharedEntry_t *e,
+                         const char *br);
 
 /*
  * Base nella storia del file (path e old_paths, che puo' essere NULL) tra

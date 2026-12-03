@@ -45,7 +45,7 @@ typedef struct {
     int eol;
 } LogCtx_t;
 
-/* Base del branch (state_find_base): la versione da cui parte il file in
+/* Base del branch (state_base, D-137): la versione da cui parte il file in
  * HEAD. Solo per un file dichiarato su questo branch e presente in HEAD. */
 static eGsErr_t find_base(const Repo_t *r, GitBatch_t *b, LogCtx_t *c)
 {
@@ -53,9 +53,12 @@ static eGsErr_t find_base(const Repo_t *r, GitBatch_t *b, LogCtx_t *c)
     OidList_t blobs = OIDLIST_INIT;
     OidList_t commits = OIDLIST_INIT;
     Str_t name = STR_INIT;
+    char tip_hex[OID_HEX_SIZE];
     Oid_t h;
+    Oid_t tip;
     size_t base = 0U;
     int found = 0;
+    eBaseProblem_t problem = BASE_OK;
     eGsErr_t err = GS_OK;
 
     c->base.len = 0U;
@@ -69,9 +72,13 @@ static eGsErr_t find_base(const Repo_t *r, GitBatch_t *b, LogCtx_t *c)
     }
     chain_ref(&name, e->id);
     err = chain_versions_ref(b, str_cstr(&name), &blobs, &commits);
-    if ((err == GS_OK) && (blobs.n > 0U)) {
-        err = state_find_base(r, str_cstr(&e->path), &e->old_paths, &blobs, &base,
-                              &found);
+    if ((err == GS_OK) && (blobs.n > 0U) &&
+        (git_batch_query(b, str_cstr(&name), &tip) == GIT_OBJ_COMMIT)) {
+        /* D-137: la base scritta in .gitshared; stesso ordine di commits */
+        oid_to_hex(&tip, tip_hex);
+        err = state_base(r, e, b, tip_hex, &h, &blobs, &base, &found, &problem,
+                         NULL);
+        found = found && (problem == BASE_OK) && (base < commits.n);
     }
     if ((err == GS_OK) && (found != 0)) {
         c->base = commits.v[base];
@@ -475,7 +482,7 @@ int cmd_log(int argc, char **argv)
     err = repo_open(&repo);
     if (err != GS_OK) {
         msg_fatal((err == GS_ERR_NOT_REPO)  ? MSG_ERR_NOT_REPO
-                  : (err == GS_ERR_FORMAT) ? MSG_ERR_READ_GITSHARED
+                  : (err == GS_ERR_FORMAT) ? cmd_gitshared_unreadable(&repo)
                                            : MSG_ERR_PROC,
                   "git");
         goto exit;

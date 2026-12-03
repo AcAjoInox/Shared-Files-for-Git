@@ -703,7 +703,7 @@ int cmd_status(int argc, char **argv)
     err = repo_open(&repo);
     if (err != GS_OK) {
         msg_fatal((err == GS_ERR_NOT_REPO)  ? MSG_ERR_NOT_REPO
-                  : (err == GS_ERR_FORMAT) ? MSG_ERR_READ_GITSHARED
+                  : (err == GS_ERR_FORMAT) ? cmd_gitshared_unreadable(&repo)
                                            : MSG_ERR_PROC,
                   "git");
         goto exit;
@@ -803,7 +803,15 @@ int cmd_status(int argc, char **argv)
                 rc = GS_EXIT_FATAL;
                 goto exit;
             }
-            suspended = (state_is_derived(st) &&
+            /* D-137: perche' la base scritta non vale */
+            if (si.base_problem == BASE_MISSING) {
+                msg_error(MSG_ERR_BASE_MISSING, str_cstr(&e->path));
+            } else if (si.base_problem == BASE_NOT_VERSION) {
+                msg_error(MSG_ERR_BASE_NOT_VERSION, str_cstr(&e->path));
+            } else {
+                /* base valida */
+            }
+            suspended =(state_is_derived(st) &&
                          !shared_is_active(e, str_cstr(&repo.branch))) ||
                         (st == STATE_ABSENT);
             found = 0;

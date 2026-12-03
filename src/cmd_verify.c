@@ -261,6 +261,7 @@ static eVerdict_t classify(Verify_t *v, const SharedEntry_t *e,
     Oid_t t;
     size_t base = 0U;
     int found = 0;
+    eBaseProblem_t problem = BASE_OK;
     eVerdict_t vd = VERDICT_DIVERGED;
 
     oid_to_hex(tip, hex);
@@ -269,11 +270,20 @@ static eVerdict_t classify(Verify_t *v, const SharedEntry_t *e,
         vd = VERDICT_NO_CONTENT;
     } else if (oid_eq(h, &t)) {
         vd = VERDICT_ALIGNED;
-    } else if ((chain_blobs_ref(v->b, hex, &chain) != GS_OK) ||
-               (chain.n == 0U) ||
-               (state_find_base(v->r, str_cstr(&e->path), &e->old_paths,
-                                &chain, &base, &found) != GS_OK)) {
-        msg_fatal(MSG_ERR_PROC, "git log");
+    } else if ((state_base(v->r, e, v->b, hex, h, &chain, &base, &found,
+                           &problem, NULL) != GS_OK) || (chain.n == 0U)) {
+        msg_fatal(MSG_ERR_PROC, "git");
+        vd = VERDICT_FAILED;
+    } else if (problem == BASE_NOT_VERSION) {
+        /* D-137: una base che questa catena non ha. Nella CI e' quasi
+         * sempre una versione fatta altrove e non ancora inviata (un'unione
+         * di pull -c senza push; nel clone l'oggetto puo' anche mancare):
+         * come divergente, rosso con il rimedio; sotto si riprova con la
+         * copia di partenza. Una base inventata da' lo stesso rosso. */
+        vd = VERDICT_DIVERGED;
+    } else if (problem != BASE_OK) {
+        /* D-137: la base scritta non c'e' */
+        msg_error(MSG_ERR_BASE_MISSING, str_cstr(&e->path));
         vd = VERDICT_FAILED;
     } else if ((found != 0) && (base == 0U)) {
         vd = VERDICT_TO_PUBLISH;
@@ -297,6 +307,8 @@ static void verify_entry(Verify_t *v, const SharedEntry_t *e)
     Oid_t start;
     Oid_t h;
     Oid_t birth;
+    Oid_t old_base;
+    Oid_t new_base;
     SharedEntry_t *be;
     eMsgId_t id;
     eVerdict_t vd;
@@ -314,6 +326,19 @@ static void verify_entry(Verify_t *v, const SharedEntry_t *e)
             (strcmp(be->birth, e->birth) != 0)) {
             msg_error(MSG_VERIFY_BIRTH_CHANGED, label, be->birth,
                       shared_birth_is_zero(e->birth) ? "0" : e->birth);
+            v->rc = GS_EXIT_ERROR;
+            goto exit;
+        }
+        /* D-137, controllo 3: la base non torna indietro rispetto al
+         * branch base (una base puo' solo avanzare, salvo un revert voluto,
+         * che si fa con i comandi). Un processo, solo se le basi
+         * differiscono. */
+        if ((be != NULL) && be->valid && (strcmp(be->base, e->base) != 0) &&
+            oid_from_hex(&old_base, be->base, strlen(be->base)) &&
+            oid_from_hex(&new_base, e->base, strlen(e->base)) &&
+            !shared_birth_is_zero(be->base) && !shared_birth_is_zero(e->base) &&
+            merge_is_ancestor(&new_base, &old_base)) {
+            msg_error(MSG_ERR_BASE_BACK, label, be->base, e->base);
             v->rc = GS_EXIT_ERROR;
             goto exit;
         }

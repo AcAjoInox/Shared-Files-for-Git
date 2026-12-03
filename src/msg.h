@@ -43,6 +43,11 @@ typedef enum {
     MSG_ERR_READ_GITSHARED,
     MSG_ERR_WRITE_GITSHARED,
     MSG_ERR_GITSHARED_LOCKED,
+    MSG_ERR_GITSHARED_CONFLICT,
+    MSG_ERR_BASE_MISSING,     /* path */
+    MSG_ERR_BASE_NOT_VERSION, /* path */
+    MSG_ERR_BASE_BACK,        /* path, base prima, base dopo */
+    MSG_ERR_BASE_NEVER,       /* path */
     MSG_ERR_STAGE_GITSHARED,
     MSG_ERR_PATH_NEWLINE,
     MSG_ERR_IS_DIR,          /* path */

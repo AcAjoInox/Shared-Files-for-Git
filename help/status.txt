@@ -184,21 +184,5 @@ PORCELAIN
     version in "# porcelain" changes only if the meaning of an existing
     line changes.
 
-LONG HISTORIES
-    To tell "new version to apply" from "diverged", status reads the
-    history of the file in this repository. An aligned file does not
-    need it. Up to about 10,000 commits this is fast; around 100,000
-    commits it can take half a second. Git can index the history once,
-    with a filter of the paths each commit changed, so that the commits
-    that do not touch the file are skipped (from 584 to 169 ms on
-    100,000 commits):
-
-        git commit-graph write --reachable --changed-paths
-
-    The index is a cache of this repository only: it changes no commit,
-    it is not pushed, and it can be deleted at any time. git gc and
-    'git maintenance' keep it up to date, filters included. git shared
-    never writes it by itself.
-
 SEE ALSO
     git shared update --help, git shared publish --help

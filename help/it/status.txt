@@ -188,21 +188,5 @@ PORCELAIN
     La versione in "# porcelain" cambia solo se cambia il significato di
     una riga esistente.
 
-STORIE LUNGHE
-    Per distinguere "new version to apply" da "diverged", status legge
-    la storia del file in questa repository. A un file allineato non
-    serve. Fino a circa 10.000 commit e' veloce; verso i 100.000 commit
-    puo' chiedere mezzo secondo. Git puo' indicizzare la storia una volta
-    sola, con un filtro dei path cambiati da ogni commit, cosi' i commit
-    che non toccano il file si saltano (da 584 a 169 ms su 100.000
-    commit):
-
-        git commit-graph write --reachable --changed-paths
-
-    L'indice e' una cache di questa sola repository: non cambia nessun
-    commit, non viaggia con il push e si puo' cancellare in ogni momento.
-    git gc e 'git maintenance' lo tengono aggiornato, filtri compresi.
-    git shared non lo scrive mai da solo.
-
 VEDI ANCHE
     git shared update --help, git shared publish --help

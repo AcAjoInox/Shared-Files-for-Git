@@ -89,6 +89,46 @@ I peer lavorano in parallelo. In ognuno si applica solo una versione nuova su un
 - **Una storia per file.** Ogni file shared ha una sua piccola storia di versioni, uguale in tutti i peer e separata da quella del progetto. Serve a capire quale versione è più recente.
 - **Pubblicare, ricevere, applicare.** `publish` crea una versione e avvisa i peer. Ogni peer la riceve da sé al suo primo comando `git shared`, senza toccare i tuoi file. `update` la porta nel progetto, e tu confermi con un commit.
 
+## Il file `.gitshared`
+
+`.gitshared` sta nella radice della repo e si committa come ogni altro file: ogni commit porta l'elenco dei suoi file shared e, per ognuno, la versione da cui viene il suo contenuto. Lo scrive l'estensione; tu lo leggi nei diff e nelle pull request. Un esempio, con due file shared:
+
+```ini
+# Managed by 'git shared': do not edit by hand.
+# This repository shares files with other repositories: run 'git shared status'.
+[shared "common.h"]
+	id = 3f2a9c4e7b1d4e0f8a6c2b5d9e1f7a3c
+	birth = 9c41e0b5d2a7f3c8e6b1a4d0f9e2c7b5a3d8e1f6
+	path = include/common.h
+	branch = main
+	base = 7d2e5b9a1c4f8e3d6b0a2c5f9e1d4b7a8c3e6f0d
+[shared "config.json"]
+	id = b81e47d02c9f4a6e93d5f0a1c7e2b648
+	birth = 0000000000000000000000000000000000000000
+	path = config/config.json
+	oldpath = settings.json
+	branch = main
+	branch = release
+	base = 0000000000000000000000000000000000000000
+```
+
+| Voce | Che cosa dice | Chi la scrive |
+|---|---|---|
+| `[shared "<nome>"]` | Il nome del file nel gruppo: uguale in tutti i peer, anche dove il path è diverso | `set`, `link` |
+| `id` | L'UUID del file shared, la chiave della sua storia di versioni | `set`; `link` lo copia |
+| `birth` | La nascita: la versione con cui il file è entrato in un remoto (il creatore). Con l'UUID forma l'ID firmato `<uuid><nascita>` che mostra `git shared status`. Zero finché il file è solo locale | il primo `push` (con un suo commit di `.gitshared`) |
+| `path` | Dove sta il file in questa repo | `set`, `link`, `mv` |
+| `oldpath` | I path che aveva prima di un `git shared mv`, uno per riga | `mv` |
+| `branch` | I branch di default dove il file è shared, uno per riga. `set`, `link` e una repo clonata li copiano nell'elenco locale, che cambia `git shared branch`; su un branch che non è nell'elenco il file è un file normale (*sospeso*) | `set`, `link`, `git shared branch --default` |
+| `base` | La versione da cui viene il contenuto committato: è ciò che distingue una versione nuova da applicare da una tua modifica da pubblicare. Zero vuol dire la prima versione; `none` che non c'è ancora una versione in comune (dopo `link --merge`) | `link`, e `update`, `pull`, `update --peers` insieme al file |
+
+Qualche cosa da sapere:
+
+- **Viaggia con i commit.** Cambiare branch, fare un reset, un merge o il pull di un branch di un collega porta con sé il `.gitshared` giusto, quindi lo stato del file è sempre quello del commit su cui sei. `publish` non lo tocca: la versione nuova ricorda invece il commit da cui viene (`From: <commit>`).
+- **Non modificarlo a mano.** Una `base` che non è una versione del file, o nessuna `base`, rende il file *incoerente*. `publish` rifiuta una `base` entrata con un commit che non ha toccato il file, perché pubblicare su una base spostata a mano annullerebbe le versioni dei peer. `verify --base` fallisce se cambiano `id` o `birth`, o se `base` torna indietro.
+- **Con un conflitto su `.gitshared` in un merge** (due branch che hanno applicato versioni diverse dello stesso file) tieni la `base` più recente per ogni file, poi `git add .gitshared`; `git shared status` lo dice.
+- **Ciò che è solo tuo resta fuori.** I peer del file, le operazioni in attesa del commit e ciò che si è visto per ultimo sul remoto sono dati della singola repo: stanno in `.git/config`, sotto `[shared "<id>"]`, e non si committano mai.
+
 ## Le regole
 
 1. **Conta solo ciò che è committato.** Una modifica non committata non si pubblica mai. `set`, `link`, `unlink` e `mv` diventano effettivi al commit: prima puoi annullarli con `git restore`.
