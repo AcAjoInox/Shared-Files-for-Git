@@ -36,6 +36,14 @@
  * authorityAccepted vale una volta: si toglie quando T ha quell'autorita',
  * o quando nessuna versione ricevuta ce l'ha piu'. authorityRejected si
  * toglie se T arriva comunque a quell'autorita'.
+ *
+ * Firme (D-133, signers.h): le versioni viste sull'autorita' le verifica
+ * il comando di rete che le scarica (cmd_verify_fetched), e la piu'
+ * vecchia che non vale resta in shared.<id>.unsigned, con l'ultima valida
+ * sotto di lei. Qui una versione ricevuta che la contiene non e'
+ * candidata, e al suo posto vale quell'ultima valida; salvo un cambio di
+ * autorita': quello lo decide l'utente (Received_t.changes, unsig = 1), e
+ * una volta accettato vale.
  */
 #ifndef GS_RECEIVE_H
 #define GS_RECEIVE_H
@@ -57,6 +65,8 @@ typedef struct {
                                  * consegne, oppure dirottamento */
     unsigned rejected : 1U;     /* gia' rifiutato: le sue versioni non sono
                                  * candidate, ma crown --accept lo riprende */
+    unsigned unsig : 1U;        /* non firmato da una chiave ammessa (D-133):
+                                 * decide l'utente, con un avviso piu' forte */
 } AuthChange_t;
 
 typedef struct {
@@ -86,11 +96,15 @@ typedef struct {
     Oid_t alien_v;   /* una versione ricevuta di un'altra famiglia (D-130):
                       * non candidata; len = 0 se nessuna */
     Str_t alien_from; /* da dove */
+    Oid_t unsigned_v; /* una versione ricevuta non firmata da una chiave
+                       * ammessa (D-133): non candidata; len = 0 se nessuna */
+    Str_t unsigned_from; /* da dove */
 } Received_t;
 
 #define RECEIVED_INIT { OIDLIST_INIT, STR_INIT, STR_INIT, STR_INIT, STR_INIT, \
                         STR_INIT, 0, { 0U, { 0U } }, NULL, 0U, 0, STR_INIT, \
-                        { 0U, { 0U } }, { 0U, { 0U } }, STR_INIT }
+                        { 0U, { 0U } }, { 0U, { 0U } }, STR_INIT, { 0U, { 0U } }, \
+                        STR_INIT }
 
 void received_free(Received_t *rv);
 

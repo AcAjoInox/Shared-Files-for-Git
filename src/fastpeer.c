@@ -440,6 +440,8 @@ static int read_version_tree(FpReader_t *rd, FpNode_t *v, Str_t *t)
             slot = &v->sovereigns;
         } else if (strcmp(name, "heirs") == 0) {
             slot = &v->heirs;
+        } else if (strcmp(name, "signers") == 0) {
+            slot = &v->signers;
         } else {
             ok = 0; /* voce sconosciuta: la catena la legge il figlio */
         }
@@ -756,7 +758,8 @@ static eFpKind_t classify_file(FpReader_t *rd, FpPeer_t *pp, FpFile_t *f,
         if ((c->v[i].mark == 0U) &&
             (!entry_eq(&c->v[i].creator, &c->v[ip].creator) ||
              !entry_eq(&c->v[i].sovereigns, &c->v[ip].sovereigns) ||
-             !entry_eq(&c->v[i].heirs, &c->v[ip].heirs))) {
+             !entry_eq(&c->v[i].heirs, &c->v[ip].heirs) ||
+             !entry_eq(&c->v[i].signers, &c->v[ip].signers))) {
             goto exit;
         }
     }
@@ -1041,6 +1044,7 @@ static int copy_versions(FpReader_t *rd, const FpPeer_t *pp, FpChain_t *c,
                  obj_copy(rd, pp, &c->v[i - 1U].creator, GIT_OBJ_BLOB, &buf) &&
                  obj_copy(rd, pp, &c->v[i - 1U].sovereigns, GIT_OBJ_BLOB, &buf) &&
                  obj_copy(rd, pp, &c->v[i - 1U].heirs, GIT_OBJ_BLOB, &buf) &&
+                 obj_copy(rd, pp, &c->v[i - 1U].signers, GIT_OBJ_BLOB, &buf) &&
                  obj_copy(rd, pp, &c->v[i - 1U].tree, GIT_OBJ_TREE, &buf) &&
                  obj_copy(rd, pp, &c->v[i - 1U].commit, GIT_OBJ_COMMIT, &buf);
         }

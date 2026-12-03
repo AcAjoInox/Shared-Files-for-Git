@@ -141,6 +141,9 @@ PORCELAIN
     alien <id> <commit> <da dove>       una versione ricevuta e' un altro
                                         file con lo stesso ID (un'altra
                                         nascita): non si prende
+    unsigned <id> <commit> <da dove>    una versione ricevuta non e'
+                                        firmata da una chiave ammessa:
+                                        non si prende
     branch <id> <branch>                una per branch attivo
     pending-on <id> <branch>            commit atteso su un altro branch
     head <id> <blob>                    il file in HEAD

@@ -85,6 +85,7 @@ int cmd_pull(int argc, char **argv)
         rc = GS_EXIT_FATAL;
         goto exit;
     }
+    cmd_verify_fetched(&repo, &batch, res, urls); /* D-133 */
     for (i = 0U; i < n; i++) {
         if (sel[i] == 0U) {
             continue;

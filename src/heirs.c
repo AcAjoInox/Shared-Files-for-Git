@@ -254,6 +254,52 @@ eGsErr_t heirs_union(GitBatch_t *b, const Oid_t *ours, const Oid_t *theirs,
 int heirs_removed(GitBatch_t *b, const Oid_t *ours, const Auth_t *ao,
                   const Oid_t *theirs, const Auth_t *at, Str_t *gone)
 {
+    return heirs_removed_except(b, ours, ao, theirs, at, NULL, gone);
+}
+
+/* 1 se url e' nell'elenco compatto list (in forma normale). */
+static int excepted(const Str_t *list, const char *url)
+{
+    const char *p;
+
+    for (p = (list != NULL) ? str_znext(list, NULL) : NULL; p != NULL;
+         p = str_znext(list, p)) {
+        if (remote_same(p, url)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int heirs_drop(Heirs_t *h, const char *url)
+{
+    Heirs_t keep = HEIRS_INIT;
+    const char *p = NULL;
+    const char *x = NULL;
+    int dropped = 0;
+
+    while (next_pair(h, &p, &x)) {
+        if (remote_same(x, url)) {
+            dropped = 1;
+        } else {
+            heirs_add(&keep, p, x);
+        }
+    }
+    if (dropped != 0) {
+        heirs_reset(h);
+        if (keep.n > 0U) {
+            str_addn(&h->pairs, keep.pairs.buf, keep.pairs.len);
+            h->n = keep.n;
+        }
+    }
+    heirs_free(&keep);
+    return dropped;
+}
+
+int heirs_removed_except(GitBatch_t *b, const Oid_t *ours, const Auth_t *ao,
+                         const Oid_t *theirs, const Auth_t *at, const Str_t *except,
+                         Str_t *gone)
+{
     Heirs_t ho = HEIRS_INIT;
     Heirs_t ht = HEIRS_INIT;
     const char *p = NULL;
@@ -268,7 +314,8 @@ int heirs_removed(GitBatch_t *b, const Oid_t *ours, const Auth_t *ao,
     (void)heirs_read(b, ours, ao, &ho);
     (void)heirs_read(b, theirs, at, &ht); /* non valida: nessun erede */
     while ((removed == 0) && next_pair(&ho, &p, &x)) {
-        if (!heirs_find(&ht, x, &parent) || !remote_same(parent, p)) {
+        if ((!heirs_find(&ht, x, &parent) || !remote_same(parent, p)) &&
+            !excepted(except, x)) {
             str_add(gone, x);
             removed = 1;
         }

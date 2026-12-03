@@ -60,6 +60,7 @@
 #include "peers.h"
 #include "remote.h"
 #include "rlist.h"
+#include "signers.h"
 #include "state.h"
 #include "sys.h"
 
@@ -192,6 +193,28 @@ static int name_is_simple(const char *name)
 }
 
 /*
+ * Firme (D-133): 1 se la catena tip, scaricata da url, vale dalla nascita
+ * alla punta (signers_verify). La nascita la garantisce l'ID firmato, e
+ * con lei le prime chiavi. Un file nato senza firme non costa processi. Se
+ * non vale lo dice.
+ */
+static int signed_from_birth(const Repo_t *r, GitBatch_t *b, const Oid_t *tip,
+                             const Oid_t *birth, const char *url, const char *id)
+{
+    Oid_t sb;
+    Oid_t bad;
+
+    signers_blob(b, birth, &sb);
+    (void)signers_verify(b, str_cstr(&r->git_dir), tip, NULL, birth, sb.len > 0U, &bad,
+                         NULL);
+    if (bad.len > 0U) {
+        msg_error(MSG_ERR_LINK_UNSIGNED, url, id);
+        return 0;
+    }
+    return 1;
+}
+
+/*
  * Forma remota (D-106): catena da <url> in refs/shared-incoming/<id>/0,
  * che deve avere un creatore; nome dal messaggio della versione. src->top
  * riceve l'URL: e' la sorgente per i messaggi e per l'attesa. GS_EXIT_OK o
@@ -290,6 +313,12 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
             str_add(&resolved, str_cstr(&creator));
             url = str_cstr(&resolved);
         }
+    }
+    if (!signed_from_birth(r, b, &tip, birth, url, id)) { /* D-133 */
+        str_reset(&out);
+        str_addz(&out, str_cstr(&ref));
+        (void)git_delete_refs(&out);
+        goto exit;
     }
     rlist_version_name(b, &tip, id, name);
     str_add(&s->top, url);
@@ -412,6 +441,9 @@ static int named_source(Repo_t *r, GitBatch_t *b, const char *arg,
      * quella scritta dall'utente (D-130). */
     if (!chain_family(b, &hit->tip, &hit->birth)) {
         msg_error(MSG_ERR_NOT_FAMILY, url, hit->id);
+        goto exit;
+    }
+    if (!signed_from_birth(r, b, &hit->tip, &hit->birth, url, hit->id)) { /* D-133 */
         goto exit;
     }
     peers_incoming_ref(&ref, hit->id, 0U);

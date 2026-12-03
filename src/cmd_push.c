@@ -31,6 +31,13 @@
  * la versione che e' rimasta. Se l'autorita' non risponde e il proprio
  * remote e' un erede, una nota dice come prenderne il posto.
  *
+ * Firme (D-133, signers.h): "push --sign <remote> <path>", solo al primo
+ * push, fa nascere il file firmato: la voce "signers" con la chiave
+ * dell'utente (user.signingKey) nella nascita. In un file firmato
+ * l'iscrizione tra gli eredi porta la chiave dell'erede, pending; il push
+ * di un signer chiede di ratificare le chiavi in attesa; le versioni non
+ * firmate da una chiave ammessa non partono.
+ *
  * Il primo argomento e' un <remote> se la repo ha un remote con quel nome,
  * come in "git push <repository>"; "--" lo fa leggere come path.
  */
@@ -45,6 +52,7 @@
 #include "mem.h"
 #include "receive.h"
 #include "remote.h"
+#include "signers.h"
 #include "state.h"
 
 /* 1 se .gitshared e' committato e senza modifiche: in HEAD, e index e
@@ -113,8 +121,11 @@ exit:
  * T, la versione gia' pubblicata.
  */
 static int become_creator(const Repo_t *r, const SharedEntry_t *e,
-                          GitBatch_t *b, const Oid_t *t, const Str_t *url)
+                          GitBatch_t *b, const Oid_t *t, const Str_t *url, int sign)
 {
+    const char *own_key = NULL;
+    Signers_t s = SIGNERS_INIT;
+    Str_t brief = STR_INIT;
     const char *label = str_cstr(&e->path);
     char hex[OID_HEX_SIZE];
     Str_t ref = STR_INIT;
@@ -127,6 +138,21 @@ static int become_creator(const Repo_t *r, const SharedEntry_t *e,
     str_addf(&ref, "%s:content", hex);
     auth.sovereigns.len = 0U; /* un creatore, mai incoronato */
     auth.heirs.len = 0U;      /* e senza eredi */
+    auth.signers.len = 0U;
+    /* Firme (D-133): si scelgono qui, una volta. La prima chiave e' quella
+     * dell'utente, del creatore; sta nella nascita, che l'ID garantisce. */
+    if (sign != 0) {
+        own_key = signers_own_key();
+        if (own_key == NULL) {
+            msg_error(MSG_ERR_SIGN_NO_KEY, label);
+            goto exit;
+        }
+        signers_add(&s, str_cstr(url), 1, own_key);
+        if (signers_write(&s, &auth.signers) != GS_OK) {
+            msg_error(MSG_ERR_PUBLISH, label);
+            goto exit;
+        }
+    }
     if (!git_batch_blob(b, str_cstr(&ref), &blob) ||
         (remote_url_blob(str_cstr(url), &auth.creator) != GS_OK) ||
         (chain_commit(&blob, t, NULL, &auth, str_cstr(&e->name), &v) != GS_OK)) {
@@ -163,10 +189,17 @@ static int become_creator(const Repo_t *r, const SharedEntry_t *e,
     }
     printf(msg(MSG_PUSH_CREATOR_NEW), label, str_cstr(url));
     putchar('\n');
+    if (own_key != NULL) {
+        signers_key_short(own_key, &brief);
+        printf(msg(MSG_PUSH_SIGNED), label, str_cstr(&brief));
+        putchar('\n');
+    }
     record_birth(r, e, b, &v); /* D-130 */
     rc = cmd_publish_entry(r, e, b, NULL, &v); /* avviso ai peer locali */
 
 exit:
+    str_free(&brief);
+    signers_free(&s);
     str_free(&ref);
     return rc;
 }
@@ -203,7 +236,9 @@ static int enroll_prepare(GitBatch_t *b, const SharedEntry_t *e, const Oid_t *t,
     char hex[OID_HEX_SIZE];
     Auth_t a = AUTH_INIT;
     Heirs_t h = HEIRS_INIT;
+    Signers_t s = SIGNERS_INIT;
     Str_t ref = STR_INIT;
+    const char *own_key;
     Oid_t blob;
     int ok = 0;
 
@@ -215,6 +250,21 @@ static int enroll_prepare(GitBatch_t *b, const SharedEntry_t *e, const Oid_t *t,
     if ((*pos == 0U) || !heir_allowed()) {
         goto exit;
     }
+    /* Un file firmato (D-133): l'erede porta la sua chiave, pending finche'
+     * un signer non la ratifica. Senza una chiave non ci si iscrive: un
+     * erede che non puo' firmare non potrebbe succedere. */
+    if (ab->signers.len > 0U) {
+        own_key = signers_own_key();
+        if ((own_key == NULL) || (signers_read(b, &ab->signers, &s) != GS_OK)) {
+            goto exit;
+        }
+        if (signers_find(&s, own_key) == NULL) {
+            signers_add(&s, own, 0, own_key);
+            if (signers_write(&s, &ab->signers) != GS_OK) {
+                goto exit;
+            }
+        }
+    }
     heirs_add(&h, auth_authority(&a), own);
     oid_to_hex(t, hex);
     str_addf(&ref, "%s:content", hex);
@@ -223,9 +273,50 @@ static int enroll_prepare(GitBatch_t *b, const SharedEntry_t *e, const Oid_t *t,
          (chain_commit(&blob, t, NULL, ab, str_cstr(&e->name), v) == GS_OK);
 
 exit:
+    signers_free(&s);
     str_free(&ref);
     heirs_free(&h);
     auth_free(&a);
+    return ok;
+}
+
+/*
+ * Un file firmato (D-133), prima di mandare T: 1 se si puo'. Le chiavi in
+ * attesa si ratificano qui (cmd_ratify_pending, che puo' far avanzare
+ * *t). Se le versioni che l'autorita' non ha (seen..T) non sono firmate
+ * da una chiave ammessa non partono: nessuno le prenderebbe. Senza
+ * un'ultima versione vista non si sa che cosa manca all'autorita': si
+ * prova.
+ */
+static int signed_ready(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                        Oid_t *t, const Oid_t *seen)
+{
+    const char *label = str_cstr(&e->path);
+    const char *own_key;
+    Signers_t s = SIGNERS_INIT;
+    const Signer_t *me;
+    Oid_t sb;
+    int ok = 1;
+
+    signers_blob(b, t, &sb);
+    if (sb.len == 0U) {
+        return 1; /* un file senza firme */
+    }
+    if (cmd_ratify_pending(r, e, b, t) != GS_EXIT_OK) {
+        return 0;
+    }
+    if ((seen->len > 0U) && !oid_eq(seen, t) && !cmd_signed_ok(r, e, b, t, seen)) {
+        own_key = signers_own_key();
+        signers_blob(b, t, &sb);
+        me = ((own_key != NULL) && (signers_read(b, &sb, &s) == GS_OK))
+                 ? signers_find(&s, own_key)
+                 : NULL;
+        msg_error(((me != NULL) && (me->ratified == 0U)) ? MSG_ERR_KEY_PENDING
+                                                         : MSG_ERR_PUSH_UNSIGNED,
+                  label);
+        ok = 0;
+    }
+    signers_free(&s);
     return ok;
 }
 
@@ -566,7 +657,7 @@ int cmd_push(int argc, char **argv)
     int opened = 0;
     int rc = GS_EXIT_USAGE;
 
-    first = cmd_parse(argc, argv, 0U, MSG_USAGE_PUSH, &o);
+    first = cmd_parse(argc, argv, CMD_OPT_SIGN, MSG_USAGE_PUSH, &o);
     if (first < 0) {
         goto exit;
     }
@@ -662,6 +753,19 @@ int cmd_push(int argc, char **argv)
             !remote_same(str_cstr(&e->seen_url), str_cstr(&urls[i]))) {
             seen[i].len = 0U;
         }
+        if ((urls[i].len > 0U) && (o.sign != 0U)) {
+            /* D-133: le firme si scelgono solo alla nascita */
+            msg_error(MSG_ERR_SIGN_NOT_FIRST, label);
+            rc = GS_EXIT_ERROR;
+            sel[i] = 0U;
+            continue;
+        }
+        if ((urls[i].len > 0U) && !signed_ready(&repo, e, &batch, &tips[i], &seen[i])) {
+            any = 1; /* l'errore e' gia' detto */
+            rc = GS_EXIT_ERROR;
+            sel[i] = 0U;
+            continue;
+        }
         if (urls[i].len > 0U) {
             any = 1;
             /* Il proprio remote tra gli eredi, se puo' (D-114). */
@@ -679,7 +783,8 @@ int cmd_push(int argc, char **argv)
         } else if (remote == NULL) {
             msg_error(MSG_ERR_PUSH_NO_CREATOR, label, label);
             rc = GS_EXIT_ERROR;
-        } else if (become_creator(&repo, e, &batch, &tips[i], &own) != GS_EXIT_OK) {
+        } else if (become_creator(&repo, e, &batch, &tips[i], &own, (int)o.sign) !=
+                   GS_EXIT_OK) {
             rc = GS_EXIT_ERROR;
         } else {
             any = 1;

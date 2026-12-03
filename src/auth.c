@@ -50,6 +50,7 @@ void auth_blobs(GitBatch_t *b, const Oid_t *v, AuthBlobs_t *out)
     out->creator.len = 0U;
     out->sovereigns.len = 0U;
     out->heirs.len = 0U;
+    out->signers.len = 0U;
     if ((v == NULL) || (v->len == 0U)) {
         return;
     }
@@ -68,6 +69,11 @@ void auth_blobs(GitBatch_t *b, const Oid_t *v, AuthBlobs_t *out)
     if (git_batch_blob(b, str_cstr(&name), &out->heirs) == 0) {
         out->heirs.len = 0U;
     }
+    str_reset(&name);
+    str_addf(&name, "%s:signers", hex);
+    if (git_batch_blob(b, str_cstr(&name), &out->signers) == 0) {
+        out->signers.len = 0U;
+    }
     str_free(&name);
 }
 
@@ -85,7 +91,8 @@ int auth_blobs_eq(const AuthBlobs_t *a, const AuthBlobs_t *b)
 
 int auth_blobs_eq_all(const AuthBlobs_t *a, const AuthBlobs_t *b)
 {
-    return auth_blobs_eq(a, b) && entry_eq(&a->heirs, &b->heirs);
+    return auth_blobs_eq(a, b) && entry_eq(&a->heirs, &b->heirs) &&
+           entry_eq(&a->signers, &b->signers);
 }
 
 eGsErr_t auth_blob_text(GitBatch_t *b, const Oid_t *blob, unsigned long max,
@@ -283,6 +290,7 @@ eGsErr_t auth_crown(const Auth_t *cur, const AuthBlobs_t *curb, const char *url,
     from = (n >= GS_SOVEREIGN_MAX) ? ((n + 1U) - GS_SOVEREIGN_MAX) : 0U;
     out->creator = curb->creator;
     out->heirs = curb->heirs;
+    out->signers = curb->signers; /* le sistema il chiamante (D-133) */
     err = git_start(&proc, args, PROC_STDIN_PIPE);
     if (err != GS_OK) {
         return err;
@@ -321,6 +329,7 @@ eGsErr_t auth_merge(GitBatch_t *b, const Oid_t *ours, const Oid_t *theirs,
     eGsErr_t err = GS_OK;
 
     *conflict = 0;
+    base.signers.len = 0U;
     auth_blobs(b, ours, &o);
     *out = o;
     if ((theirs == NULL) || (theirs->len == 0U)) {
@@ -366,6 +375,12 @@ exit:
         if (auth_read(b, out, &abase) == GS_OK) {
             err = heirs_union(b, &o.heirs, &t.heirs, &abase, &out->heirs);
         }
+    }
+    /* Le chiavi (D-133): cambiate da theirs rispetto alla versione comune
+     * -> le sue; altrimenti quelle di ours. */
+    if ((err == GS_OK) && !entry_eq(&o.signers, &t.signers) &&
+        !entry_eq(&base.signers, &t.signers)) {
+        out->signers = t.signers;
     }
     auth_free(&ao);
     auth_free(&at);

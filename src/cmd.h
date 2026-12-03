@@ -23,6 +23,7 @@ int cmd_pull(int argc, char **argv);
 int cmd_push(int argc, char **argv);
 int cmd_relocate(int argc, char **argv);
 int cmd_set(int argc, char **argv);
+int cmd_signers(int argc, char **argv);
 int cmd_status(int argc, char **argv);
 int cmd_unlink(int argc, char **argv);
 int cmd_update(int argc, char **argv);

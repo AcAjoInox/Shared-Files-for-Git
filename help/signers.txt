@@ -1,0 +1,109 @@
+GIT-SHARED-SIGNERS(1)
+
+NAME
+    git shared signers - show or change the keys that sign a file
+
+SYNOPSIS
+    git shared signers [--] <path>
+    git shared signers add [--owner <url>] <public-key> <path>
+    git shared signers ratify <public-key | url> <path>
+    git shared signers remove <public-key | url> <path>
+
+DESCRIPTION
+    Remote (beta). A file can be born signed: 'git shared push --sign
+    <remote> <path>', at the first push and only then. From that moment
+    every version of the file is a commit signed with the SSH key of who
+    creates it (git config user.signingKey), and the file carries the
+    list of the keys that can sign: its signers. Who gets a version from
+    the remote (pull, 'status --remote', link) takes it only if it is
+    signed by one of those keys. A stolen token is not enough to publish:
+    it takes a private key too.
+
+    A file born without --sign stays without signatures; to have them,
+    make a new file (set, then push --sign).
+
+    Signatures use git only: SSH keys, git 2.34 or later, ssh-keygen in
+    the PATH (Git for Windows has it). The key is the one you already
+    use for GitHub:
+
+        git config user.signingKey ~/.ssh/id_ed25519
+
+    Without <action>, signers lists the keys of the file, one per line:
+    state (ratified or pending), URL of the repository of who owns the
+    key ("-" if none), public key. The fields are separated by a TAB.
+
+        $ git shared signers common.h
+        ratified  https://github.com/luca/A  ssh-ed25519 AAAAC3...
+        pending   https://github.com/anna/B  ssh-ed25519 AAAAC3...
+
+    The first key is the one of the creator, written in the birth of the
+    file: the signed ID <uuid><birth> guarantees it, so nobody has to
+    trust the first key they see.
+
+    <public-key> is an SSH public key written in full, as one argument
+    ("ssh-ed25519 AAAA..."), or the path of a .pub file. Private keys
+    are never exchanged: to let someone sign, add their public key.
+
+ACTIONS
+    add [--owner <url>] <public-key> <path>
+        Admits a key. Only who signs with a key of the authority in
+        charge (the creator, or the sovereign) can do it. --owner is the
+        repository of who owns the key: use the URL of the authority
+        for a second key of your own (worth having: if the only key is
+        lost, nobody can change the signers any more). Without --owner
+        the key is of an editor who publishes on the authority and has
+        no place in the line of succession.
+
+    ratify <public-key | url> <path>
+        Accepts the key of a new heir. When a remote becomes an heir
+        (git shared crown --help, HEIRS) its key enters as pending: it
+        signs nothing until a signer ratifies it. Any ratified signer
+        can do it. push and publish ask the same thing ("ratify?
+        [y/N]") when run from a terminal.
+
+    remove <public-key | url> <path>
+        Takes a key away: it is the revocation of a lost or stolen key,
+        and the way to keep out an editor who still has write access on
+        the hosting. The versions it signed before stay valid. A pending
+        key can be removed by any signer (it is the answer "no" to the
+        question above); a ratified one only with a key of the
+        authority. If the key is of an heir, the heir leaves the line of
+        succession too. The last key of the authority cannot be removed.
+
+    Each action creates a signed version with the same content, here;
+    'git shared push' sends it to the authority. No network.
+
+WHAT IS CHECKED
+    A version is valid if it is signed by a ratified key of the signers
+    of the version before it. Changing the signers takes a key of the
+    authority, except to ratify or remove a pending key (any signer)
+    and for the enrollment of an heir (signed by the key it adds, and
+    valid only if it adds nothing else). A merge is valid if who made it
+    is a signer of either side: a signer who merges versions that are
+    not valid by themselves answers for the result.
+
+    pull and 'status --remote' check only the versions they have just
+    downloaded. A version that is not valid is not taken, status shows
+    it, and the file stops at the last valid version. The file goes on
+    when the authority has valid versions again: its owner removes the
+    bad one with git ('git push --force <url> refs/shared/<uuid>').
+
+    A change of authority not signed by an admitted key (a sovereign
+    outside the line of succession) is never taken nor dropped by
+    itself: you decide, with 'git shared crown --accept' or '--reject',
+    and status says that it is NOT signed.
+
+    Not checked: the versions of the local peers (your own
+    repositories), and files without signatures.
+
+EXAMPLES
+    git shared push --sign origin common.h   # the file is born signed
+    git shared signers common.h
+    git shared signers add ~/keys/eva.pub common.h
+    git shared signers ratify https://github.com/anna/B common.h
+    git shared signers remove ~/keys/eva.pub common.h
+    git shared push
+
+SEE ALSO
+    git shared push --help, git shared pull --help,
+    git shared crown --help, git shared status --help

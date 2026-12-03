@@ -479,6 +479,26 @@ static void print_alien(const SharedEntry_t *e, const Received_t *rv)
     putchar('\n');
 }
 
+/* Una versione ricevuta non firmata da una chiave ammessa (D-133). Non
+ * candidata. */
+static void print_unsigned(const SharedEntry_t *e, const Received_t *rv)
+{
+    char hex[OID_HEX_SIZE];
+
+    if (rv->unsigned_v.len == 0U) {
+        return;
+    }
+    oid_to_hex(&rv->unsigned_v, hex);
+    if (s_porc != 0) {
+        cmd_porc(s_eol, "unsigned", e->id, "%s %s", hex, str_cstr(&rv->unsigned_from));
+        return;
+    }
+    hex[10] = '\0'; /* abbreviato, come nei messaggi */
+    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+    printf(msg(MSG_STATUS_UNSIGNED), hex, str_cstr(&rv->unsigned_from));
+    putchar('\n');
+}
+
 /* Una versione ricevuta che toglie o sostituisce un erede di T: non
  * candidata (D-134, S-02). */
 static void print_heir_gone(const SharedEntry_t *e, const Received_t *rv)
@@ -813,6 +833,7 @@ int cmd_status(int argc, char **argv)
             goto exit;
         }
         batch_open = 1;
+        cmd_verify_fetched(&repo, &batch, fetched, urls); /* D-133 */
         /* Autorita' muta: gli eredi; sovrano che risponde: il creatore
          * (D-114). Un'autorita' che risponde senza il file e' viva: niente
          * visita (D-134, S-02). Ognuno riapre il cat-file. */
@@ -902,6 +923,7 @@ int cmd_status(int argc, char **argv)
             print_birth_note(e, &batch);
             if (received) {
                 print_alien(e, &rv);
+                print_unsigned(e, &rv);
             }
             /* Cambi di autorita' da decidere (D-111): una riga, non uno
              * stato. */

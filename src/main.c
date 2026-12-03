@@ -53,6 +53,7 @@ static const CmdDef_t commands[] = {
     { "push", cmd_push, MSG_USAGE_PUSH, 0 },
     { "relocate", cmd_relocate, MSG_USAGE_RELOCATE, 0 },
     { "set", cmd_set, MSG_USAGE_SET, 0 },
+    { "signers", cmd_signers, MSG_USAGE_SIGNERS, 0 },
     { "status", cmd_status, MSG_USAGE_STATUS, 0 },
     { "unlink", cmd_unlink, MSG_USAGE_UNLINK, 0 },
     { "update", cmd_update, MSG_USAGE_UPDATE, 0 },

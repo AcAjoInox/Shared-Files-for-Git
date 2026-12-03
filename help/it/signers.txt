@@ -1,0 +1,114 @@
+GIT-SHARED-SIGNERS(1)
+
+NOME
+    git shared signers - mostra o cambia le chiavi che firmano un file
+
+SINTASSI
+    git shared signers [--] <path>
+    git shared signers add [--owner <url>] <chiave-pubblica> <path>
+    git shared signers ratify <chiave-pubblica | url> <path>
+    git shared signers remove <chiave-pubblica | url> <path>
+
+DESCRIZIONE
+    Remoto (beta). Un file puo' nascere firmato: 'git shared push --sign
+    <remote> <path>', al primo push e solo allora. Da quel momento ogni
+    versione del file e' un commit firmato con la chiave SSH di chi la
+    crea (git config user.signingKey), e il file porta con se' l'elenco
+    delle chiavi che possono firmare: i suoi signers. Chi riceve una
+    versione dal remoto (pull, 'status --remote', link) la prende solo
+    se e' firmata da una di quelle chiavi. Un token rubato non basta piu'
+    per pubblicare: serve anche una chiave privata.
+
+    Un file nato senza --sign resta senza firme; per averle se ne fa uno
+    nuovo (set, poi push --sign).
+
+    Le firme usano solo git: chiavi SSH, git 2.34 o successiva,
+    ssh-keygen nel PATH (Git for Windows ce l'ha). La chiave e' quella
+    che si usa gia' per GitHub:
+
+        git config user.signingKey ~/.ssh/id_ed25519
+
+    Senza <azione>, signers elenca le chiavi del file, una per riga:
+    stato (ratified o pending), URL del repository di chi possiede la
+    chiave ("-" se nessuno), chiave pubblica. I campi sono separati da
+    un TAB.
+
+        $ git shared signers common.h
+        ratified  https://github.com/luca/A  ssh-ed25519 AAAAC3...
+        pending   https://github.com/anna/B  ssh-ed25519 AAAAC3...
+
+    La prima chiave e' quella del creatore, scritta nella nascita del
+    file: la garantisce l'ID firmato <uuid><nascita>, quindi nessuno
+    deve fidarsi della prima chiave che vede.
+
+    <chiave-pubblica> e' una chiave pubblica SSH scritta per esteso, in
+    un argomento solo ("ssh-ed25519 AAAA..."), o il path di un file
+    .pub. Le chiavi private non si passano mai: per far firmare
+    qualcuno si aggiunge la sua chiave pubblica.
+
+AZIONI
+    add [--owner <url>] <chiave-pubblica> <path>
+        Ammette una chiave. Lo puo' fare solo chi firma con una chiave
+        dell'autorita' in carica (il creatore, o il sovrano). --owner e'
+        il repository di chi possiede la chiave: l'URL dell'autorita'
+        per una propria seconda chiave (conviene averla: persa l'unica
+        chiave, nessuno puo' piu' cambiare i signers). Senza --owner la
+        chiave e' di un editore che pubblica sull'autorita' e non ha un
+        posto nella linea di successione.
+
+    ratify <chiave-pubblica | url> <path>
+        Accetta la chiave di un nuovo erede. Quando un remote diventa
+        erede (git shared crown --help, EREDI) la sua chiave entra come
+        pending: non firma niente finche' un signer non la ratifica. Lo
+        puo' fare qualunque signer ratificato. push e publish fanno la
+        stessa domanda ("ratify? [y/N]") se lanciati da un terminale.
+
+    remove <chiave-pubblica | url> <path>
+        Toglie una chiave: e' la revoca di una chiave persa o rubata, e
+        il modo di tenere fuori un editore che ha ancora i permessi di
+        scrittura sull'hosting. Le versioni firmate prima restano
+        valide. Una chiave pending la puo' togliere qualunque signer (e'
+        la risposta "no" alla domanda di sopra); una ratificata solo
+        una chiave dell'autorita'. Se la chiave e' di un erede, anche
+        l'erede esce dalla linea di successione. L'ultima chiave
+        dell'autorita' non si puo' togliere.
+
+    Ogni azione crea qui una versione firmata con lo stesso contenuto;
+    'git shared push' la manda all'autorita'. Nessuna rete.
+
+CHE COSA SI CONTROLLA
+    Una versione vale se e' firmata da una chiave ratificata dei signers
+    della versione precedente. Per cambiare i signers serve una chiave
+    dell'autorita', tranne che per ratificare o togliere una chiave
+    pending (qualunque signer) e per l'iscrizione di un erede (firmata
+    dalla chiave che aggiunge, e valida solo se non aggiunge altro).
+    Un'unione vale se chi l'ha fatta e' un signer di uno dei due lati:
+    un signer che unisce versioni che da sole non valgono risponde del
+    risultato.
+
+    pull e 'status --remote' controllano solo le versioni appena
+    scaricate. Una versione che non vale non si prende, status la
+    mostra, e il file si ferma all'ultima versione valida. Il file
+    riparte quando l'autorita' ha di nuovo versioni valide: il suo
+    proprietario toglie quella sbagliata con git ('git push --force
+    <url> refs/shared/<uuid>').
+
+    Un cambio di autorita' non firmato da una chiave ammessa (un sovrano
+    fuori dalla linea di successione) non si prende e non si scarta da
+    solo: decidi tu, con 'git shared crown --accept' o '--reject', e
+    status dice che NON e' firmato.
+
+    Non si controllano: le versioni dei peer locali (i tuoi stessi
+    repository) e i file senza firme.
+
+ESEMPI
+    git shared push --sign origin common.h   # il file nasce firmato
+    git shared signers common.h
+    git shared signers add ~/keys/eva.pub common.h
+    git shared signers ratify https://github.com/anna/B common.h
+    git shared signers remove ~/keys/eva.pub common.h
+    git shared push
+
+VEDI ANCHE
+    git shared push --help, git shared pull --help,
+    git shared crown --help, git shared status --help

@@ -56,6 +56,15 @@ typedef struct {
                                            * la nascita della catena locale,
                                            * ricordata la prima volta che
                                            * si calcola; "" se mai */
+    char unsigned_v[GS_OID_HEX_MAX + 1U]; /* .git/config shared.<id>.unsigned:
+                                           * la piu' vecchia versione vista
+                                           * sull'autorita' che non e'
+                                           * firmata da una chiave ammessa
+                                           * (D-133); "" se nessuna */
+    char unsigned_good[GS_OID_HEX_MAX + 1U]; /* secondo valore della stessa
+                                              * chiave: l'ultima versione
+                                              * valida sotto quella, se e'
+                                              * nuova; "" se non c'e' */
     unsigned in_gitshared : 1U; /* sezione in .gitshared (working tree) */
     unsigned in_config : 1U;    /* sezione [shared "<id>"] in .git/config */
     unsigned valid : 1U;        /* id, nascita e path ben formati */

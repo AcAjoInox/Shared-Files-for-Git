@@ -39,6 +39,7 @@ COMANDI
     push       invia al creatore le versioni pubblicate (remoto)
     pull       riceve le versioni del creatore e le applica (remoto)
     crown      sposta l'autorita' di un file su un altro remoto (remoto)
+    signers    mostra o cambia le chiavi che firmano un file (remoto)
     verify     controlla i file shared nella CI: codice 1 se non va (remoto)
     branch     sceglie i branch su cui un file e' shared
     prune      dimentica i peer che non esistono piu'

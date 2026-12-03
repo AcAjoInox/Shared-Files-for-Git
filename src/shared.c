@@ -71,6 +71,8 @@ static void entry_init(SharedEntry_t *e)
     e->birth[0] = '\0';
     e->base[0] = '\0';
     e->birth_seen[0] = '\0';
+    e->unsigned_v[0] = '\0';
+    e->unsigned_good[0] = '\0';
     e->birth_bad = 0U;
     e->in_gitshared = 0U;
     e->in_config = 0U;
@@ -536,6 +538,25 @@ static int parse_pending_old(SharedEntry_t *e, const CfgKey_t *k)
 
 /* Record di .git/config (scope locale): sezione per ID. I nomi delle
  * variabili arrivano in minuscolo da git ("pendingsource"). */
+/* shared.<id>.unsigned (D-133): "<versione>" o "<versione> <ultima
+ * valida>". Un valore malformato vale come nessuna. */
+static void parse_unsigned(SharedEntry_t *e, const char *value)
+{
+    const char *sp = strchr(value, ' ');
+    size_t n1 = (sp != NULL) ? (size_t)(sp - value) : strlen(value);
+
+    e->unsigned_v[0] = '\0';
+    e->unsigned_good[0] = '\0';
+    if (!birth_is_valid(value, n1)) {
+        return;
+    }
+    memcpy(e->unsigned_v, value, n1);
+    e->unsigned_v[n1] = '\0';
+    if ((sp != NULL) && birth_is_valid(sp + 1, strlen(sp + 1))) {
+        memcpy(e->unsigned_good, sp + 1, strlen(sp + 1) + 1U);
+    }
+}
+
 static void parse_local_rec(Repo_t *r, const char *rec)
 {
     CfgKey_t k;
@@ -570,6 +591,9 @@ static void parse_local_rec(Repo_t *r, const char *rec)
                 !shared_birth_is_zero(k.value)) {
                 memcpy(e->birth_seen, k.value, strlen(k.value) + 1U);
             }
+        } else if (field_is(&k, "unsigned")) {
+            /* D-133: un valore malformato vale come nessuna */
+            parse_unsigned(e, k.value);
         } else {
             /* campi sconosciuti: ignorati */
         }

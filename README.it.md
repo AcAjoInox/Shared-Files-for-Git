@@ -145,6 +145,7 @@ Qualche cosa da sapere:
 | `git shared link <file-in-altra-repo> [<dest>]` | Collega un file shared di un'altra repo; una copia che esiste già resta com'è e `update` la allinea |
 | `git shared link <url> [<nome> [<dest>]]` | Remoto (beta): collega per nome un file che `<url>` condivide e di cui è l'autorità; senza `<nome>`, il suo unico file shared. Con l'ID firmato al posto del nome, anche da una copia |
 | `git shared ls <url>` | Remoto (beta): elenca i file shared di una repo remota, con nome, ID firmato, creatore e autorità; `--porcelain` per gli script |
+| `git shared signers <file>` | Remoto (beta): le chiavi che firmano un file nato con `push --sign`; `add`, `ratify` e `remove` le cambiano |
 | `git shared unlink <file>` | Smette di condividere il file, che resta come file normale |
 | `git shared mv <file> <dest>` | Rinomina un file shared, solo in questa repo |
 | `git shared status [--peers] [--remote] [--porcelain] [-z]` | Stato di ogni file shared; con `--peers`, anche quello dei peer; con `--remote`, prima chiede ai creatori; con `--porcelain`, un formato stabile per gli script; con `--no-receive`, senza cambiare nulla |
@@ -235,8 +236,29 @@ git shared pull -c
 
 Chi non può scrivere sul creatore è un **lettore**: la sua personale versione resta con lui, in locale e sul suo remote, e git shared non la consegna al creatore. Per proporre una modifica, il lettore può aprire una pull request sulla repository del creatore, come per qualunque altro file di quella repository; dopo il merge, `git shared publish` (a mano o dalla CI) ne fa una versione nuova.
 
-> [!Note]
-> Manca ancora il supporto a: le firme.
+### Le firme
+
+Sull'hosting basta un token per pubblicare, e un token si ruba. Un file può nascere **firmato**: da quel momento ogni sua versione è un commit firmato con la chiave SSH di chi la crea, e chi la riceve dal remoto la prende solo se la firma è di una chiave ammessa. È una scelta che si fa una volta, al primo push:
+
+```sh
+git config user.signingKey ~/.ssh/id_ed25519   # la chiave che usi già per GitHub
+git shared push --sign origin common.h
+```
+
+Le chiavi ammesse (i **signers**) viaggiano con il file, come il creatore e gli eredi. La prima è la tua, scritta nella nascita del file: la garantisce l'ID firmato, quindi nessuno deve fidarsi della prima chiave che vede. Un file nato senza `--sign` resta senza firme.
+
+```sh
+git shared signers common.h                       # le chiavi del file
+git shared signers add ~/chiavi/eva.pub common.h  # ammette un'editrice (solo l'autorità)
+git shared signers remove ~/chiavi/eva.pub common.h   # la revoca
+git shared push
+```
+
+- Chi ha solo il token non pubblica più: la sua versione non è firmata da una chiave ammessa, `pull` non la prende e `status` la mostra. Il file resta all'ultima versione valida.
+- Un erede porta con sé la sua chiave, che non firma niente finché un signer non la **ratifica**: `push` e `publish` lo chiedono (`ratify? [y/N]`), oppure `git shared signers ratify <url> <file>`. Se la risposta è no (`signers remove`), l'erede esce dalla linea di successione.
+- Un erede ratificato che si incorona firma con una chiave già ammessa. Un sovrano fuori dalla linea no: il cambio aspetta la tua decisione (`crown --accept` o `--reject`), e `status` dice che non è firmato. L'ultima parola è sempre tua.
+
+Servono git 2.34 e `ssh-keygen` (Git for Windows ce l'ha). I dettagli sono in `git shared signers --help`.
 
 ### E se il creatore sparisce?
 

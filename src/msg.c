@@ -22,6 +22,7 @@ static const char *const msg_en[] = {
         "    push      send the published versions to the creator (remote)\n"
         "    pull      get the versions of the creator and apply them\n"
         "    crown     move the authority of a file to another remote\n"
+        "    signers   show or change the keys that sign a file\n"
         "    verify    check the shared files in CI: exit code 1 if not ok\n"
         "    prune    forget the peers that no longer exist\n"
         "    branch    choose the branches where a file is shared\n"
@@ -175,11 +176,14 @@ static const char *const msg_en[] = {
         "    --porcelain   stable output for scripts, one line per fact\n"
         "    -z            like --porcelain, each line ending with NUL\n",
     [MSG_USAGE_PUSH] =
-        "usage: git shared push [<remote>] [--] [<path>]\n"
+        "usage: git shared push [--sign] [<remote>] [--] [<path>]\n"
         "\n"
         "Send the published versions to the creator of each file, and a\n"
         "copy to <remote> (default: origin). The first time, with <remote>\n"
-        "and <path>: <remote> becomes the creator of the file.\n",
+        "and <path>: <remote> becomes the creator of the file.\n"
+        "\n"
+        "    --sign    first push only: the file is born signed, with your\n"
+        "              SSH key (user.signingKey) as its first signer\n",
     [MSG_USAGE_CROWN] =
         "usage: git shared crown [--yes] [<remote>] <path>\n"
         "   or: git shared crown [--yes] --restore <path>\n"
@@ -968,6 +972,71 @@ static const char *const msg_en[] = {
         "%s: checked against %s, the new authority, which replaces %s and is "
         "not accepted here: decide with 'git shared crown --accept' or "
         "'--reject' before 'git shared update'",
+    [MSG_USAGE_SIGNERS] =
+        "usage: git shared signers [--] <path>\n"
+        "   or: git shared signers add [--owner <url>] <public-key> <path>\n"
+        "   or: git shared signers ratify <public-key | url> <path>\n"
+        "   or: git shared signers remove <public-key | url> <path>\n"
+        "\n"
+        "Show or change the keys that can sign the versions of a file\n"
+        "born with 'git shared push --sign'. <public-key> is an SSH public\n"
+        "key (\"ssh-ed25519 AAAA...\") or the path of a .pub file.\n"
+        "\n"
+        "    add       admit a key (only with a key of the authority)\n"
+        "    ratify    accept the key of a new heir\n"
+        "    remove    revoke a key; its heir, if any, leaves the line\n"
+        "    --owner <url>  the repository of who owns the key\n",
+    [MSG_WARN_SIGN_NO_KEY] =
+        "%s: no signing key (user.signingKey): the version is not signed, "
+        "and whoever gets it from the remote will not take it",
+    [MSG_ERR_SIGN_FAILED] =
+        "%s: cannot sign the version: check user.signingKey (an SSH key) "
+        "and ssh-keygen",
+    [MSG_ERR_SIGN_NO_KEY] =
+        "%s: no signing key: set user.signingKey to your SSH key, for "
+        "example 'git config user.signingKey ~/.ssh/id_ed25519'",
+    [MSG_ERR_SIGN_NOT_FIRST] =
+        "%s: --sign is chosen once, at the first push: this file already "
+        "has a creator",
+    [MSG_PUSH_SIGNED] =
+        "%s: signed file: from now on every version is signed. First key: %s",
+    [MSG_WARN_UNSIGNED] =
+        "%s: version %s on %s is not signed by an admitted key: not taken",
+    [MSG_STATUS_UNSIGNED] =
+        "version %s from %s is not signed by an admitted key: not taken",
+    [MSG_AUTH_UNSIGNED] = "; NOT signed by an admitted key",
+    [MSG_RATIFY_ASK] = "%s: new heir %s with key %s: ratify? [y/N] ",
+    [MSG_WARN_HEIR_PENDING] =
+        "%s: %u key(s) waiting to be ratified: see 'git shared signers %s', "
+        "then 'git shared signers ratify' or 'git shared signers remove'",
+    [MSG_SIGNERS_CHANGED] =
+        "%s: signers updated. Run 'git shared push' to send them.",
+    [MSG_ERR_KEY_PENDING] =
+        "%s: your key is not yet ratified by a signer: nothing sent",
+    [MSG_ERR_PUSH_UNSIGNED] =
+        "%s: the versions to send are not signed by an admitted key, "
+        "nobody would take them: nothing sent. The authority admits a key "
+        "with 'git shared signers add'",
+    [MSG_ERR_LINK_UNSIGNED] =
+        "%s: the versions of %s are not signed by the admitted keys",
+    [MSG_ERR_NOT_SIGNED] =
+        "%s: the file has no signatures (they are chosen at the first push, "
+        "with 'git shared push --sign')",
+    [MSG_ERR_NOT_SIGNER] = "%s: your key (user.signingKey) is not a ratified signer",
+    [MSG_ERR_SIGNERS_NOT_AUTHORITY] =
+        "%s: only a key of the authority in charge can do this",
+    [MSG_ERR_SIGNERS_BAD_KEY] =
+        "'%s' is not an SSH public key nor a .pub file",
+    [MSG_ERR_SIGNERS_BAD_OWNER] = "'%s' is not a usable URL",
+    [MSG_ERR_SIGNERS_EXISTS] = "%s: the key is already among the signers",
+    [MSG_ERR_SIGNERS_UNKNOWN] = "%s: no signer with key or URL '%s'",
+    [MSG_ERR_SIGNERS_LAST] =
+        "%s: this is the last key of the authority: admit another one first",
+    [MSG_SIGNERS_RATIFIED_ALREADY] = "%s: the key is already ratified",
+    [MSG_SIGNERS_NONE] = "%s: no signatures",
+    [MSG_CROWN_NOTICE_UNSIGNED] =
+        "    This authority change is NOT signed by an admitted key.",
+    [MSG_LOG_SIGNERS] = "signers changed",
 };
 
 _Static_assert(sizeof msg_en / sizeof msg_en[0] == MSG_COUNT,

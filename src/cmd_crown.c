@@ -46,6 +46,7 @@
 #include "peers.h"
 #include "receive.h"
 #include "remote.h"
+#include "signers.h"
 #include "sys.h"
 
 typedef enum {
@@ -285,6 +286,10 @@ static int follow(Crown_t *c, const char *seen_url, const Oid_t *u, const Auth_t
         }
         printf(msg(MSG_CROWN_NOTICE_FOLLOW), to);
         putchar('\n');
+        /* D-133: l'ultima parola e' dell'utente, ma lo deve sapere */
+        if (!cmd_signed_ok(c->r, c->e, c->b, u, &c->t)) {
+            printf("%s\n", msg(MSG_CROWN_NOTICE_UNSIGNED));
+        }
         notice_peers(c);
         ok = confirm(c->yes, label);
         if (ok <= 0) {
@@ -357,6 +362,9 @@ static int install(Crown_t *c, const char *url, const Oid_t *u)
     Auth_t ta = AUTH_INIT;
     Auth_t na = AUTH_INIT;
     Heirs_t h = HEIRS_INIT;
+    Signers_t sg = SIGNERS_INIT;
+    Signer_t *me;
+    const char *own_key;
     AuthBlobs_t tb;
     AuthBlobs_t nb;
     Str_t ref = STR_INIT;
@@ -391,6 +399,38 @@ static int install(Crown_t *c, const char *url, const Oid_t *u)
         (heirs_write(&h, &nb.heirs) != GS_OK)) {
         msg_error(MSG_ERR_PUBLISH, label);
         goto exit;
+    }
+    /* Un file firmato (D-133): il sovrano ha una chiave con il suo URL.
+     * Chi insedia e' gia' un signer con quell'URL (un erede ratificato):
+     * non cambia nulla e la firma vale per tutti. Altrimenti la sua chiave
+     * prende l'URL nuovo (o entra): un cambio che vale da solo solo se
+     * firmato da una chiave dell'autorita' di prima; se no chi riceve
+     * decide, con l'avviso piu' forte. */
+    if (nb.signers.len > 0U) {
+        own_key = signers_own_key();
+        if (own_key == NULL) {
+            msg_error(MSG_ERR_SIGN_NO_KEY, label);
+            goto exit;
+        }
+        if (signers_read(c->b, &nb.signers, &sg) != GS_OK) {
+            msg_error(MSG_ERR_PUBLISH, label);
+            goto exit;
+        }
+        me = signers_find(&sg, own_key);
+        if (me == NULL) {
+            signers_add(&sg, url, 1, own_key);
+        } else if ((me->ratified == 0U) || (me->url.len == 0U) ||
+                   !remote_same_strict(str_cstr(&me->url), url)) {
+            str_reset(&me->url);
+            str_add(&me->url, url);
+            me->ratified = 1U;
+        } else {
+            /* gia' suo */
+        }
+        if (signers_write(&sg, &nb.signers) != GS_OK) {
+            msg_error(MSG_ERR_PUBLISH, label);
+            goto exit;
+        }
     }
     notice_from(c, url);
     printf(msg(MSG_CROWN_NOTICE_INSTALL), url);
@@ -449,6 +489,7 @@ static int install(Crown_t *c, const char *url, const Oid_t *u)
     rc = cmd_publish_entry(c->r, c->e, c->b, NULL, &v); /* i peer locali */
 
 exit:
+    signers_free(&sg);
     heirs_free(&h);
     auth_free(&na);
     auth_free(&ta);

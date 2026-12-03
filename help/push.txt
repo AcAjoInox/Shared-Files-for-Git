@@ -4,7 +4,7 @@ NAME
     git shared push - send the published versions to the creator
 
 SYNOPSIS
-    git shared push [<remote>] [--] [<path>]
+    git shared push [--sign] [<remote>] [--] [<path>]
 
 DESCRIPTION
     For a file shared through a remote (beta), sends the versions
@@ -48,6 +48,17 @@ DESCRIPTION
     remote out. If the authority does not answer and your remote is an
     heir, push says how to take over.
 
+    Signatures (git shared signers --help). 'git shared push --sign
+    <remote> <path>', the first time and only then, makes the file a
+    signed one: your SSH key (git config user.signingKey) is written in
+    the birth as its first signer, and from then on every version is
+    signed. In a signed file your remote becomes an heir together with
+    your key, which signs nothing until a signer ratifies it: until
+    then push does not send your versions ("your key is not yet
+    ratified"). A signer who pushes from a terminal is asked whether to
+    ratify the keys that are waiting. Versions not signed by an admitted
+    key are not sent: nobody would take them.
+
     Without <path>, all the files that have a creator, with one push for
     each creator; files without a creator are skipped. The first
     argument is a <remote> when this repository has a remote with that
@@ -71,10 +82,12 @@ DESCRIPTION
 
 EXAMPLES
     git shared push origin common.h   # origin becomes the creator
+    git shared push --sign origin common.h   # the same, and signed
     git commit -am "Fix the timeout in common.h"
     git shared publish
     git shared push
 
 SEE ALSO
     git shared pull --help, git shared publish --help,
-    git shared status --help, git shared crown --help
+    git shared status --help, git shared crown --help,
+    git shared signers --help

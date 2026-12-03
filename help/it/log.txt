@@ -30,7 +30,9 @@ DESCRIZIONE
     cambiati).
 
     L'autore e' quello scritto in user.name da chi ha pubblicato: le
-    versioni non sono firmate, quindi e' dichiarato, non verificato.
+    versioni di un file senza firme non sono firmate, quindi e'
+    dichiarato, non verificato. In un file firmato (git shared signers
+    --help) ogni versione e' firmata.
 
     Prima log riceve le versioni annunciate dai peer, come status:
     mostra le versioni che status usa. Non usa mai la rete.
@@ -71,6 +73,7 @@ PORCELAIN
                                         comparso)
     authority <commit> <url>            l'autorita' e' cambiata
     heirs <commit>                      gli eredi sono cambiati
+    signers <commit>                    i signers sono cambiati
 
     Le versioni vengono nell'ordine di 'git log --topo-order'. Un
     programma deve ignorare le righe che non conosce.

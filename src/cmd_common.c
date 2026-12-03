@@ -11,7 +11,9 @@
 #include <time.h>
 
 #include "chain.h"
+#include "heirs.h"
 #include "remote.h"
+#include "signers.h"
 #include "hooks.h"
 #include "mem.h"
 #include "path.h"
@@ -47,6 +49,7 @@ int cmd_parse(int argc, char **argv, unsigned allowed, eMsgId_t usage,
     o->theirs = 0U;
     o->one_way = 0U;
     o->from_copy = 0U;
+    o->sign = 0U;
     o->dashdash = 0U;
     while ((i < argc) && (end_opts == 0) && (argv[i][0] == '-') &&
            (argv[i][1] != '\0')) {
@@ -105,6 +108,9 @@ int cmd_parse(int argc, char **argv, unsigned allowed, eMsgId_t usage,
         } else if (((allowed & CMD_OPT_FROM_COPY) != 0U) &&
                    (strcmp(argv[i], "--from-copy") == 0)) {
             o->from_copy = 1U;
+        } else if (((allowed & CMD_OPT_SIGN) != 0U) &&
+                   (strcmp(argv[i], "--sign") == 0)) {
+            o->sign = 1U;
         } else if (((allowed & CMD_OPT_CHOOSE) != 0U) &&
                    (strcmp(argv[i], "--ours") == 0)) {
             o->ours = 1U;
@@ -1205,6 +1211,9 @@ void cmd_auth_describe(const AuthChange_t *c, Str_t *from, Str_t *info)
     } else {
         str_add(from, msg(MSG_AUTH_BY_UNKNOWN));
     }
+    if (c->unsig != 0U) {
+        str_add(from, msg(MSG_AUTH_UNSIGNED)); /* D-133 */
+    }
 }
 
 void cmd_print_auth_changes(const SharedEntry_t *e, const Received_t *rv, int warn)
@@ -1425,6 +1434,207 @@ void cmd_fetch_creators(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
     str_free(&ref);
     free(idx);
     free(got);
+}
+
+/* shared.<id>.unsigned: la scrive (la versione che non vale e, se c'e',
+ * l'ultima valida sotto) o la toglie (bad = NULL). */
+static void set_unsigned(SharedEntry_t *e, const Oid_t *bad, const Oid_t *good)
+{
+    const char *args[] = { "config", "--unset-all", NULL, NULL };
+    Str_t key = STR_INIT;
+
+    e->unsigned_v[0] = '\0';
+    e->unsigned_good[0] = '\0';
+    if (bad != NULL) {
+        oid_to_hex(bad, e->unsigned_v);
+        str_add(&key, e->unsigned_v);
+        if (good->len > 0U) {
+            oid_to_hex(good, e->unsigned_good);
+            str_addf(&key, " %s", e->unsigned_good);
+        }
+        (void)set_key(e->id, "unsigned", str_cstr(&key));
+    } else {
+        str_addf(&key, "shared.%s.unsigned", e->id);
+        args[2] = str_cstr(&key);
+        (void)git_run(args, PROC_STDERR_NULL, NULL);
+    }
+    str_free(&key);
+}
+
+/* La piu' vecchia versione di tip, fuori dalla storia di trusted, che non
+ * vale per le firme; len = 0 se valgono tutte o il file non e' firmato. */
+static void signed_bad(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                       const Oid_t *tip, const Oid_t *trusted, Oid_t *bad, Oid_t *good)
+{
+    Oid_t st;
+    Oid_t sn;
+    Oid_t birth;
+
+    bad->len = 0U;
+    good->len = 0U;
+    st.len = 0U;
+    if ((trusted != NULL) && (trusted->len > 0U)) {
+        if (oid_eq(trusted, tip)) {
+            return;
+        }
+        signers_blob(b, trusted, &st);
+    }
+    signers_blob(b, tip, &sn);
+    if ((st.len == 0U) && (sn.len == 0U)) {
+        return; /* un file senza firme: nessun processo */
+    }
+    receive_family_birth(e, b, trusted, &birth);
+    (void)signers_verify(b, str_cstr(&r->git_dir), tip, trusted, &birth, st.len > 0U,
+                         bad, good);
+}
+
+int cmd_signed_ok(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                  const Oid_t *tip, const Oid_t *trusted)
+{
+    Oid_t bad;
+    Oid_t good;
+
+    signed_bad(r, e, b, tip, trusted, &bad, &good);
+    return bad.len == 0U;
+}
+
+void cmd_verify_fetched(Repo_t *r, GitBatch_t *b, const unsigned char *res,
+                        const Str_t *urls)
+{
+    char hex[OID_HEX_SIZE];
+    Str_t ref = STR_INIT;
+    SharedEntry_t *e;
+    Oid_t t;
+    Oid_t n;
+    Oid_t bad;
+    Oid_t good;
+    size_t i;
+
+    for (i = 0U; i < r->n; i++) {
+        if (res[i] != (unsigned char)REMOTE_GOT) {
+            continue;
+        }
+        e = &r->v[i];
+        chain_ref(&ref, e->id);
+        if (git_batch_query(b, str_cstr(&ref), &t) != GIT_OBJ_COMMIT) {
+            t.len = 0U;
+        }
+        remote_seen_ref(&ref, e->id);
+        if (git_batch_query(b, str_cstr(&ref), &n) != GIT_OBJ_COMMIT) {
+            continue;
+        }
+        signed_bad(r, e, b, &n, &t, &bad, &good);
+        if (bad.len > 0U) {
+            set_unsigned(e, &bad, &good);
+            oid_to_hex(&bad, hex);
+            hex[10] = '\0';
+            msg_warning(MSG_WARN_UNSIGNED, str_cstr(&e->path), hex, str_cstr(&urls[i]));
+        } else if (e->unsigned_v[0] != '\0') {
+            set_unsigned(e, NULL, NULL);
+        } else {
+            /* tutto firmato, o un file senza firme */
+        }
+    }
+    str_free(&ref);
+}
+
+/* Domanda [y/N] della ratifica: 1 = si'. */
+static int ratify_ask(const char *label, const Signer_t *s)
+{
+    char line[16];
+    Str_t key = STR_INIT;
+    int yes;
+
+    signers_key_short(str_cstr(&s->key), &key);
+    printf(msg(MSG_RATIFY_ASK), label,
+           (s->url.len > 0U) ? str_cstr(&s->url) : "-", str_cstr(&key));
+    (void)fflush(stdout);
+    yes = (fgets(line, sizeof line, stdin) != NULL) &&
+          ((line[0] == 'y') || (line[0] == 'Y'));
+    str_free(&key);
+    return yes;
+}
+
+int cmd_ratify_pending(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                       Oid_t *tip)
+{
+    const char *label = str_cstr(&e->path);
+    const char *own = signers_own_key();
+    char hex[OID_HEX_SIZE];
+    Auth_t a = AUTH_INIT;
+    Heirs_t h = HEIRS_INIT;
+    Signers_t s = SIGNERS_INIT;
+    AuthBlobs_t ab;
+    Str_t ref = STR_INIT;
+    const Signer_t *me;
+    Oid_t blob;
+    Oid_t v;
+    size_t k;
+    size_t pending = 0U;
+    int changed = 0;
+    int rc = GS_EXIT_OK;
+
+    if ((own == NULL) || (heirs_of(b, tip, &a, &ab, &h) != GS_OK) ||
+        (ab.signers.len == 0U) || (signers_read(b, &ab.signers, &s) != GS_OK)) {
+        goto exit;
+    }
+    me = signers_find(&s, own);
+    for (k = 0U; k < s.n; k++) {
+        pending += (s.v[k].ratified == 0U) ? 1U : 0U;
+    }
+    if ((me == NULL) || (me->ratified == 0U) || (pending == 0U)) {
+        goto exit;
+    }
+    if (!sys_stdin_is_tty()) {
+        msg_warning(MSG_WARN_HEIR_PENDING, label, (unsigned)pending, label);
+        goto exit;
+    }
+    k = 0U;
+    while (k < s.n) {
+        if (s.v[k].ratified != 0U) {
+            k++;
+        } else if (ratify_ask(label, &s.v[k])) {
+            s.v[k].ratified = 1U;
+            changed = 1;
+            k++;
+        } else {
+            if (s.v[k].url.len > 0U) {
+                (void)heirs_drop(&h, str_cstr(&s.v[k].url));
+            }
+            signers_drop(&s, k);
+            changed = 1;
+        }
+    }
+    if (changed == 0) {
+        goto exit;
+    }
+    oid_to_hex(tip, hex);
+    str_addf(&ref, "%s:content", hex);
+    if (!git_batch_blob(b, str_cstr(&ref), &blob) ||
+        (signers_write(&s, &ab.signers) != GS_OK) ||
+        (heirs_write(&h, &ab.heirs) != GS_OK) ||
+        (chain_commit(&blob, tip, NULL, &ab, str_cstr(&e->name), &v) != GS_OK)) {
+        msg_error(MSG_ERR_PUBLISH, label);
+        rc = GS_EXIT_ERROR;
+        goto exit;
+    }
+    chain_ref(&ref, e->id);
+    if (git_update_ref(str_cstr(&ref), &v, tip, "git shared: signers") != GS_OK) {
+        msg_error(MSG_ERR_CHAIN, str_cstr(&e->name));
+        rc = GS_EXIT_ERROR;
+        goto exit;
+    }
+    *tip = v;
+    printf(msg(MSG_SIGNERS_CHANGED), label);
+    putchar('\n');
+    rc = cmd_publish_entry(r, e, b, NULL, &v); /* i peer locali */
+
+exit:
+    str_free(&ref);
+    signers_free(&s);
+    heirs_free(&h);
+    auth_free(&a);
+    return rc;
 }
 
 void cmd_porc(int eol, const char *type, const char *key, const char *fmt, ...)

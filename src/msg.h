@@ -444,6 +444,35 @@ typedef enum {
     MSG_ERR_LINK_NAME_FROM_COPY,
     MSG_LINK_NAMED_AUTH,     /* nome, creatore, autorita' */
 
+    /* firme (D-133) */
+    MSG_USAGE_SIGNERS,
+    MSG_WARN_SIGN_NO_KEY,    /* nome del file */
+    MSG_ERR_SIGN_FAILED,     /* nome del file */
+    MSG_ERR_SIGN_NO_KEY,     /* file */
+    MSG_ERR_SIGN_NOT_FIRST,  /* file */
+    MSG_PUSH_SIGNED,         /* file, chiave breve */
+    MSG_WARN_UNSIGNED,       /* file, versione, url */
+    MSG_STATUS_UNSIGNED,     /* versione, da dove */
+    MSG_AUTH_UNSIGNED,
+    MSG_RATIFY_ASK,          /* file, url, chiave breve */
+    MSG_WARN_HEIR_PENDING,   /* file, quante, file */
+    MSG_SIGNERS_CHANGED,     /* file */
+    MSG_ERR_KEY_PENDING,     /* file */
+    MSG_ERR_PUSH_UNSIGNED,   /* file */
+    MSG_ERR_LINK_UNSIGNED,   /* url, id */
+    MSG_ERR_NOT_SIGNED,      /* file */
+    MSG_ERR_NOT_SIGNER,      /* file */
+    MSG_ERR_SIGNERS_NOT_AUTHORITY, /* file */
+    MSG_ERR_SIGNERS_BAD_KEY, /* argomento */
+    MSG_ERR_SIGNERS_BAD_OWNER, /* argomento */
+    MSG_ERR_SIGNERS_EXISTS,  /* file */
+    MSG_ERR_SIGNERS_UNKNOWN, /* file, argomento */
+    MSG_ERR_SIGNERS_LAST,    /* file */
+    MSG_SIGNERS_RATIFIED_ALREADY, /* file */
+    MSG_SIGNERS_NONE,        /* file */
+    MSG_CROWN_NOTICE_UNSIGNED,
+    MSG_LOG_SIGNERS,
+
     MSG_COUNT
 } eMsgId_t;
 

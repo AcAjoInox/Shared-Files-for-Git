@@ -9,6 +9,11 @@
 
 #include "bounds.h"
 #include "mem.h"
+#include "msg.h"
+#include "signers.h"
+
+/* L'avviso della chiave che manca, una volta per comando. */
+static int warned_no_key = 0;
 
 void chain_ref(Str_t *ref, const char *id)
 {
@@ -28,8 +33,9 @@ eGsErr_t chain_commit_from(const Oid_t *blob, const Oid_t *parent,
                            const char *name, const Oid_t *from, Oid_t *out)
 {
     static const char *const a_mktree[] = { "mktree", NULL };
-    const char *a_commit[] = { "commit-tree", NULL, "-m", NULL, NULL, NULL,
-                               NULL, NULL, NULL };
+    const char *a_commit[12];
+    size_t na = 0U;
+    int sign;
     char hex[OID_HEX_SIZE];
     char parent_hex[OID_HEX_SIZE];
     char parent2_hex[OID_HEX_SIZE];
@@ -69,6 +75,12 @@ eGsErr_t chain_commit_from(const Oid_t *blob, const Oid_t *parent,
             err = GS_ERR_GIT;
         }
     }
+    if ((auth != NULL) && (auth->signers.len > 0U)) {
+        oid_to_hex(&auth->signers, hex);
+        if (fprintf(p.in, "100644 blob %s\tsigners\n", hex) < 0) {
+            err = GS_ERR_GIT;
+        }
+    }
     proc_close_in(&p);
     if (proc_collect(&p, &tree, &code) != GS_OK) {
         err = GS_ERR_PROC;
@@ -86,21 +98,46 @@ eGsErr_t chain_commit_from(const Oid_t *blob, const Oid_t *parent,
         oid_to_hex(from, hex);
         str_addf(&msg, "\n\nFrom: %s", hex);
     }
-    a_commit[1] = str_cstr(&tree);
-    a_commit[3] = str_cstr(&msg);
+    /* Un file firmato (D-133): la versione e' un commit firmato in
+     * formato SSH con la chiave dell'utente. Senza una chiave la versione
+     * nasce lo stesso, non firmata: vale qui, ma chi la riceve dal remoto
+     * la rifiuta. */
+    sign = (auth != NULL) && (auth->signers.len > 0U);
+    if ((sign != 0) && (signers_own_key() == NULL)) {
+        if (warned_no_key == 0) {
+            msg_warning(MSG_WARN_SIGN_NO_KEY, name);
+            warned_no_key = 1;
+        }
+        sign = 0;
+    }
+    if (sign != 0) {
+        a_commit[na++] = "-c";
+        a_commit[na++] = "gpg.format=ssh";
+    }
+    a_commit[na++] = "commit-tree";
+    a_commit[na++] = str_cstr(&tree);
+    if (sign != 0) {
+        a_commit[na++] = "-S";
+    }
+    a_commit[na++] = "-m";
+    a_commit[na++] = str_cstr(&msg);
     if (parent != NULL) {
         oid_to_hex(parent, parent_hex);
-        a_commit[4] = "-p";
-        a_commit[5] = parent_hex;
+        a_commit[na++] = "-p";
+        a_commit[na++] = parent_hex;
         if (parent2 != NULL) {
             oid_to_hex(parent2, parent2_hex);
-            a_commit[6] = "-p";
-            a_commit[7] = parent2_hex;
+            a_commit[na++] = "-p";
+            a_commit[na++] = parent2_hex;
         }
     }
+    a_commit[na] = NULL;
     err = git_run(a_commit, 0U, &commit);
     if ((err == GS_OK) && !oid_from_hex(out, commit.buf, commit.len)) {
         err = GS_ERR_FORMAT;
+    }
+    if ((err != GS_OK) && (sign != 0)) {
+        msg_error(MSG_ERR_SIGN_FAILED, name);
     }
 
 exit:

@@ -20,6 +20,7 @@
 #include "peers.h"
 #include "remote.h"
 #include "sha.h"
+#include "signers.h"
 #include "sys.h"
 
 /* Toglie i cambi di autorita' registrati. */
@@ -47,6 +48,7 @@ void received_free(Received_t *rv)
     str_free(&rv->authority);
     str_free(&rv->heir_gone);
     str_free(&rv->alien_from);
+    str_free(&rv->unsigned_from);
     changes_free(rv);
 }
 
@@ -508,6 +510,9 @@ typedef struct {
                      * versione ricevuta */
     const OidList_t *desc; /* versioni che si sa gia' che discendono da T
                             * (copiate senza fetch arrivando a T) */
+    Oid_t unsig;    /* shared.<id>.unsigned, se T non la contiene gia';
+                     * len = 0 se nessuna (D-133) */
+    int unsig_loaded;
 } Decide_t;
 
 /* Esito per una versione ricevuta. */
@@ -517,6 +522,8 @@ typedef enum {
     CAND_REJECTED, /* non candidata: autorita' rifiutata */
     CAND_HEIRS,    /* non candidata: toglie un erede di T (D-134) */
     CAND_ALIEN,    /* non candidata: un'altra famiglia (D-130) */
+    CAND_UNSIGNED, /* non candidata: non firmata da una chiave ammessa
+                    * (D-133) */
     CAND_HOLD      /* da decidere: al suo posto *repl (len = 0: nessuna) */
 } eCand_t;
 
@@ -539,6 +546,8 @@ static void decide_init(Decide_t *d, const SharedEntry_t *e, GitBatch_t *b,
      * che non discende da T o che T non contiene (family_ok). */
     d->birth.len = 0U;
     d->t_family = -1;
+    d->unsig.len = 0U;
+    d->unsig_loaded = 0;
 }
 
 /* Per chi non riceve: nessuna discendenza gia' nota. */
@@ -577,6 +586,30 @@ static int family_ok(Decide_t *d, const Oid_t *c)
         return chain_family_range(d->b, &d->t, c);
     }
     return chain_family(d->b, c, &d->birth);
+}
+
+/*
+ * 1 se la versione c contiene la versione non firmata vista sull'autorita'
+ * (D-133). Nessun processo se non ce n'e' (il caso di sempre); altrimenti
+ * un merge-base per T, una volta, e uno per versione ricevuta.
+ */
+static int tainted(Decide_t *d, const Oid_t *c)
+{
+    const SharedEntry_t *e = d->e;
+
+    if (e->unsigned_v[0] == '\0') {
+        return 0;
+    }
+    if (d->unsig_loaded == 0) {
+        d->unsig_loaded = 1;
+        /* T la contiene: l'utente l'ha accettata, e' storia fidata */
+        if (!oid_from_hex(&d->unsig, e->unsigned_v, strlen(e->unsigned_v)) ||
+            merge_is_ancestor(&d->unsig, &d->t)) {
+            d->unsig.len = 0U;
+        }
+    }
+    return (d->unsig.len > 0U) &&
+           (oid_eq(&d->unsig, c) || merge_is_ancestor(&d->unsig, c));
 }
 
 static void decide_free(Decide_t *d)
@@ -668,11 +701,34 @@ static eGsErr_t find_stop(Decide_t *d, const Oid_t *base, const Oid_t *c,
 static int heirs_gone(Decide_t *d, const Oid_t *c, const AuthBlobs_t *cb,
                       const Auth_t *ca, Str_t *gone)
 {
+    Signers_t st = SIGNERS_INIT;
+    Signers_t sc = SIGNERS_INIT;
+    Str_t except = STR_INIT;
+    size_t k;
+    int res;
+
     if (!d->t_valid || (d->tb.heirs.len == 0U) || oid_eq(&cb->heirs, &d->tb.heirs) ||
         !descends(d, c)) {
         return 0;
     }
-    return heirs_removed(d->b, &d->tb.heirs, &d->ta, &cb->heirs, ca, gone);
+    /* D-133: in un file firmato un erede esce insieme alla sua chiave (la
+     * ratifica negata, signers remove); la firma di quella versione la
+     * verifica chi l'ha scaricata. */
+    if ((d->tb.signers.len > 0U) && (cb->signers.len > 0U) &&
+        !oid_eq(&d->tb.signers, &cb->signers) &&
+        (signers_read(d->b, &d->tb.signers, &st) == GS_OK) &&
+        (signers_read(d->b, &cb->signers, &sc) == GS_OK)) {
+        for (k = 0U; k < st.n; k++) {
+            if ((st.v[k].url.len > 0U) && !signers_has_url(&sc, str_cstr(&st.v[k].url))) {
+                str_addz(&except, str_cstr(&st.v[k].url));
+            }
+        }
+    }
+    res = heirs_removed_except(d->b, &d->tb.heirs, &d->ta, &cb->heirs, ca, &except, gone);
+    str_free(&except);
+    signers_free(&sc);
+    signers_free(&st);
+    return res;
 }
 
 /*
@@ -682,7 +738,7 @@ static int heirs_gone(Decide_t *d, const Oid_t *c, const AuthBlobs_t *cb,
  * comune. In ca le voci di c, in *with_creator se cambia il creatore.
  */
 static eCand_t judge(Decide_t *d, const Oid_t *c, Auth_t *ca, int *with_creator,
-                     Oid_t *repl, Str_t *gone)
+                     Oid_t *repl, Str_t *gone, int *accepted)
 {
     const SharedEntry_t *e = d->e;
     AuthBlobs_t cb;
@@ -695,6 +751,7 @@ static eCand_t judge(Decide_t *d, const Oid_t *c, Auth_t *ca, int *with_creator,
     eCand_t res = CAND_KEEP;
 
     *with_creator = 0;
+    *accepted = 0; /* 1: un cambio di autorita' che l'utente ha accettato */
     repl->len = 0U;
     mb.len = 0U;
     auth_blobs(d->b, c, &cb);
@@ -734,6 +791,7 @@ static eCand_t judge(Decide_t *d, const Oid_t *c, Auth_t *ca, int *with_creator,
     if (receive_auth_listed(&e->auth_rejected, ca)) {
         res = CAND_REJECTED;
     } else if (receive_auth_listed(&e->auth_accepted, ca)) {
+        *accepted = 1;
         for (k = str_znext(&e->auth_accepted, NULL); k != NULL;
              k = str_znext(&e->auth_accepted, k)) {
             if (auth_key_matches(ca, k) && !str_zhas(&d->hit, k)) {
@@ -756,7 +814,7 @@ exit:
 /* Registra un cambio da decidere: uno per autorita'. */
 static void change_add(Received_t *rv, const Auth_t *ca, int with_creator,
                        const Oid_t *v, const char *from, int by_authority,
-                       int rejected)
+                       int rejected, int unsig)
 {
     AuthChange_t *c;
     Str_t key = STR_INIT;
@@ -780,6 +838,7 @@ static void change_add(Received_t *rv, const Auth_t *ca, int with_creator,
     c->creator = (with_creator != 0) ? 1U : 0U;
     c->by_authority = (by_authority != 0) ? 1U : 0U;
     c->rejected = (rejected != 0) ? 1U : 0U;
+    c->unsig = (unsig != 0) ? 1U : 0U;
 }
 
 size_t receive_pending_changes(const Received_t *rv)
@@ -840,11 +899,23 @@ static void decide_filter(Decide_t *d, OidList_t *cand, const Tips_t *tips,
     Str_t gone = STR_INIT;
     Oid_t repl;
     size_t k;
+    int accepted;
     int with_creator;
+    int unsig;
     eCand_t res;
 
     for (k = 0U; k < cand->n; k++) {
-        res = judge(d, &cand->v[k], &ca, &with_creator, &repl, &gone);
+        res = judge(d, &cand->v[k], &ca, &with_creator, &repl, &gone, &accepted);
+        /* D-133: una versione non firmata da una chiave ammessa non e'
+         * candidata, salvo un cambio di autorita' che l'utente ha accettato
+         * (judge l'ha appena contato) o deve ancora decidere. */
+        unsig = tainted(d, &cand->v[k]);
+        if ((unsig != 0) && (res == CAND_KEEP) && (accepted == 0)) {
+            res = CAND_UNSIGNED;
+        }
+        if ((unsig != 0) && (res == CAND_HOLD) && (repl.len > 0U) && tainted(d, &repl)) {
+            repl.len = 0U; /* nemmeno la versione dove fermarsi vale */
+        }
         if (res == CAND_KEEP) {
             if (!oidlist_has(&keep, &cand->v[k])) {
                 oidlist_add(&keep, &cand->v[k]);
@@ -854,6 +925,20 @@ static void decide_filter(Decide_t *d, OidList_t *cand, const Tips_t *tips,
         } else if (res == CAND_ALIEN) {
             oidlist_add(dropped, &cand->v[k]);
             alien_note(rv, &cand->v[k], source_of(&cand->v[k], tips, in));
+        } else if (res == CAND_UNSIGNED) {
+            /* al suo posto l'ultima versione valida sotto di lei, se chi
+             * ha verificato ne ha trovata una nuova: si giudica come le
+             * altre, in coda */
+            if (oid_from_hex(&repl, d->e->unsigned_good, strlen(d->e->unsigned_good)) &&
+                !oid_eq(&repl, &d->t) && !oidlist_has(cand, &repl)) {
+                oidlist_add(cand, &repl);
+            }
+            oidlist_add(dropped, &cand->v[k]);
+            if (rv->unsigned_v.len == 0U) { /* la prima basta, per status */
+                rv->unsigned_v = cand->v[k];
+                str_reset(&rv->unsigned_from);
+                str_add(&rv->unsigned_from, source_of(&cand->v[k], tips, in));
+            }
         } else if (res == CAND_HEIRS) {
             oidlist_add(dropped, &cand->v[k]);
             if (rv->heir_gone.len == 0U) { /* la prima basta, per status */
@@ -864,12 +949,12 @@ static void decide_filter(Decide_t *d, OidList_t *cand, const Tips_t *tips,
             oidlist_add(dropped, &cand->v[k]);
             change_add(rv, &ca, with_creator, &cand->v[k],
                        source_of(&cand->v[k], tips, in),
-                       (d->seen.len > 0U) && oid_eq(&cand->v[k], &d->seen), 1);
+                       (d->seen.len > 0U) && oid_eq(&cand->v[k], &d->seen), 1, unsig);
         } else {
             oidlist_add(held, &cand->v[k]);
             change_add(rv, &ca, with_creator, &cand->v[k],
                        source_of(&cand->v[k], tips, in),
-                       (d->seen.len > 0U) && oid_eq(&cand->v[k], &d->seen), 0);
+                       (d->seen.len > 0U) && oid_eq(&cand->v[k], &d->seen), 0, unsig);
             if ((repl.len > 0U) && !oid_eq(&repl, &d->t) && !oidlist_has(&keep, &repl)) {
                 oidlist_add(&keep, &repl);
             }
@@ -1203,6 +1288,8 @@ static void received_reset(Received_t *rv)
     rv->heir_gone_v.len = 0U;
     rv->alien_v.len = 0U;
     str_reset(&rv->alien_from);
+    rv->unsigned_v.len = 0U;
+    str_reset(&rv->unsigned_from);
     changes_free(rv);
 }
 

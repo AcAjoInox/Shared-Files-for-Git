@@ -99,6 +99,7 @@ typedef struct {
     Str_t creator;   /* URL se il creatore e' cambiato (o e' comparso) */
     Str_t authority; /* URL se l'autorita' e' cambiata, creatore uguale */
     int heirs;       /* 1 se la voce heirs e' cambiata */
+    int signers;     /* 1 se la voce signers e' cambiata (D-133) */
     int same;        /* 1 se il contenuto e' quello del primo genitore */
 } Changes_t;
 
@@ -134,7 +135,10 @@ static void changes_of(GitBatch_t *b, const Oid_t *v, const Oid_t *p, Changes_t 
         pb.creator.len = 0U;
         pb.sovereigns.len = 0U;
         pb.heirs.len = 0U;
+        pb.signers.len = 0U;
     }
+    ch->signers = (vb.signers.len != pb.signers.len) ||
+                  ((vb.signers.len > 0U) && !oid_eq(&vb.signers, &pb.signers));
     ch->heirs = (vb.heirs.len != pb.heirs.len) ||
                 ((vb.heirs.len > 0U) && !oid_eq(&vb.heirs, &pb.heirs));
     if (!auth_blobs_eq(&vb, &pb) && (auth_read(b, &vb, &va) == GS_OK) &&
@@ -249,6 +253,9 @@ static void print_porcelain(const LogCtx_t *c, GitBatch_t *b, const LogLine_t *l
     if (ch->heirs != 0) {
         cmd_porc(c->eol, "heirs", hex, NULL);
     }
+    if (ch->signers != 0) {
+        cmd_porc(c->eol, "signers", hex, NULL);
+    }
     str_free(&name);
 }
 
@@ -300,6 +307,9 @@ static void print_human(const LogCtx_t *c, const LogLine_t *l, const Changes_t *
     if (ch->heirs != 0) {
         add_part(&events, "; ", msg(MSG_LOG_HEIRS));
     }
+    if (ch->signers != 0) {
+        add_part(&events, "; ", msg(MSG_LOG_SIGNERS));
+    }
     printf("%s%s %s %s", l->graph, l->abbrev, cmd_local_date(l->at, date, sizeof date),
            l->author);
     if (marks.len > 0U) {
@@ -330,7 +340,7 @@ static int run_log(const LogCtx_t *c, GitBatch_t *b, const char *ref,
     Proc_t p;
     Str_t line = STR_INIT;
     Str_t author = STR_INIT;
-    Changes_t ch = { STR_INIT, STR_INIT, 0, 0 };
+    Changes_t ch = { STR_INIT, STR_INIT, 0, 0, 0 };
     LogLine_t l;
     Oid_t parent;
     int code = 0;

@@ -24,6 +24,9 @@ void chain_ref(Str_t *ref, const char *id);
  * Autore e data dell'utente (D-013), messaggio "shared: <name>". auth:
  * blob delle voci "creator" (D-103), "sovereigns" (D-111) e "heirs"
  * (D-114), ognuna solo se len > 0; NULL per nessuna. Non tocca nessuna ref.
+ * Con la voce "signers" (D-133) il commit e' firmato in formato SSH con la
+ * chiave di user.signingKey; se la chiave manca nasce non firmato, con un
+ * avviso.
  */
 eGsErr_t chain_commit(const Oid_t *blob, const Oid_t *parent,
                       const Oid_t *parent2, const AuthBlobs_t *auth,

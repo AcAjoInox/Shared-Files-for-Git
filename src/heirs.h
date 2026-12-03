@@ -90,6 +90,16 @@ eGsErr_t heirs_union(GitBatch_t *b, const Oid_t *ours, const Oid_t *theirs,
 int heirs_removed(GitBatch_t *b, const Oid_t *ours, const Auth_t *ao,
                   const Oid_t *theirs, const Auth_t *at, Str_t *gone);
 
+/* Come heirs_removed, ma un erede che esce non conta se il suo URL e'
+ * nell'elenco compatto `except` (NULL: nessuno): in un file firmato, gli
+ * eredi che escono insieme alla loro chiave (D-133). */
+int heirs_removed_except(GitBatch_t *b, const Oid_t *ours, const Auth_t *ao,
+                         const Oid_t *theirs, const Auth_t *at, const Str_t *except,
+                         Str_t *gone);
+
+/* Toglie l'erede url (in forma normale). 1 se c'era. */
+int heirs_drop(Heirs_t *h, const char *url);
+
 /* Toglie le coppie il cui padre non e' piu' il creatore ne' un sovrano di
  * a (crown, quando il sovrano piu' vecchio esce). 1 se ha tolto qualcosa. */
 int heirs_prune(Heirs_t *h, const Auth_t *a);

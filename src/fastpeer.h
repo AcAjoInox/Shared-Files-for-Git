@@ -61,6 +61,7 @@ typedef struct {
     Oid_t creator;    /* voci dell'autorita' (len 0 se mancano) */
     Oid_t sovereigns;
     Oid_t heirs;
+    Oid_t signers;    /* D-133 */
     size_t parent[2]; /* indici in FpChain_t.v */
     unsigned char np; /* genitori trovati */
     unsigned char mark;

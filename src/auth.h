@@ -23,7 +23,7 @@
  * Accanto, la voce "heirs" (D-114): gli eredi dei sovrani, la linea di
  * successione (heirs.h). Viaggia con le altre e si unisce con loro
  * (auth_merge), ma non fa parte dell'autorita': auth_blobs_eq e auth_same
- * non la guardano.
+ * non la guardano. Lo stesso per la voce "signers" (D-133, signers.h).
  */
 #ifndef GS_AUTH_H
 #define GS_AUTH_H
@@ -40,6 +40,7 @@ typedef struct {
     Oid_t creator;    /* len = 0: nessuna voce (file solo locale) */
     Oid_t sovereigns; /* len = 0: nessuna voce (mai incoronato) */
     Oid_t heirs;      /* len = 0: nessuna voce (nessun erede, D-114) */
+    Oid_t signers;    /* len = 0: nessuna voce (file senza firme, D-133) */
 } AuthBlobs_t;
 
 /* Le stesse voci lette. */
@@ -61,8 +62,8 @@ void auth_blobs(GitBatch_t *b, const Oid_t *v, AuthBlobs_t *out);
  * sovereigns, non heirs. */
 int auth_blobs_eq(const AuthBlobs_t *a, const AuthBlobs_t *b);
 
-/* 1 se anche la voce heirs e' la stessa (le versioni che si riconoscono,
- * remote_find_own). */
+/* 1 se anche le voci heirs e signers sono le stesse (le versioni che si
+ * riconoscono, remote_find_own). */
 int auth_blobs_eq_all(const AuthBlobs_t *a, const AuthBlobs_t *b);
 
 /*
@@ -124,6 +125,8 @@ eGsErr_t auth_crown(const Auth_t *cur, const AuthBlobs_t *curb, const char *url,
  * La voce heirs a parte: se i due lati sono diversi, l'unione delle due
  * liste per l'autorita' risultante (heirs_union, D-134): gli eredi solo in
  * crescita, un lato che ne toglie uno non lo toglie (S-02).
+ * La voce signers (D-133): quella di theirs se theirs l'ha cambiata
+ * rispetto alla versione comune, altrimenti quella di ours.
  * theirs = NULL: le voci di ours.
  */
 eGsErr_t auth_merge(GitBatch_t *b, const Oid_t *ours, const Oid_t *theirs,

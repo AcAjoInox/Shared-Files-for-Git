@@ -138,6 +138,8 @@ PORCELAIN
     alien <id> <commit> <from>          a received version is another file
                                         with the same ID (another birth):
                                         not taken
+    unsigned <id> <commit> <from>       a received version is not signed
+                                        by an admitted key: not taken
     branch <id> <branch>                one per active branch
     pending-on <id> <branch>            pending commit on another branch
     head <id> <blob>                    the file in HEAD

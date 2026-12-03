@@ -26,6 +26,7 @@
 #define CMD_OPT_PEERS  0x200U
 #define CMD_OPT_ONE_WAY 0x400U /* --one-way (prune, D-118) */
 #define CMD_OPT_FROM_COPY 0x800U /* --from-copy (link, S-04, D-130) */
+#define CMD_OPT_SIGN   0x1000U /* --sign (push, D-133) */
 
 typedef struct {
     const char *message; /* -m; NULL = messaggio standard */
@@ -43,6 +44,7 @@ typedef struct {
     unsigned theirs : 1U;
     unsigned one_way : 1U;
     unsigned from_copy : 1U;
+    unsigned sign : 1U;
     unsigned dashdash : 1U; /* le opzioni sono finite con "--" */
 } CmdOpts_t;
 
@@ -199,6 +201,36 @@ int cmd_select(Repo_t *r, const char *user_path, unsigned char *sel);
 #define CMD_NO_CREATOR 0xFFU
 void cmd_fetch_creators(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
                         unsigned char *res, Str_t *urls, unsigned char *sov);
+
+/*
+ * Firme (D-133), dopo cmd_fetch_creators e con il cat-file riaperto: per
+ * ogni voce con res[i] = REMOTE_GOT verifica le versioni viste
+ * sull'autorita' che T non contiene (signers_verify). La piu' vecchia che
+ * non vale va in shared.<id>.unsigned e nella voce in memoria (con
+ * l'ultima valida sotto di lei, se e' nuova), con un avviso; se valgono
+ * tutte la chiave si toglie. Un file senza firme non
+ * costa processi.
+ */
+void cmd_verify_fetched(Repo_t *r, GitBatch_t *b, const unsigned char *res,
+                        const Str_t *urls);
+
+/* 1 se le versioni di tip che `trusted` non contiene valgono per le firme
+ * (D-133) nel file della voce e; vale sempre per un file senza firme.
+ * trusted puo' essere NULL. */
+int cmd_signed_ok(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                  const Oid_t *tip, const Oid_t *trusted);
+
+/*
+ * Eredi in attesa di ratifica (D-133): se la chiave dell'utente e' una
+ * chiave ratified del file e la versione *tip ha chiavi pending, chiede
+ * per ognuna "ratify? [y/N]". Si': la chiave diventa ratified. No: la
+ * chiave e l'erede escono. La versione firmata che lo dice entra nella
+ * catena locale (condizionata a *tip, che avanza) e ai peer locali. Senza
+ * terminale non cambia nulla: un avviso dice i comandi
+ * ("git shared signers ratify / remove"). GS_EXIT_OK o GS_EXIT_ERROR.
+ */
+int cmd_ratify_pending(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                       Oid_t *tip);
 
 /*
  * Il cuore di update (REQ-F-009) per le voci scelte, dopo le opzioni e

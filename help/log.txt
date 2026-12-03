@@ -25,10 +25,11 @@ DESCRIPTION
     and after a colon what the version changed besides the content:
     first version; merge; same content (only the authority or the heirs
     changed); creator <url>; authority -> <url> (git shared crown, or
-    crown --restore); heirs changed.
+    crown --restore); heirs changed; signers changed.
 
     The author is the one written in user.name by whoever published:
-    versions are not signed, so it is declared, not checked.
+    in a file without signatures it is declared, not checked. In a
+    signed file (git shared signers --help) each version is signed.
 
     First log receives the versions the peers announced, as status
     does: it shows the versions status uses. It never uses the network.
@@ -68,6 +69,7 @@ PORCELAIN
     creator <commit> <url>              the creator changed (or appeared)
     authority <commit> <url>            the authority changed
     heirs <commit>                      the heirs changed
+    signers <commit>                    the signers changed
 
     The versions come in the order of 'git log --topo-order'. A program
     must ignore the lines it does not know.
