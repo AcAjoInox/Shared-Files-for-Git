@@ -34,25 +34,33 @@ typedef struct {
 static int parse_args(int argc, char **argv, BranchOpts_t *o)
 {
     const char *a;
+    char op;
     int i;
     int end_opts = 0;
     int ok = 1;
 
     for (i = 1; (i < argc) && ok; i++) {
         a = argv[i];
+        /* -a e -rm: forme brevi di --add e --remove */
+        op = '\0';
+        if (!end_opts) {
+            if ((strcmp(a, "--add") == 0) || (strcmp(a, "-a") == 0)) {
+                op = '+';
+            } else if ((strcmp(a, "--remove") == 0) || (strcmp(a, "-rm") == 0)) {
+                op = '-';
+            } else {
+                /* nessuna operazione su ramo */
+            }
+        }
+
         if (!end_opts && (strcmp(a, "--") == 0)) {
             end_opts = 1;
-        } else if (!end_opts && ((strcmp(a, "--add") == 0) ||
-                                 (strcmp(a, "-a") == 0) ||
-                                 (strcmp(a, "--remove") == 0) ||
-                                 (strcmp(a, "-rm") == 0))) {
-            /* -a e -rm: forme brevi di --add e --remove */
+        } else if (op != '\0') {
             if ((i + 1) >= argc) {
                 msg_error(MSG_ERR_OPT_VALUE, a);
                 ok = 0;
             } else {
-                str_addch(&o->ops, ((strcmp(a, "--add") == 0) ||
-                                    (strcmp(a, "-a") == 0)) ? '+' : '-');
+                str_addch(&o->ops, op);
                 str_addz(&o->ops, argv[++i]);
             }
         } else if (!end_opts && (strcmp(a, "--reset") == 0)) {
