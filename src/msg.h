@@ -42,6 +42,7 @@ typedef enum {
     MSG_ERR_PROC,            /* programma */
     MSG_ERR_READ_GITSHARED,
     MSG_ERR_WRITE_GITSHARED,
+    MSG_ERR_GITSHARED_LOCKED,
     MSG_ERR_STAGE_GITSHARED,
     MSG_ERR_PATH_NEWLINE,
     MSG_ERR_IS_DIR,          /* path */

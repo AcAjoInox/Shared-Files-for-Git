@@ -287,91 +287,168 @@ exit:
     return res;
 }
 
+/* ---- Sezione nuova di .gitshared --------------------------------------- */
+
+/* Tentativi di rinomina del lock: su Windows un antivirus o un editor che
+ * tiene aperto .gitshared la fa fallire per un momento (git per Windows
+ * riprova allo stesso modo). */
+#define GITSHARED_RENAME_TRIES 5U
+#define GITSHARED_RENAME_WAIT_MS 50U
+
+/* Tutto il file in out. 0 se non si apre (anche se non c'e'). */
+static int gitshared_read(const char *path, Str_t *out)
+{
+    char buf[4096];
+    FILE *f = sys_fopen(path, "rb");
+    size_t got;
+    int ok = 0;
+
+    str_reset(out);
+    if (f != NULL) {
+        ok = 1;
+        while ((got = fread(buf, 1U, sizeof buf, f)) > 0U) {
+            str_addn(out, buf, got);
+        }
+        if (ferror(f)) {
+            ok = 0;
+        }
+        (void)fclose(f);
+    }
+    return ok;
+}
+
+/* "<tab><chiave> = <valore>" come lo scrive git config (config.c,
+ * write_pair): a capo e tab come \n e \t, '"' e '\' preceduti da '\'; tra
+ * virgolette se comincia o finisce con uno spazio o contiene ';', '#' o un
+ * ritorno carrello, che la lettura perderebbe. */
+static void gitshared_pair(Str_t *out, const char *key, const char *value)
+{
+    size_t n = strlen(value);
+    size_t i;
+    int quote = (n > 0U) && ((value[0] == ' ') || (value[n - 1U] == ' '));
+
+    for (i = 0U; i < n; i++) {
+        if ((value[i] == ';') || (value[i] == '#') || (value[i] == '\r')) {
+            quote = 1;
+        }
+    }
+    str_addf(out, "\t%s = ", key);
+    if (quote != 0) {
+        str_addch(out, '"');
+    }
+    for (i = 0U; i < n; i++) {
+        switch (value[i]) {
+        case '\n':
+            str_add(out, "\\n");
+            break;
+        case '\t':
+            str_add(out, "\\t");
+            break;
+        case '"':
+        case '\\':
+            str_addch(out, '\\');
+            str_addch(out, value[i]);
+            break;
+        default:
+            str_addch(out, value[i]);
+            break;
+        }
+    }
+    if (quote != 0) {
+        str_addch(out, '"');
+    }
+    str_addch(out, '\n');
+}
+
+/*
+ * La sezione nuova si scrive come git config, ma in un passo solo invece
+ * di un processo per chiave (4 processi in set e link): il lock di git
+ * (.gitshared.lock creato in esclusiva), il file com'era piu' la sezione,
+ * la rinomina sopra .gitshared. O tutto o niente: un errore lascia il file
+ * com'era. Il risultato e' byte per byte quello di git config (t0044):
+ * a capo aggiunto se il file non finisce con uno, righe nuove con LF anche
+ * in un file CRLF, intestazione in un file nuovo (C-18). Il file e' gia'
+ * stato letto con git config all'apertura: uno non valido non arriva qui.
+ */
 eGsErr_t cmd_write_gitshared(const Repo_t *r, const char *name,
                              const char *id, const char *birth,
                              const char *path)
 {
     char zero[GS_OID_HEX_MAX + 1U];
-    const char *args[] = { "config", "-f", NULL, NULL, NULL, NULL, NULL };
     Str_t file = STR_INIT;
-    Str_t key = STR_INIT;
-    Str_t tmp = STR_INIT;
+    Str_t lock = STR_INIT;
+    Str_t text = STR_INIT;
+    const char *c;
     FILE *f;
-    int created = 0;
-    int put_rc;
-    int close_rc;
+    unsigned tries;
+    int exists;
+    int ok;
     eGsErr_t err = GS_ERR_SYS;
 
+    /* Un a capo nel nome non si scrive (git config: "invalid key"). */
+    if (strchr(name, '\n') != NULL) {
+        return GS_ERR_FORMAT;
+    }
     str_addf(&file, "%s/.gitshared", str_cstr(&r->top));
-    f = sys_fopen(str_cstr(&file), "rb");
-    if (f != NULL) {
-        (void)fclose(f);
-    } else {
-        /* C-18: l'intestazione in un file nuovo, poi rinominato: un
-         * .gitshared con il solo commento non esiste mai. (".lock" e' il
-         * lock di git config.) */
-        str_addf(&tmp, "%s/.gitshared.new", str_cstr(&r->top));
-        f = sys_fopen(str_cstr(&tmp), "wb");
-        if (f == NULL) {
-            goto exit;
-        }
-        put_rc = fputs(gitshared_header, f);
-        close_rc = fclose(f);
-        if ((put_rc < 0) || (close_rc != 0) ||
-            (sys_rename(str_cstr(&tmp), str_cstr(&file)) != 0)) {
-            (void)sys_remove(str_cstr(&tmp));
-            goto exit;
-        }
-        created = 1;
+    str_addf(&lock, "%s.lock", str_cstr(&file));
+    f = sys_fopen_excl(str_cstr(&lock));
+    if (f == NULL) {
+        msg_error(MSG_ERR_GITSHARED_LOCKED);
+        goto exit;
     }
 
-    args[2] = str_cstr(&file);
-    str_addf(&key, "shared.%s.id", name);
-    args[3] = str_cstr(&key);
-    args[4] = id;
-    err = git_run(args, 0U, NULL);
-    if (err == GS_OK) {
-        /* D-130: la nascita; NULL o vuota = zero, non ancora nota */
-        if ((birth == NULL) || (birth[0] == '\0')) {
-            shared_null_birth(r, zero);
-            birth = zero;
+    /* Letto sotto il lock: si aggiunge a quello che c'e' adesso. */
+    exists = gitshared_read(str_cstr(&file), &text);
+    if (exists == 0) {
+        str_add(&text, gitshared_header);
+    } else if ((text.len > 0U) && (text.buf[text.len - 1U] != '\n')) {
+        str_addch(&text, '\n');
+    } else {
+        /* finisce gia' con un a capo, o e' vuoto */
+    }
+    str_add(&text, "[shared \"");
+    for (c = name; *c != '\0'; c++) {
+        if ((*c == '"') || (*c == '\\')) {
+            str_addch(&text, '\\');
         }
-        str_reset(&key);
-        str_addf(&key, "shared.%s.birth", name);
-        args[3] = str_cstr(&key);
-        args[4] = birth;
-        err = git_run(args, 0U, NULL);
+        str_addch(&text, *c);
     }
-    if (err == GS_OK) {
-        str_reset(&key);
-        str_addf(&key, "shared.%s.path", name);
-        args[3] = str_cstr(&key);
-        args[4] = path;
-        err = git_run(args, 0U, NULL);
+    str_add(&text, "\"]\n");
+    /* D-130: la nascita; NULL o vuota = zero, non ancora nota */
+    if ((birth == NULL) || (birth[0] == '\0')) {
+        shared_null_birth(r, zero);
+        birth = zero;
     }
-    if ((err == GS_OK) && (r->branch.len > 0U)) {
-        str_reset(&key);
-        str_addf(&key, "shared.%s.branch", name);
-        args[3] = "--add";
-        args[4] = str_cstr(&key);
-        args[5] = str_cstr(&r->branch);
-        err = git_run(args, 0U, NULL);
+    gitshared_pair(&text, "id", id);
+    gitshared_pair(&text, "birth", birth);
+    gitshared_pair(&text, "path", path);
+    if (r->branch.len > 0U) {
+        gitshared_pair(&text, "branch", str_cstr(&r->branch));
     }
-    if ((err != GS_OK) && (created == 0)) {
-        str_reset(&key);
-        str_addf(&key, "shared.%s", name);
-        args[3] = "--remove-section";
-        args[4] = str_cstr(&key);
-        args[5] = NULL;
-        (void)git_run(args, PROC_STDERR_NULL, NULL);
+
+    ok = (fwrite(text.buf, 1U, text.len, f) == text.len);
+    ok = (fclose(f) == 0) && ok;
+    if (ok && (exists != 0)) {
+        ok = (sys_copy_mode(str_cstr(&file), str_cstr(&lock)) == 0);
+    }
+    if (ok) {
+        ok = 0;
+        for (tries = 0U; (tries < GITSHARED_RENAME_TRIES) && (ok == 0); tries++) {
+            if (tries > 0U) {
+                sys_sleep_ms(GITSHARED_RENAME_WAIT_MS);
+            }
+            ok = (sys_rename(str_cstr(&lock), str_cstr(&file)) == 0);
+        }
+    }
+    if (ok) {
+        err = GS_OK;
+    } else {
+        (void)sys_remove(str_cstr(&lock)); /* il lock e' nostro */
     }
 
 exit:
-    if ((err != GS_OK) && (created != 0)) {
-        (void)sys_remove(str_cstr(&file));
-    }
-    str_free(&tmp);
-    str_free(&key);
+    str_free(&text);
+    str_free(&lock);
     str_free(&file);
     return err;
 }

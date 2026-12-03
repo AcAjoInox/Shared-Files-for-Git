@@ -220,6 +220,9 @@ static const char *const msg_en[] = {
     [MSG_ERR_PROC] = "cannot run '%s'",
     [MSG_ERR_READ_GITSHARED] = "cannot read '.gitshared'",
     [MSG_ERR_WRITE_GITSHARED] = "cannot write '.gitshared'",
+    [MSG_ERR_GITSHARED_LOCKED] =
+        "'.gitshared.lock' exists: another git command is writing '.gitshared'; "
+        "if none is running, remove '.gitshared.lock'",
     [MSG_ERR_STAGE_GITSHARED] =
         "cannot stage '.gitshared': add it by hand with 'git add .gitshared'",
     [MSG_ERR_PATH_NEWLINE] = "paths with a newline are not supported",
