@@ -518,6 +518,36 @@ static const char *peer_keyword(eMsgId_t what)
  * sua refs/shared/<id> e si confronta con la catena locale. Un peer
  * indietro che ha gia' l'avviso di T ricevera' da solo (D-099).
  */
+/* Le versioni antenate di t, compresa t: un rev-list (D-139). */
+static eGsErr_t ancestors_of(const Oid_t *t, OidList_t *out)
+{
+    const char *args[] = { "rev-list", NULL, NULL };
+    char hex[OID_HEX_SIZE];
+    Str_t line = STR_INIT;
+    Proc_t p;
+    Oid_t o;
+    int code = 0;
+    eGsErr_t err;
+
+    out->n = 0U;
+    oid_to_hex(t, hex);
+    args[1] = hex;
+    err = git_start(&p, args, PROC_STDERR_NULL);
+    if (err == GS_OK) {
+        while (proc_read(&p, '\n', &line) != 0) {
+            if (oid_from_hex(&o, line.buf, line.len)) {
+                oidlist_add(out, &o);
+            }
+        }
+        err = proc_finish(&p, &code);
+        if ((err == GS_OK) && (code != 0)) {
+            err = GS_ERR_GIT;
+        }
+    }
+    str_free(&line);
+    return err;
+}
+
 static void print_peers(const SharedEntry_t *e, GitBatch_t *b)
 {
     size_t n = str_zcount(&e->peers);
@@ -526,10 +556,13 @@ static void print_peers(const SharedEntry_t *e, GitBatch_t *b)
     Str_t ref = STR_INIT;
     const char *p;
     char hex[OID_HEX_SIZE];
+    OidList_t anc = OIDLIST_INIT; /* versioni antenate di T (D-139) */
     Oid_t t;
     Oid_t have;
     eMsgId_t what;
     size_t k;
+    int need = 0;
+    int anc_ok = 1;
 
     if (s_porc == 0) {
         printf("    %-6s ", msg(MSG_STATUS_FIELD_PEERS));
@@ -540,11 +573,24 @@ static void print_peers(const SharedEntry_t *e, GitBatch_t *b)
         }
         goto exit;
     }
-    peers_check(e->id, &e->peers, state);
+    /* D-139: i file dei peer letti in C, con git solo per chi non si legge
+     * con sicurezza. */
+    peers_check_read(e->id, &e->peers, state);
     peers_tips(e->id, &e->peers, tips);
     chain_ref(&ref, e->id);
     if (git_batch_query(b, str_cstr(&ref), &t) != GIT_OBJ_COMMIT) {
         t.len = 0U;
+    }
+    /* Indietro o piu' avanti: un solo rev-list delle versioni antenate di
+     * T al posto di un merge-base per peer; solo se un peer ha una versione
+     * diversa da T. */
+    for (k = 0U; (k < n) && (need == 0); k++) {
+        need = (state[k] == PEER_MEMBER) && (tips[k].len > 0U) && (t.len > 0U) &&
+               !oid_eq(&tips[k], &t);
+    }
+    if ((need != 0) && (ancestors_of(&t, &anc) != GS_OK)) {
+        anc.n = 0U;
+        anc_ok = 0;
     }
     for (k = 0U, p = str_znext(&e->peers, NULL); p != NULL;
          k++, p = str_znext(&e->peers, p)) {
@@ -563,11 +609,17 @@ static void print_peers(const SharedEntry_t *e, GitBatch_t *b)
              * da quella del peer: serve update. Se e' un antenato di T, al
              * peer manca l'ultima versione: serve publish. */
             oid_to_hex(&tips[k], hex);
-            what = ((t.len > 0U) &&
-                    (git_batch_query(b, hex, &have) == GIT_OBJ_COMMIT) &&
-                    merge_is_ancestor(&tips[k], &t))
-                       ? MSG_PEER_BEHIND
-                       : MSG_PEER_NEWER;
+            if (anc_ok != 0) {
+                what = ((t.len > 0U) && oidlist_has(&anc, &tips[k])) ? MSG_PEER_BEHIND
+                                                                      : MSG_PEER_NEWER;
+            } else {
+                /* rev-list non e' andato: come prima, un merge-base */
+                what = ((t.len > 0U) &&
+                        (git_batch_query(b, hex, &have) == GIT_OBJ_COMMIT) &&
+                        merge_is_ancestor(&tips[k], &t))
+                           ? MSG_PEER_BEHIND
+                           : MSG_PEER_NEWER;
+            }
         }
         /* Avviso di T gia' scritto nel peer: ricevera' da solo (D-099). */
         if (((what == MSG_PEER_BEHIND) || (what == MSG_PEER_NO_VERSION)) &&
@@ -585,6 +637,7 @@ static void print_peers(const SharedEntry_t *e, GitBatch_t *b)
     }
 
 exit:
+    oidlist_free(&anc);
     str_free(&ref);
     free(tips);
     free(state);

@@ -3,9 +3,11 @@
  */
 #include "peers.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfgtext.h"
 #include "git.h"
 #include "mem.h"
 #include "msg.h"
@@ -258,7 +260,8 @@ void peers_check(const char *id, const Str_t *peers, uint8_t *state)
     free(jobs);
 }
 
-void peers_tips(const char *id, const Str_t *peers, Oid_t *tips)
+/* peers_tips con i processi di git: il ripiego della lettura diretta. */
+static void peers_tips_git(const char *id, const Str_t *peers, Oid_t *tips)
 {
     const char *args[] = { NULL, "rev-parse", "-q", "--verify", NULL, NULL };
     size_t n = str_zcount(peers);
@@ -295,6 +298,216 @@ void peers_tips(const char *id, const Str_t *peers, Oid_t *tips)
     str_free(&dir);
     str_free(&ref);
     free(jobs);
+}
+
+/* ---- Lettura diretta dei file del peer (D-139) -------------------------- */
+
+/* Tutto il file in out. 0 se non si apre. */
+static int read_whole(const char *path, Str_t *out)
+{
+    char buf[4096];
+    FILE *f = sys_fopen(path, "rb");
+    size_t got;
+    int ok = 0;
+
+    str_reset(out);
+    if (f != NULL) {
+        while ((got = fread(buf, 1U, sizeof buf, f)) > 0U) {
+            str_addn(out, buf, got);
+        }
+        ok = !ferror(f);
+        (void)fclose(f);
+    }
+    return ok;
+}
+
+typedef struct {
+    const char *id;
+    int member; /* sezione [shared "<id>"] con almeno una chiave */
+    int unsafe; /* ref non in file (extensions.refStorage) */
+} PeerCfgRead_t;
+
+static void peer_cfg_fn(void *ctx, const char *sect, const char *sub,
+                        const char *key, const char *val)
+{
+    PeerCfgRead_t *c = ctx;
+
+    if ((strcmp(sect, "shared") == 0) && (sub != NULL) && (strcmp(sub, c->id) == 0)) {
+        c->member = 1;
+    } else if ((strcmp(sect, "extensions") == 0) && (sub == NULL) &&
+               (strcmp(key, "refstorage") == 0) &&
+               ((val == NULL) || (strcmp(val, "files") != 0))) {
+        c->unsafe = 1;
+    } else {
+        /* altre chiavi */
+    }
+}
+
+/*
+ * Il peer si legge senza git: <peer>/.git e' una cartella (non il file di
+ * un worktree), le ref sono file (non reftable) e la configurazione si
+ * legge con sicurezza. Come "git config --local", gli include non si
+ * seguono. 1 con *member e gd = la cartella .git; 0 se serve git.
+ */
+static int peer_plain(const char *peer, const char *id, Str_t *gd, int *member)
+{
+    PeerCfgRead_t c = { NULL, 0, 0 };
+    Str_t path = STR_INIT;
+    Str_t text = STR_INIT;
+    int ok = 0;
+
+    str_reset(gd);
+    str_addf(gd, "%s/.git", peer);
+    str_addf(&path, "%s/reftable", str_cstr(gd));
+    if (sys_is_dir(str_cstr(gd)) && !sys_is_dir(str_cstr(&path))) {
+        str_reset(&path);
+        str_addf(&path, "%s/config", str_cstr(gd));
+        c.id = id;
+        ok = read_whole(str_cstr(&path), &text) &&
+             ((text.len == 0U) || (memchr(text.buf, '\0', text.len) == NULL)) &&
+             cfg_text_parse(&text, peer_cfg_fn, &c) && (c.unsafe == 0);
+        *member = c.member;
+    }
+    str_free(&text);
+    str_free(&path);
+    return ok;
+}
+
+/* oid da un testo esadecimale di 40 o 64 cifre. */
+static int hex_oid(Oid_t *oid, const char *p, size_t len)
+{
+    return ((len == 40U) || (len == 64U)) && oid_from_hex(oid, p, len);
+}
+
+/*
+ * refs/shared/<id> del peer, da file: prima il file sciolto, poi
+ * packed-refs, come git. 1 trovata, 0 non c'e', -1 non si capisce (una ref
+ * simbolica, un valore malformato): serve git.
+ */
+static int peer_ref(const Str_t *gd, const char *id, Oid_t *oid)
+{
+    Str_t path = STR_INIT;
+    Str_t text = STR_INIT;
+    Str_t ref = STR_INIT;
+    const char *line;
+    const char *nl;
+    const char *sp;
+    size_t len;
+    int rc = 0;
+
+    str_addf(&ref, "refs/shared/%s", id);
+    str_addf(&path, "%s/%s", str_cstr(gd), str_cstr(&ref));
+    if (read_whole(str_cstr(&path), &text)) {
+        str_trim_eol(&text);
+        rc = hex_oid(oid, text.buf, text.len) ? 1 : -1;
+        goto exit;
+    }
+    str_reset(&path);
+    str_addf(&path, "%s/packed-refs", str_cstr(gd));
+    if (!read_whole(str_cstr(&path), &text)) {
+        goto exit; /* nessun packed-refs: la ref non c'e' */
+    }
+    for (line = str_cstr(&text); (line != NULL) && (*line != '\0') && (rc == 0);
+         line = (nl != NULL) ? (nl + 1) : NULL) {
+        nl = strchr(line, '\n');
+        len = (nl != NULL) ? (size_t)(nl - line) : strlen(line);
+        if ((len > 0U) && (line[len - 1U] == '\r')) {
+            len--;
+        }
+        sp = memchr(line, ' ', len);
+        if ((line[0] == '#') || (line[0] == '^') || (sp == NULL)) {
+            continue; /* intestazione, oggetto puntato da un tag */
+        }
+        if ((((size_t)(line + len - (sp + 1))) == ref.len) &&
+            (strncmp(sp + 1, str_cstr(&ref), ref.len) == 0)) {
+            rc = hex_oid(oid, line, (size_t)(sp - line)) ? 1 : -1;
+        }
+    }
+
+exit:
+    str_free(&ref);
+    str_free(&text);
+    str_free(&path);
+    return rc;
+}
+
+void peers_tips(const char *id, const Str_t *peers, Oid_t *tips)
+{
+    size_t n = str_zcount(peers);
+    uint8_t *viagit = xmalloc((n > 0U) ? n : 1U);
+    Oid_t *git_tips = xmalloc(((n > 0U) ? n : 1U) * sizeof *git_tips);
+    Str_t gd = STR_INIT;
+    Str_t rest = STR_INIT;
+    const char *peer;
+    size_t k;
+    size_t j;
+    int member = 0;
+    int rc;
+
+    /* D-139: i file del peer letti in C; i peer che non si leggono con
+     * sicurezza (worktree, reftable, ref strane) con git, tutti insieme. */
+    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
+         k++, peer = str_znext(peers, peer)) {
+        tips[k].len = 0U;
+        rc = peer_plain(peer, id, &gd, &member) ? peer_ref(&gd, id, &tips[k]) : -1;
+        viagit[k] = (uint8_t)(rc < 0);
+        if (rc <= 0) {
+            tips[k].len = 0U;
+        }
+        if (viagit[k] != 0U) {
+            str_addz(&rest, peer);
+        }
+    }
+    if (rest.len > 0U) {
+        peers_tips_git(id, &rest, git_tips);
+        for (k = 0U, j = 0U; k < n; k++) {
+            if (viagit[k] != 0U) {
+                tips[k] = git_tips[j++];
+            }
+        }
+    }
+    str_free(&rest);
+    str_free(&gd);
+    free(git_tips);
+    free(viagit);
+}
+
+void peers_check_read(const char *id, const Str_t *peers, uint8_t *state)
+{
+    size_t n = str_zcount(peers);
+    uint8_t *viagit = xmalloc((n > 0U) ? n : 1U);
+    uint8_t *git_state = xmalloc((n > 0U) ? n : 1U);
+    Str_t gd = STR_INIT;
+    Str_t rest = STR_INIT;
+    const char *peer;
+    size_t k;
+    size_t j;
+    int member = 0;
+
+    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
+         k++, peer = str_znext(peers, peer)) {
+        viagit[k] = 0U;
+        if (!peers_repo_exists(peer)) {
+            state[k] = (uint8_t)PEER_GONE;
+        } else if (peer_plain(peer, id, &gd, &member)) {
+            state[k] = (uint8_t)((member != 0) ? PEER_MEMBER : PEER_LEFT);
+        } else {
+            viagit[k] = 1U;
+            str_addz(&rest, peer);
+        }
+    }
+    if (rest.len > 0U) {
+        peers_check(id, &rest, git_state);
+        for (k = 0U, j = 0U; k < n; k++) {
+            if (viagit[k] != 0U) {
+                state[k] = git_state[j++];
+            }
+        }
+    }
+    str_free(&rest);
+    str_free(&gd);
+    free(git_state);
+    free(viagit);
 }
 
 void peers_value_regex(Str_t *out, const char *a, const char *b)

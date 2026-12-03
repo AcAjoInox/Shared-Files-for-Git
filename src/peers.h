@@ -77,8 +77,16 @@ void peers_forget(const char *label, const char *id, const Str_t *peers,
  * una repo che c'e' vale "irraggiungibile" (reportIdea B-07). */
 void peers_check(const char *id, const Str_t *peers, uint8_t *state);
 
-/* Ultima versione (refs/shared/<id>) di ogni peer, in parallelo e senza
- * fetch: tips[k].len = 0 se il peer non ha la ref o non si legge. */
+/* Come peers_check, ma leggendo .git/config del peer in C (D-139); con git,
+ * tutti insieme, solo i peer che non si leggono con sicurezza (worktree,
+ * reftable, configurazione strana). Solo per mostrare (status --peers):
+ * prune e relocate, che tolgono peer, restano su peers_check. */
+void peers_check_read(const char *id, const Str_t *peers, uint8_t *state);
+
+/* Ultima versione (refs/shared/<id>) di ogni peer, senza fetch:
+ * tips[k].len = 0 se il peer non ha la ref o non si legge. Le ref si
+ * leggono dai file del peer (sciolte, packed-refs, D-139); con git solo i
+ * peer che non si leggono con sicurezza. */
 void peers_tips(const char *id, const Str_t *peers, Oid_t *tips);
 
 /* 1 se <repo>/.git esiste (cartella, o file di un worktree). */
