@@ -1,12 +1,13 @@
 /*
  * merge.h - unione a 3 vie di un file shared (REQ-F-011, D-078).
  *
- * L'unione si fa nell'index di git, con il solo plumbing: stage 1/2/3 del
- * path (base, nostra, loro) e "git merge-index git-merge-one-file". Il
- * conflitto e' quello di git: stage nell'index, marker nel file. Un file
- * binario (D-108) non si unisce mai: conflitto senza marker, con la
- * versione nostra nel file. Il contenuto non passa mai dai buffer
- * dell'estensione (D-042).
+ * L'unione la fa git, con il solo plumbing: "git merge-file --object-id"
+ * sui tre blob (git >= 2.43, D-136), oppure con una git piu' vecchia gli
+ * stage 1/2/3 del path (base, nostra, loro) e "git merge-index
+ * git-merge-one-file". Il conflitto e' quello di git: stage nell'index,
+ * marker nel file. Un file binario (D-108) non si unisce mai: conflitto
+ * senza marker, con la versione nostra nel file. Il contenuto non passa
+ * mai dai buffer dell'estensione (D-042).
  *
  * Unico dato salvato: refs/shared-merge/<id>, l'equivalente di MERGE_HEAD.
  * Punta a un commit provvisorio i cui genitori sono le versioni che il
@@ -47,13 +48,15 @@ eGsErr_t merge_index_blob(const char *top, const char *path, Oid_t *out);
 
 /*
  * Unisce ours e theirs con base base sul path dato (relativo a top);
- * *conflict = MERGE_CLEAN, MERGE_CONFLICT o MERGE_BINARY. Binario (D-108):
- * una delle tre versioni ha un byte nullo nei primi 8000 byte, la regola
- * di git; git-merge-one-file non lo unisce mai, e il file resta la
+ * *conflict = MERGE_CLEAN, MERGE_CONFLICT o MERGE_BINARY. Pulita: il blob
+ * unito in *result, come stage 0 e nel file (con le conversioni di
+ * checkout). Binario (D-108): una delle tre versioni ha un byte nullo nei
+ * primi 8000 byte, la regola di git; non si unisce mai, e il file resta la
  * versione nostra, senza marker. Il working tree viene sovrascritto.
  */
 eGsErr_t merge_three(const char *top, const char *path, const Oid_t *base,
-                     const Oid_t *ours, const Oid_t *theirs, int *conflict);
+                     const Oid_t *ours, const Oid_t *theirs, int *conflict,
+                     Oid_t *result);
 
 /* Toglie refs/shared-merge/<id>, che il chiamante ha visto esistere. */
 eGsErr_t merge_drop(const char *id);

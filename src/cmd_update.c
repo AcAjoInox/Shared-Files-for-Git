@@ -163,10 +163,7 @@ static eStep_t merge_step(const Repo_t *r, const SharedEntry_t *e,
             base = &empty;
         }
         if (err == GS_OK) {
-            err = merge_three(top, path, base, ours, theirs, &conflict);
-        }
-        if ((err == GS_OK) && (conflict == 0)) {
-            err = merge_index_blob(top, path, result);
+            err = merge_three(top, path, base, ours, theirs, &conflict, result);
         }
     }
     if (err != GS_OK) {
