@@ -4,21 +4,38 @@
 #include "cfgtext.h"
 
 #include <ctype.h>
+#include <stdlib.h>
 #include <string.h>
 
 int cfg_text_is_false(const char *v)
 {
-    static const char *const no[] = { "false", "no", "off", "0" };
+    static const char *const no[] = { "false", "no", "off" };
+    char *end;
+    long num;
     size_t i;
     size_t j;
     int is_false = 0;
 
-    for (i = 0U; (v != NULL) && (i < (sizeof no / sizeof no[0])) && (is_false == 0); i++) {
+    if (v == NULL) {
+        return 0; /* chiave senza "=" */
+    }
+    if (v[0] == '\0') {
+        return 1; /* "chiave =" */
+    }
+    for (i = 0U; (i < (sizeof no / sizeof no[0])) && (is_false == 0); i++) {
         j = 0U;
         while ((no[i][j] != '\0') && (tolower((unsigned char)v[j]) == no[i][j])) {
             j++;
         }
         is_false = (no[i][j] == '\0') && (v[j] == '\0');
+    }
+    if (is_false == 0) {
+        /* un intero, anche ottale, esadecimale o con k, m, g in fondo */
+        num = strtol(v, &end, 0);
+        if ((end != v) && (*end != '\0') && (strchr("kKmMgG", *end) != NULL)) {
+            end++;
+        }
+        is_false = (end != v) && (*end == '\0') && (num == 0L);
     }
     return is_false;
 }

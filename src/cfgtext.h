@@ -22,8 +22,12 @@ typedef void (*cfg_fn_t)(void *ctx, const char *sect, const char *sub,
  */
 int cfg_text_parse(const Str_t *text, cfg_fn_t fn, void *ctx);
 
-/* 1 se v e' un valore booleano falso per git: false, no, off, 0 (maiuscole
- * comprese). Una chiave senza valore (NULL) e' vera. */
+/*
+ * 1 se v e' un valore booleano falso con le regole di git: false, no, off
+ * (maiuscole comprese), il valore vuoto ("chiave ="), un intero che vale 0
+ * (0, 00, 0x0, 0k). Una chiave senza "=" (NULL) e' vera; un valore che git
+ * rifiuta ("forse") qui non e' falso.
+ */
 int cfg_text_is_false(const char *v);
 
 #endif /* GS_CFGTEXT_H */

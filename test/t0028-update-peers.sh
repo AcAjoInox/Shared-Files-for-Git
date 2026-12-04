@@ -130,6 +130,23 @@ expect_eq "shared.peerUpdate = false: gli altri si" "$(line1 C)" "a5"
 git -C "$TRASH/D" config shared.peerUpdate no
 run git shared update --peers
 expect_out "shared.peerUpdate = no: saltata" "../D: skipped: shared.peerUpdate is false here"
+# i booleani di git: il valore vuoto e un intero che vale 0 sono falsi
+git -C "$TRASH/D" config shared.peerUpdate ""
+expect_eq "shared.peerUpdate vuoto: per git e' false" "$(git -C "$TRASH/D" config --bool shared.peerUpdate)" "false"
+run git shared update --peers
+expect_out "shared.peerUpdate vuoto: saltata" "../D: skipped: shared.peerUpdate is false here"
+git -C "$TRASH/D" config shared.peerUpdate 00
+run git shared update --peers
+expect_out "shared.peerUpdate = 00: saltata" "../D: skipped: shared.peerUpdate is false here"
+# con un include nella config D va al figlio, che legge con la stessa regola
+git -C "$TRASH/D" config include.path non-esiste
+run git shared update --peers
+expect_out "shared.peerUpdate = 00, dal figlio: saltata" "../D: skipped: shared.peerUpdate is false here"
+git -C "$TRASH/D" config shared.peerUpdate ""
+run git shared update --peers
+expect_out "shared.peerUpdate vuoto, dal figlio: saltata" "../D: skipped: shared.peerUpdate is false here"
+git -C "$TRASH/D" config --unset include.path
+expect_eq "shared.peerUpdate falso in ogni forma: D non cambia" "$(line1 D)" "a4"
 git -C "$TRASH/D" config shared.peerUpdate true
 run git shared update --peers
 expect_out "shared.peerUpdate = true: aggiornata" "../D: p.h: new version applied and committed."
