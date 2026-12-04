@@ -3,7 +3,6 @@
  */
 #include "shared.h"
 
-#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,11 +16,6 @@
 #include "peers.h"
 #include "remote.h"
 #include "sys.h"
-
-/* Processi avviati da repo_open e non ancora chiusi. */
-#define RUN_TOP  0x1U
-#define RUN_HEAD 0x2U
-#define RUN_CFG  0x4U
 
 /* Chiavi dell'attesa nel formato fino alla v0.9.0 (D-113): si leggono
  * ancora e si tolgono alla fine dell'attesa. */
@@ -51,37 +45,6 @@ typedef struct {
 } CfgKey_t;
 
 /* ---- Voci ---------------------------------------------------------------- */
-
-static void entry_init(SharedEntry_t *e)
-{
-    str_init(&e->name);
-    str_init(&e->path);
-    str_init(&e->old_paths);
-    str_init(&e->branches);
-    str_init(&e->peers);
-    str_init(&e->pending_src);
-    str_init(&e->pending_branch);
-    str_init(&e->pending_path);
-    str_init(&e->pending_commit);
-    str_init(&e->seen_url);
-    str_init(&e->auth_accepted);
-    str_init(&e->auth_rejected);
-    e->seen_at = 0UL;
-    e->id[0] = '\0';
-    e->birth[0] = '\0';
-    e->base[0] = '\0';
-    e->birth_seen[0] = '\0';
-    e->unsigned_v[0] = '\0';
-    e->unsigned_good[0] = '\0';
-    e->birth_bad = 0U;
-    e->in_gitshared = 0U;
-    e->in_config = 0U;
-    e->valid = 0U;
-    e->pending = SHARED_PENDING_NONE;
-    e->pending_packed = 0U;
-    e->pending_legacy = 0U;
-    e->pending_remote = 0U;
-}
 
 static void entry_free(SharedEntry_t *e)
 {
@@ -129,7 +92,7 @@ SharedEntry_t *repo_add(Repo_t *r)
     }
     e = &r->v[r->n];
     r->n++;
-    entry_init(e);
+    memset(e, 0, sizeof *e); /* stringhe vuote, nessuna attesa */
     return e;
 }
 
@@ -176,11 +139,11 @@ int shared_is_active(const SharedEntry_t *e, const char *branch)
     return (branch[0] != '\0') && str_zhas(&e->branches, branch);
 }
 
-eGsErr_t repo_branch_names(Str_t *out)
+/* Le ref di refs/heads nel formato dato (--format=...), in un elenco
+ * compatto. */
+static eGsErr_t heads_list(const char *format, Str_t *out)
 {
-    static const char *const args[] = { "for-each-ref",
-                                        "--format=%(refname:short)",
-                                        "refs/heads", NULL };
+    const char *args[] = { "for-each-ref", format, "refs/heads", NULL };
     Str_t lines = STR_INIT;
     char *line;
     char *nl;
@@ -196,6 +159,19 @@ eGsErr_t repo_branch_names(Str_t *out)
     }
     str_free(&lines);
     return err;
+}
+
+eGsErr_t repo_branch_names(Str_t *out)
+{
+    return heads_list("--format=%(refname:short)", out);
+}
+
+/* Nome corto di una ref di refs/heads; la ref stessa se non lo e'. */
+static const char *short_branch(const char *ref)
+{
+    static const char heads[] = "refs/heads/";
+
+    return (strncmp(ref, heads, sizeof heads - 1U) == 0) ? (ref + (sizeof heads - 1U)) : ref;
 }
 
 int shared_branches_gone(BranchNames_t *bn, const SharedEntry_t *e, Str_t *list)
@@ -232,27 +208,28 @@ void branchnames_free(BranchNames_t *bn)
     bn->loaded = 0U;
 }
 
-static int id_is_valid(const char *s, size_t len)
+/* 1 se s[0..len) sono cifre esadecimali minuscole. Si ferma alla prima che
+ * non lo e', quindi anche al '\0' di una stringa piu' corta. */
+static int is_hex(const char *s, size_t len)
 {
-    size_t i;
-    int ok = (len == GS_ID_HEX_LEN);
+    size_t i = 0U;
 
-    for (i = 0U; ok && (i < len); i++) {
-        ok = ((s[i] >= '0') && (s[i] <= '9')) || ((s[i] >= 'a') && (s[i] <= 'f'));
+    while ((i < len) &&
+           (((s[i] >= '0') && (s[i] <= '9')) || ((s[i] >= 'a') && (s[i] <= 'f')))) {
+        i++;
     }
-    return ok;
+    return i == len;
 }
 
-/* Cifre esadecimali minuscole, lunghezza 40 (SHA-1) o 64 (SHA-256). */
+static int id_is_valid(const char *s, size_t len)
+{
+    return (len == GS_ID_HEX_LEN) && is_hex(s, len);
+}
+
+/* Un oid: lunghezza 40 (SHA-1) o 64 (SHA-256). */
 static int birth_is_valid(const char *s, size_t len)
 {
-    size_t i;
-    int ok = (len == (2U * GS_OID_RAW_SHA1)) || (len == GS_OID_HEX_MAX);
-
-    for (i = 0U; ok && (i < len); i++) {
-        ok = ((s[i] >= '0') && (s[i] <= '9')) || ((s[i] >= 'a') && (s[i] <= 'f'));
-    }
-    return ok;
+    return ((len == (2U * GS_OID_RAW_SHA1)) || (len == GS_OID_HEX_MAX)) && is_hex(s, len);
 }
 
 eSharedArg_t shared_split_id(const char *s, char uuid[GS_ID_HEX_LEN + 1U],
@@ -261,9 +238,8 @@ eSharedArg_t shared_split_id(const char *s, char uuid[GS_ID_HEX_LEN + 1U],
     eSharedArg_t k = SHARED_ARG_NOT_ID;
     const char *b;
 
-    /* id_is_valid si ferma alla prima cifra non esadecimale, quindi anche
-     * al '\0' di una stringa piu' corta: s[GS_ID_HEX_LEN] si legge solo se
-     * le prime GS_ID_HEX_LEN sono cifre. */
+    /* s[GS_ID_HEX_LEN] si legge solo se le prime GS_ID_HEX_LEN sono cifre
+     * (is_hex). */
     if (id_is_valid(s, GS_ID_HEX_LEN)) {
         memcpy(uuid, s, GS_ID_HEX_LEN);
         uuid[GS_ID_HEX_LEN] = '\0';
@@ -674,56 +650,65 @@ static int gitshared_read_c(Repo_t *r, const char *path, int with_branches)
     return ok;
 }
 
-eGsErr_t repo_load_gitshared(Repo_t *r, const char *src, int is_blob,
-                             int with_branches)
+/* .gitshared con git config: un blob, o un file che il parser in C non
+ * tratta con sicurezza. */
+static eGsErr_t gitshared_read_git(Repo_t *r, const char *src, int is_blob,
+                                   int with_branches)
 {
-    const char *args[] = { "config", "-z", NULL, NULL, "--get-regexp",
-                           "^shared\\.", NULL };
+    const char *args[] = { "config", "-z", is_blob ? "--blob" : "-f", src,
+                           "--get-regexp", "^shared\\.", NULL };
     Str_t rec = STR_INIT;
     Proc_t p;
     int code = 0;
+    eGsErr_t err = git_start(&p, args, is_blob ? PROC_STDERR_NULL : 0U);
+
+    if (err == GS_OK) {
+        while (proc_read(&p, '\0', &rec) != 0) {
+            parse_gitshared_rec(r, str_cstr(&rec), with_branches);
+        }
+        err = proc_finish(&p, &code);
+        /* 0 = trovato, 1 = nessuna chiave o file assente, altro = file non
+         * valido (verificato con git 2.43). Un blob illeggibile vale vuoto. */
+        if ((err == GS_OK) && (code > 1) && !is_blob) {
+            err = GS_ERR_FORMAT;
+        }
+    }
+    str_free(&rec);
+    return err;
+}
+
+/* Quali voci di .gitshared sono valide: id, path e nascita ben formati. */
+static void gitshared_check(Repo_t *r)
+{
+    SharedEntry_t *e;
     size_t i;
+
+    for (i = 0U; i < r->n; i++) {
+        e = &r->v[i];
+        if (e->in_gitshared) {
+            /* una nascita della lunghezza sbagliata per questa repo non vale
+             * (D-033): l'algoritmo si conosce solo per la repo aperta */
+            if ((e->birth[0] != '\0') && (r->objfmt.len > 0U) &&
+                ((strlen(e->birth) == GS_OID_HEX_MAX) != str_eq(&r->objfmt, "sha256"))) {
+                e->birth_bad = 1U;
+            }
+            e->valid = (e->id[0] != '\0') && path_is_valid(&e->path) && (e->birth_bad == 0U);
+        }
+    }
+}
+
+eGsErr_t repo_load_gitshared(Repo_t *r, const char *src, int is_blob,
+                             int with_branches)
+{
     eGsErr_t err = GS_OK;
 
     /* Il file del working tree si legge in C, senza processi (D-138); un
      * blob, o un file che il parser non tratta con sicurezza, con git
      * config come prima. */
-    if (!is_blob && gitshared_read_c(r, src, with_branches)) {
-        goto checks;
+    if (is_blob || !gitshared_read_c(r, src, with_branches)) {
+        err = gitshared_read_git(r, src, is_blob, with_branches);
     }
-    args[2] = is_blob ? "--blob" : "-f";
-    args[3] = src;
-    err = git_start(&p, args, is_blob ? PROC_STDERR_NULL : 0U);
-    if (err != GS_OK) {
-        goto exit;
-    }
-    while (proc_read(&p, '\0', &rec) != 0) {
-        parse_gitshared_rec(r, str_cstr(&rec), with_branches);
-    }
-    err = proc_finish(&p, &code);
-    /* 0 = trovato, 1 = nessuna chiave o file assente, altro = file non
-     * valido (verificato con git 2.43). Un blob illeggibile vale vuoto. */
-    if ((err == GS_OK) && (code > 1) && !is_blob) {
-        err = GS_ERR_FORMAT;
-    }
-
-checks:
-    for (i = 0U; i < r->n; i++) {
-        if (r->v[i].in_gitshared) {
-            /* una nascita della lunghezza sbagliata per questa repo non vale
-             * (D-033): l'algoritmo si conosce solo per la repo aperta */
-            if ((r->v[i].birth[0] != '\0') && (r->objfmt.len > 0U) &&
-                ((strlen(r->v[i].birth) == GS_OID_HEX_MAX) !=
-                 str_eq(&r->objfmt, "sha256"))) {
-                r->v[i].birth_bad = 1U;
-            }
-            r->v[i].valid = (r->v[i].id[0] != '\0') && path_is_valid(&r->v[i].path) &&
-                            (r->v[i].birth_bad == 0U);
-        }
-    }
-
-exit:
-    str_free(&rec);
+    gitshared_check(r);
     return err;
 }
 
@@ -734,33 +719,31 @@ static eGsErr_t parse_locate(const Str_t *out, int code, Str_t *top,
                              Str_t *prefix, Str_t *objfmt, Str_t *hooks,
                              Str_t *git_dir)
 {
-    const char *l1 = str_cstr(out);
-    const char *l2;
-    const char *l3;
-    const char *l4 = NULL;
-    const char *l5 = NULL;
+    Str_t *const dst[] = { top, prefix, objfmt, hooks, git_dir };
+    const size_t want = (hooks != NULL) ? 5U : 3U;
+    const char *line[5];
+    const char *nl;
+    size_t n = 1U;
+    size_t k;
     eGsErr_t err = GS_ERR_NOT_REPO; /* anche dentro .git: nessun worktree */
 
-    l2 = strchr(l1, '\n');
-    l3 = (l2 != NULL) ? strchr(l2 + 1, '\n') : NULL;
-    if ((hooks != NULL) && (l3 != NULL)) {
-        l4 = strchr(l3 + 1, '\n');
-        l5 = (l4 != NULL) ? strchr(l4 + 1, '\n') : NULL;
+    line[0] = str_cstr(out);
+    while ((n < want) && ((nl = strchr(line[n - 1U], '\n')) != NULL)) {
+        line[n] = nl + 1;
+        n++;
     }
-    if ((code == 0) && (l2 != NULL) && (l2 != l1) && (l3 != NULL) &&
-        ((hooks == NULL) || (l5 != NULL))) {
-        str_addn(top, l1, (size_t)(l2 - l1));
-        str_addn(prefix, l2 + 1, (size_t)(l3 - (l2 + 1)));
-        if (hooks == NULL) {
-            str_add(objfmt, l3 + 1);
-        } else {
-            str_addn(objfmt, l3 + 1, (size_t)(l4 - (l3 + 1)));
-            str_addn(hooks, l4 + 1, (size_t)(l5 - (l4 + 1)));
-            str_add(git_dir, l5 + 1);
-            str_trim_eol(hooks);
-            str_trim_eol(git_dir);
+    /* tutte le righe, e la prima (la radice) non vuota */
+    if ((code == 0) && (n == want) && (line[1] > (line[0] + 1))) {
+        for (k = 0U; k < want; k++) {
+            if ((k + 1U) < want) {
+                str_addn(dst[k], line[k], (size_t)(line[k + 1U] - line[k]) - 1U);
+            } else {
+                str_add(dst[k], line[k]);
+            }
+            if (k >= 2U) {
+                str_trim_eol(dst[k]);
+            }
         }
-        str_trim_eol(objfmt);
         err = GS_OK;
     }
     return err;
@@ -782,6 +765,36 @@ eGsErr_t repo_locate(const char *dir, Str_t *top, Str_t *prefix,
     return err;
 }
 
+/* Uscita di "git config -z --show-scope": record "scope\0chiave\nvalore\0".
+ * Le sezioni per ID contano solo se locali. */
+static void parse_config(Repo_t *r, const Str_t *out)
+{
+    const char *rec = str_cstr(out);
+    const char *end = rec + out->len;
+    const char *scope;
+
+    while (rec < end) {
+        scope = rec;
+        rec += strlen(rec) + 1U;
+        if (rec < end) {
+            if (strcmp(scope, "local") != 0) {
+                /* chiavi fuori dal livello locale: ignorate */
+            } else if (strncmp(rec, "shared.selfpath\n", 16U) == 0) {
+                str_reset(&r->self_path);
+                str_add(&r->self_path, rec + 16U);
+            } else if ((strncmp(rec, "shared.peerupdate", 17U) == 0) &&
+                       ((rec[17] == '\n') || (rec[17] == '\0'))) {
+                /* D-115: senza valore e' vera */
+                r->no_peer_update =
+                    ((rec[17] == '\n') && cfg_text_is_false(rec + 18U)) ? 1U : 0U;
+            } else {
+                parse_local_rec(r, rec);
+            }
+            rec += strlen(rec) + 1U;
+        }
+    }
+}
+
 eGsErr_t repo_open(Repo_t *r)
 {
     /* La cartella degli hook nello stesso processo: assoluta, perche'
@@ -795,109 +808,63 @@ eGsErr_t repo_open(Repo_t *r)
     static const char *const a_head[] = { "symbolic-ref", "-q", "HEAD", NULL };
     static const char *const a_cfg[] = { "config", "-z", "--show-scope",
                                          "--get-regexp", "^shared\\.", NULL };
-    static const char heads[] = "refs/heads/";
-    Proc_t p_top;
-    Proc_t p_head;
-    Proc_t p_cfg;
+    enum { P_TOP = 0, P_HEAD, P_CFG, P_N };
+    static const char *const *const args[P_N] = { a_top, a_head, a_cfg };
+    static const unsigned flags[P_N] = { PROC_STDERR_NULL, PROC_STDERR_NULL, 0U };
+    Proc_t p[P_N];
     Str_t out = STR_INIT;
     Str_t file = STR_INIT;
-    const char *scope;
-    const char *rec;
-    const char *end;
-    unsigned run = 0U;
+    const char *branch;
+    unsigned started = 0U; /* p[0..started) sono partiti */
+    unsigned closed = 0U;  /* p[0..closed) sono gia' raccolti */
     int code = 0;
-    eGsErr_t err;
+    eGsErr_t err = GS_OK;
 
     /* Tre processi indipendenti avviati insieme: su Windows l'avvio di un
      * processo e' il costo dominante (§6.1). */
-    err = git_start(&p_top, a_top, PROC_STDERR_NULL);
-    if (err != GS_OK) {
-        goto exit;
+    while ((err == GS_OK) && (started < (unsigned)P_N)) {
+        err = git_start(&p[started], args[started], flags[started]);
+        if (err == GS_OK) {
+            started++;
+        }
     }
-    run |= RUN_TOP;
-    err = git_start(&p_head, a_head, PROC_STDERR_NULL);
-    if (err != GS_OK) {
-        goto exit;
-    }
-    run |= RUN_HEAD;
-    err = git_start(&p_cfg, a_cfg, 0U);
-    if (err != GS_OK) {
-        goto exit;
-    }
-    run |= RUN_CFG;
 
-    run &= ~RUN_TOP;
-    err = proc_collect(&p_top, &out, &code);
+    if (err == GS_OK) {
+        closed = (unsigned)P_TOP + 1U;
+        err = proc_collect(&p[P_TOP], &out, &code);
+    }
     if (err == GS_OK) {
         err = parse_locate(&out, code, &r->top, &r->prefix, &r->objfmt,
                            &r->hooks, &r->git_dir);
     }
-    if (err != GS_OK) {
-        goto exit;
-    }
-
     /* .gitshared mentre gli altri due processi finiscono. */
-    str_addf(&file, "%s/.gitshared", str_cstr(&r->top));
-    err = repo_load_gitshared(r, str_cstr(&file), 0, 0);
-    if (err != GS_OK) {
-        goto exit;
+    if (err == GS_OK) {
+        str_addf(&file, "%s/.gitshared", str_cstr(&r->top));
+        err = repo_load_gitshared(r, str_cstr(&file), 0, 0);
     }
-
-    run &= ~RUN_HEAD;
-    err = proc_collect(&p_head, &out, &code);
-    if (err != GS_OK) {
-        goto exit;
+    if (err == GS_OK) {
+        closed = (unsigned)P_HEAD + 1U;
+        err = proc_collect(&p[P_HEAD], &out, &code);
     }
-    str_trim_eol(&out);
-    if ((code == 0) && (strncmp(str_cstr(&out), heads, sizeof heads - 1U) == 0)) {
-        str_add(&r->branch, out.buf + (sizeof heads - 1U));
+    if (err == GS_OK) {
+        str_trim_eol(&out);
+        branch = short_branch(str_cstr(&out));
+        if ((code == 0) && (branch != str_cstr(&out))) {
+            str_add(&r->branch, branch); /* altrimenti HEAD staccata */
+        }
+        closed = (unsigned)P_CFG + 1U;
+        err = proc_collect(&p[P_CFG], &out, &code);
     }
-
-    /* Record "scope\0chiave\nvalore\0": le sezioni per ID contano solo se
-     * locali. */
-    run &= ~RUN_CFG;
-    err = proc_collect(&p_cfg, &out, &code);
-    if (err != GS_OK) {
-        goto exit;
-    }
-    if (code > 1) {
-        err = GS_ERR_FORMAT; /* config non valido: git ha gia' detto dove */
-        goto exit;
-    }
-    rec = str_cstr(&out);
-    end = rec + out.len;
-    while (rec < end) {
-        scope = rec;
-        rec += strlen(rec) + 1U;
-        if (rec < end) {
-            if ((strcmp(scope, "local") == 0) &&
-                (strncmp(rec, "shared.selfpath\n", 16U) == 0)) {
-                str_reset(&r->self_path);
-                str_add(&r->self_path, rec + 16U);
-            } else if ((strcmp(scope, "local") == 0) &&
-                       (strncmp(rec, "shared.peerupdate", 17U) == 0) &&
-                       ((rec[17] == '\n') || (rec[17] == '\0'))) {
-                /* D-115: senza valore e' vera */
-                r->no_peer_update =
-                    ((rec[17] == '\n') && cfg_text_is_false(rec + 18U)) ? 1U : 0U;
-            } else if (strcmp(scope, "local") == 0) {
-                parse_local_rec(r, rec);
-            } else {
-                /* chiavi fuori dal livello locale: ignorate */
-            }
-            rec += strlen(rec) + 1U;
+    if (err == GS_OK) {
+        if (code > 1) {
+            err = GS_ERR_FORMAT; /* config non valido: git ha gia' detto dove */
+        } else {
+            parse_config(r, &out);
         }
     }
 
-exit:
-    if ((run & RUN_TOP) != 0U) {
-        (void)proc_finish(&p_top, &code);
-    }
-    if ((run & RUN_HEAD) != 0U) {
-        (void)proc_finish(&p_head, &code);
-    }
-    if ((run & RUN_CFG) != 0U) {
-        (void)proc_finish(&p_cfg, &code);
+    for (; closed < started; closed++) {
+        (void)proc_finish(&p[closed], &code);
     }
     str_free(&file);
     str_free(&out);
@@ -912,6 +879,13 @@ static eGsErr_t config_run(const char *a1, const char *a2, const char *a3)
     const char *args[] = { "config", a1, a2, a3, NULL };
 
     return git_run(args, 0U, NULL);
+}
+
+/* Chiave "shared.<id>.<field>". */
+static void key_of(Str_t *key, const char *id, const char *field)
+{
+    str_reset(key);
+    str_addf(key, "shared.%s.%s", id, field);
 }
 
 /* Branch del comando in attesa (D-077); se non registrato, il corrente. */
@@ -943,7 +917,7 @@ static eGsErr_t copy_branches(const Repo_t *r, SharedEntry_t *e,
         }
         list = &current;
     }
-    str_addf(&key, "shared.%s.branch", e->id);
+    key_of(&key, e->id, "branch");
     unset_args[2] = str_cstr(&key);
     err = git_capture(unset_args, 0U, &ignored, &code); /* 5 = non c'era */
     str_reset(&e->branches);
@@ -958,21 +932,26 @@ static eGsErr_t copy_branches(const Repo_t *r, SharedEntry_t *e,
     return err;
 }
 
-/* "git config --unset shared.<id>.<field>": una chiave gia' assente
- * (codice 5) non e' un errore, cosi' il completamento si puo' ripetere. */
-static eGsErr_t config_unset(const char *id, const char *field)
+/*
+ * Toglie shared.<id>.<field>: tutte le righe, o con value solo quelle con
+ * quel valore esatto. Niente da togliere (codice 5) non e' un errore, cosi'
+ * il completamento si puo' ripetere. --unset-all (C-09): con --unset il
+ * codice 5 vuol dire sia "chiave assente" sia "piu' righe", e due righe non
+ * si toglierebbero mai.
+ */
+static eGsErr_t config_unset(const char *id, const char *field, const char *value)
 {
-    /* --unset-all (C-09): con --unset il codice 5 vuol dire sia "chiave
-     * assente" sia "piu' righe", e due righe non si toglierebbero mai. */
-    const char *args[] = { "config", "--unset-all", NULL, NULL };
+    const char *all[] = { "config", "--unset-all", NULL, NULL };
+    const char *one[] = { "config", "--fixed-value", "--unset-all", NULL, value, NULL };
     Str_t key = STR_INIT;
     Str_t out = STR_INIT;
     int code = 0;
     eGsErr_t err;
 
-    str_addf(&key, "shared.%s.%s", id, field);
-    args[2] = str_cstr(&key);
-    err = git_capture(args, PROC_STDERR_NULL, &out, &code);
+    key_of(&key, id, field);
+    all[2] = str_cstr(&key);
+    one[3] = str_cstr(&key);
+    err = git_capture((value != NULL) ? one : all, PROC_STDERR_NULL, &out, &code);
     if ((err == GS_OK) && (code != 0) && (code != 5)) {
         err = GS_ERR_GIT;
     }
@@ -989,13 +968,11 @@ static const char *auth_field(int accepted)
 
 eGsErr_t repo_auth_add(SharedEntry_t *e, int accepted, const char *value)
 {
-    const char *args[] = { "config", "--add", NULL, value, NULL };
     Str_t key = STR_INIT;
     eGsErr_t err;
 
-    str_addf(&key, "shared.%s.%s", e->id, auth_field(accepted));
-    args[2] = str_cstr(&key);
-    err = git_run(args, 0U, NULL);
+    key_of(&key, e->id, auth_field(accepted));
+    err = config_run("--add", str_cstr(&key), value);
     if (err == GS_OK) {
         str_addz((accepted != 0) ? &e->auth_accepted : &e->auth_rejected, value);
     }
@@ -1005,22 +982,32 @@ eGsErr_t repo_auth_add(SharedEntry_t *e, int accepted, const char *value)
 
 eGsErr_t repo_auth_drop(const char *id, int accepted, const char *value)
 {
-    const char *args[] = { "config", "--fixed-value", "--unset-all", NULL,
-                           value, NULL };
-    Str_t key = STR_INIT;
-    Str_t out = STR_INIT;
-    int code = 0;
-    eGsErr_t err;
+    return config_unset(id, auth_field(accepted), value);
+}
 
-    str_addf(&key, "shared.%s.%s", id, auth_field(accepted));
-    args[3] = str_cstr(&key);
-    err = git_capture(args, PROC_STDERR_NULL, &out, &code);
-    if ((err == GS_OK) && (code != 0) && (code != 5)) { /* 5 = non c'era */
-        err = GS_ERR_GIT;
+/* Aggiunge la ref all'elenco se c'e' (porta a un commit). */
+static void ref_if_there(GitBatch_t *b, const char *ref, Str_t *refs)
+{
+    Oid_t oid;
+
+    if (git_batch_query(b, ref, &oid) == GIT_OBJ_COMMIT) {
+        str_addz(refs, ref);
     }
-    str_free(&out);
-    str_free(&key);
-    return err;
+}
+
+/* Toglie la ref temporanea del fetch di un link, se c'e'. */
+static void drop_incoming(GitBatch_t *b, const char *id)
+{
+    Str_t ref = STR_INIT;
+    Str_t del = STR_INIT;
+
+    peers_incoming_ref(&ref, id, 0U);
+    ref_if_there(b, str_cstr(&ref), &del);
+    if (del.len > 0U) {
+        (void)git_delete_refs(&del);
+    }
+    str_free(&del);
+    str_free(&ref);
 }
 
 /* Fine dell'attesa: per ultima, cosi' un'interruzione si puo' ripetere. */
@@ -1028,12 +1015,12 @@ static eGsErr_t end_pending(SharedEntry_t *e)
 {
     /* Una chiave sola (D-113). Le chiavi del formato fino alla v0.9.0,
      * se ci sono, dopo: senza "pending" sono ignorate (D-077). */
-    eGsErr_t err = config_unset(e->id, "pending");
+    eGsErr_t err = config_unset(e->id, "pending", NULL);
     size_t i;
 
     for (i = 0U; (err == GS_OK) && (i < (sizeof pending_old / sizeof pending_old[0])); i++) {
         if ((e->pending_legacy & pending_old[i].bit) != 0U) {
-            err = config_unset(e->id, pending_old[i].field);
+            err = config_unset(e->id, pending_old[i].field, NULL);
         }
     }
     if (err == GS_OK) {
@@ -1074,6 +1061,148 @@ static eGsErr_t complete_set(const Repo_t *r, SharedEntry_t *e,
     return err;
 }
 
+/* Catena di un link: la ref temporanea del fetch fatto al comando diventa
+ * refs/shared/<id>. t = T. */
+static eGsErr_t link_chain(const SharedEntry_t *e, const SharedEntry_t *committed,
+                           GitBatch_t *b, Oid_t *t)
+{
+    PeerTally_t tally = { 0U, 0U, 0U };
+    Str_t ref = STR_INIT;
+    Str_t incoming = STR_INIT;
+    Str_t src = STR_INIT;
+    uint8_t ok = 0U;
+    eGsErr_t err = GS_OK;
+
+    chain_ref(&ref, e->id);
+    peers_incoming_ref(&incoming, e->id, 0U);
+    if (git_batch_query(b, str_cstr(&ref), t) != GIT_OBJ_COMMIT) {
+        if (git_batch_query(b, str_cstr(&incoming), t) != GIT_OBJ_COMMIT) {
+            /* ref temporanea persa: si rifa' il fetch dalla sorgente */
+            str_addz(&src, str_cstr(&e->pending_src));
+            peers_fetch(str_cstr(&committed->path), e->id, &src, &ok, &tally);
+        }
+        if (git_batch_query(b, str_cstr(&incoming), t) != GIT_OBJ_COMMIT) {
+            msg_error(MSG_ERR_CHAIN, str_cstr(&committed->name));
+            err = GS_ERR_GIT;
+        } else {
+            err = git_update_ref(str_cstr(&ref), t, NULL, "git shared: link");
+        }
+    }
+    if (err == GS_OK) {
+        drop_incoming(b, e->id);
+    }
+    str_free(&src);
+    str_free(&incoming);
+    str_free(&ref);
+    return err;
+}
+
+/*
+ * Link remoto (D-106): chi riceve dal creatore non e' un peer di nessuno e
+ * il creatore non registra nulla. Le versioni arrivano dal creatore, con
+ * pull (D-110). Se la catena viene dall'autorita' (D-111: l'ultimo sovrano,
+ * o il creatore), la sua punta e' anche l'ultima versione vista; da una
+ * copia no. Gli URL si confrontano in forma normale (D-112, P-04).
+ */
+static void link_remote_seen(const SharedEntry_t *e, GitBatch_t *b, const Oid_t *t)
+{
+    Str_t url = STR_INIT;
+    Str_t ref = STR_INIT;
+    int sovereign = 0;
+
+    if ((auth_target(b, t, &url, &sovereign) == GS_OK) && (url.len > 0U) &&
+        remote_same(str_cstr(&url), str_cstr(&e->pending_src))) {
+        remote_seen_ref(&ref, e->id);
+        if (git_set_ref(str_cstr(&ref), t, "git shared: link") == GS_OK) {
+            (void)remote_seen_write(e->id, str_cstr(&url), NULL, NULL);
+        }
+    }
+    str_free(&ref);
+    str_free(&url);
+}
+
+/*
+ * Membership di un link: i peer della sorgente piu' la sorgente, senza se'.
+ * B-38: la sorgente per prima, poi i suoi peer finche' c'e' posto. Il gruppo
+ * cresciuto tra il comando (che l'ha controllato) e il commit non lascia
+ * un'attesa che non si chiude piu': i peer in piu' restano fuori, e lo si
+ * dice.
+ */
+static eGsErr_t link_members(const Repo_t *r, SharedEntry_t *e,
+                             const SharedEntry_t *committed)
+{
+    /* aggiunge senza duplicare, anche se ripetuto */
+    const char *add[] = { "config", "--replace-all", "--fixed-value", NULL, NULL,
+                          NULL, NULL };
+    Str_t theirs = STR_INIT;
+    Str_t all = STR_INIT;
+    Str_t key = STR_INIT;
+    const char *p;
+    unsigned left = 0U; /* peer rimasti fuori per il limite */
+    eGsErr_t err = GS_OK;
+
+    if (peers_of(str_cstr(&e->pending_src), e->id, &theirs) != GS_OK) {
+        msg_warning(MSG_WARN_PEER_UNREACHABLE, str_cstr(&committed->path),
+                    str_cstr(&e->pending_src));
+    }
+    str_addz(&all, str_cstr(&e->pending_src));
+    for (p = str_znext(&theirs, NULL); p != NULL; p = str_znext(&theirs, p)) {
+        if (!str_zhas(&all, p)) {
+            str_addz(&all, p);
+        }
+    }
+    key_of(&key, e->id, "peer");
+    add[3] = str_cstr(&key);
+    for (p = str_znext(&all, NULL); (p != NULL) && (err == GS_OK);
+         p = str_znext(&all, p)) {
+        if (str_eq(&r->top, p) || str_zhas(&e->peers, p)) {
+            /* se stessa, o c'e' gia' */
+        } else if (str_zcount(&e->peers) >= GS_PEER_MAX) {
+            left++;
+        } else {
+            add[4] = p;
+            add[5] = p;
+            err = git_run(add, 0U, NULL);
+            str_addz(&e->peers, p);
+        }
+    }
+    if ((err == GS_OK) && (left > 0U)) {
+        msg_warning(MSG_WARN_PEERS_LEFT_OUT, str_cstr(&committed->path), left,
+                    GS_PEER_MAX);
+    }
+    str_free(&key);
+    str_free(&all);
+    str_free(&theirs);
+    return err;
+}
+
+/*
+ * Versioni pubblicate tra il comando e il commit di un link (D-100): chi le
+ * ha pubblicate non conosceva ancora questa repo e non l'ha avvisata. Per
+ * ogni peer con una T diversa, un avviso a se stessi a nome suo: le riceve
+ * il primo comando che ricava lo stato (receive.h). Niente fetch qui, che
+ * puo' girare dentro un hook (come D-099).
+ */
+static void link_notices(const Repo_t *r, const SharedEntry_t *e, const Oid_t *t)
+{
+    const size_t n = str_zcount(&e->peers);
+    Oid_t *tips;
+    const char *p;
+    size_t k;
+
+    if (n > 0U) {
+        tips = xmalloc(n * sizeof *tips);
+        peers_tips(e->id, &e->peers, tips);
+        for (k = 0U, p = str_znext(&e->peers, NULL); p != NULL;
+             k++, p = str_znext(&e->peers, p)) {
+            if ((tips[k].len > 0U) && !oid_eq(&tips[k], t)) {
+                (void)inbox_add(str_cstr(&r->top), e->id, &tips[k], p);
+            }
+        }
+        free(tips);
+    }
+}
+
 /*
  * Completa un link (REQ-F-002, D-059): catena dalla ref temporanea del
  * fetch fatto al comando, membership (peer della sorgente + la sorgente),
@@ -1083,146 +1212,52 @@ static eGsErr_t complete_link(const Repo_t *r, SharedEntry_t *e,
                               const SharedEntry_t *committed, GitBatch_t *b)
 {
     PeerTally_t tally = { 0U, 0U, 0U };
-    Str_t ref = STR_INIT;
-    Str_t incoming = STR_INIT;
-    Str_t found = STR_INIT;
-    Str_t del = STR_INIT;
-    const char *p;
-    uint8_t ok = 0U;
-    Oid_t tip;
     Oid_t t;
-    Oid_t *tips;
-    size_t n;
-    size_t k;
-    int sovereign = 0;
-    unsigned left = 0U; /* peer rimasti fuori per il limite (B-38) */
     eGsErr_t err = copy_branches(r, e, committed);
 
-    if (err != GS_OK) {
-        goto exit;
+    if (err == GS_OK) {
+        err = link_chain(e, committed, b, &t);
     }
-
-    /* 1. Catena: la ref temporanea diventa refs/shared/<id>. */
-    chain_ref(&ref, e->id);
-    peers_incoming_ref(&incoming, e->id, 0U);
-    if (git_batch_query(b, str_cstr(&ref), &tip) != GIT_OBJ_COMMIT) {
-        if (git_batch_query(b, str_cstr(&incoming), &tip) != GIT_OBJ_COMMIT) {
-            /* ref temporanea persa: si rifa' il fetch dalla sorgente */
-            str_addz(&found, str_cstr(&e->pending_src));
-            peers_fetch(str_cstr(&committed->path), e->id, &found, &ok, &tally);
-            str_reset(&found);
+    if ((err == GS_OK) && (e->pending_remote != 0U)) {
+        link_remote_seen(e, b, &t);
+    } else if (err == GS_OK) {
+        err = link_members(r, e, committed);
+        if (err == GS_OK) {
+            /* Annuncio: ogni peer aggiunge questa repo ai propri
+             * (REQ-F-002). Un peer irraggiungibile non blocca (REQ-F-008,
+             * B-07). */
+            peers_announce(str_cstr(&e->path), e->id, &e->peers, str_cstr(&r->top),
+                           &tally);
+            link_notices(r, e, &t);
         }
-        if (git_batch_query(b, str_cstr(&incoming), &tip) != GIT_OBJ_COMMIT) {
-            msg_error(MSG_ERR_CHAIN, str_cstr(&committed->name));
-            err = GS_ERR_GIT;
-            goto exit;
-        }
-        err = git_update_ref(str_cstr(&ref), &tip, NULL, "git shared: link");
-        if (err != GS_OK) {
-            goto exit;
-        }
+    } else {
+        /* errore: l'attesa resta */
     }
-    t = tip; /* T */
-    if (git_batch_query(b, str_cstr(&incoming), &tip) == GIT_OBJ_COMMIT) {
-        str_addz(&del, str_cstr(&incoming));
-        (void)git_delete_refs(&del);
-    }
-
-    /* Link remoto (D-106): chi riceve dal creatore non e' un peer di
-     * nessuno e il creatore non registra nulla. Le versioni arrivano dal
-     * creatore, con pull (D-110). Se la catena viene dall'autorita' (D-111:
-     * l'ultimo sovrano, o il creatore), la sua punta e' anche l'ultima
-     * versione vista; da una copia no. Gli URL si confrontano in forma
-     * normale (D-112, P-04). */
-    if (e->pending_remote != 0U) {
-        if ((auth_target(b, &t, &found, &sovereign) == GS_OK) && (found.len > 0U) &&
-            remote_same(str_cstr(&found), str_cstr(&e->pending_src))) {
-            remote_seen_ref(&ref, e->id);
-            if (git_set_ref(str_cstr(&ref), &t, "git shared: link") == GS_OK) {
-                (void)remote_seen_write(e->id, str_cstr(&found), NULL, NULL);
-            }
-        }
-        str_reset(&found);
+    if (err == GS_OK) {
         err = end_pending(e);
-        goto exit;
     }
-
-    /* 2. Membership: i peer della sorgente piu' la sorgente, senza se'. */
-    if (peers_of(str_cstr(&e->pending_src), e->id, &found) != GS_OK) {
-        msg_warning(MSG_WARN_PEER_UNREACHABLE, str_cstr(&committed->path),
-                    str_cstr(&e->pending_src));
-    }
-    /* B-38: la sorgente per prima, poi i suoi peer finche' c'e' posto. Il
-     * gruppo cresciuto tra il comando (che l'ha controllato) e il commit
-     * non lascia un'attesa che non si chiude piu': i peer in piu' restano
-     * fuori, e lo si dice. */
-    str_reset(&del);
-    str_addz(&del, str_cstr(&e->pending_src));
-    for (p = str_znext(&found, NULL); p != NULL; p = str_znext(&found, p)) {
-        if (!str_zhas(&del, p)) {
-            str_addz(&del, p);
-        }
-    }
-    str_reset(&found);
-    str_addn(&found, del.buf, del.len);
-    str_reset(&del);
-    for (p = str_znext(&found, NULL); (p != NULL) && (err == GS_OK);
-         p = str_znext(&found, p)) {
-        if (!str_eq(&r->top, p) && !str_zhas(&e->peers, p)) {
-            if (str_zcount(&e->peers) >= GS_PEER_MAX) {
-                left++;
-            } else {
-                /* aggiunge senza duplicare, anche se ripetuto */
-                const char *add[] = { "config", "--replace-all", "--fixed-value",
-                                      NULL, p, p, NULL };
-                Str_t key = STR_INIT;
-
-                str_addf(&key, "shared.%s.peer", e->id);
-                add[3] = str_cstr(&key);
-                err = git_run(add, 0U, NULL);
-                str_free(&key);
-                str_addz(&e->peers, p);
-            }
-        }
-    }
-    if (err != GS_OK) {
-        goto exit;
-    }
-    if (left > 0U) {
-        msg_warning(MSG_WARN_PEERS_LEFT_OUT, str_cstr(&committed->path), left,
-                    GS_PEER_MAX);
-    }
-
-    /* 3. Annuncio: ogni peer aggiunge questa repo ai propri (REQ-F-002).
-     * Un peer irraggiungibile non blocca (REQ-F-008, B-07). */
-    peers_announce(str_cstr(&e->path), e->id, &e->peers, str_cstr(&r->top), &tally);
-
-    /* 4. Versioni pubblicate tra il comando e il commit (D-100): chi le ha
-     * pubblicate non conosceva ancora questa repo e non l'ha avvisata. Per
-     * ogni peer con una T diversa, un avviso a se stessi a nome suo: le
-     * riceve il primo comando che ricava lo stato (receive.h). Niente
-     * fetch qui, che puo' girare dentro un hook (come D-099). */
-    n = str_zcount(&e->peers);
-    if (n > 0U) {
-        tips = xmalloc(n * sizeof *tips);
-        peers_tips(e->id, &e->peers, tips);
-        for (k = 0U, p = str_znext(&e->peers, NULL); p != NULL;
-             k++, p = str_znext(&e->peers, p)) {
-            if ((tips[k].len > 0U) && !oid_eq(&tips[k], &t)) {
-                (void)inbox_add(str_cstr(&r->top), e->id, &tips[k], p);
-            }
-        }
-        free(tips);
-    }
-
-    err = end_pending(e);
-
-exit:
-    str_free(&del);
-    str_free(&found);
-    str_free(&incoming);
-    str_free(&ref);
     return err;
+}
+
+/*
+ * Il branch del comando in attesa: *on_branch = ci si e' sopra, *exists =
+ * c'e' ancora (tutti e due 1 senza branch registrato). La sua ref, se
+ * esiste, va in revs, che arriva vuoto.
+ */
+static void pending_where(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                          Str_t *revs, int *on_branch, int *exists)
+{
+    Str_t name = STR_INIT;
+
+    *on_branch = 1;
+    *exists = 1;
+    if (e->pending_branch.len > 0U) {
+        str_addf(&name, "refs/heads/%s", str_cstr(&e->pending_branch));
+        *on_branch = str_eq(&r->branch, str_cstr(&e->pending_branch));
+        ref_if_there(b, str_cstr(&name), revs);
+        *exists = (revs->len > 0U);
+    }
+    str_free(&name);
 }
 
 /* Nome da mostrare per un'attesa: path, altrimenti ID. */
@@ -1235,27 +1270,18 @@ static const char *pending_label(const SharedEntry_t *e)
 static eGsErr_t discard_pending(SharedEntry_t *e, GitBatch_t *b)
 {
     Str_t section = STR_INIT;
-    Str_t incoming = STR_INIT;
-    Str_t del = STR_INIT;
-    Oid_t tip;
     eGsErr_t err;
 
     str_addf(&section, "shared.%s", e->id);
     err = config_run("--remove-section", str_cstr(&section), NULL);
     if (err == GS_OK) {
         if (e->pending == SHARED_PENDING_LINK) {
-            peers_incoming_ref(&incoming, e->id, 0U);
-            if (git_batch_query(b, str_cstr(&incoming), &tip) == GIT_OBJ_COMMIT) {
-                str_addz(&del, str_cstr(&incoming));
-                (void)git_delete_refs(&del);
-            }
+            drop_incoming(b, e->id);
         }
         msg_warning(MSG_WARN_DISCARDED, pending_label(e));
         e->in_config = 0U;
         e->pending = SHARED_PENDING_NONE;
     }
-    str_free(&del);
-    str_free(&incoming);
     str_free(&section);
     return err;
 }
@@ -1272,26 +1298,19 @@ static eGsErr_t find_on_branches(const char *id, GitBatch_t *b,
                                  Repo_t *declared, Str_t *rev,
                                  const SharedEntry_t **committed)
 {
-    static const char *const args[] = { "for-each-ref", "--format=%(refname)",
-                                        "refs/heads", NULL };
     OidList_t seen = OIDLIST_INIT;
     Str_t refs = STR_INIT;
     Str_t name = STR_INIT;
-    char *line;
-    char *nl;
+    const char *ref;
     Oid_t blob;
-    eGsErr_t err = git_run(args, 0U, &refs);
+    eGsErr_t err = heads_list("--format=%(refname)", &refs);
 
     *committed = NULL;
-    line = (err == GS_OK) ? refs.buf : NULL;
-    while ((line != NULL) && (*line != '\0') && (*committed == NULL) &&
-           (err == GS_OK)) {
-        nl = strchr(line, '\n');
-        if (nl != NULL) {
-            *nl = '\0';
-        }
+    for (ref = str_znext(&refs, NULL);
+         (ref != NULL) && (*committed == NULL) && (err == GS_OK);
+         ref = str_znext(&refs, ref)) {
         str_reset(&name);
-        str_addf(&name, "%s:.gitshared", line);
+        str_addf(&name, "%s:.gitshared", ref);
         if (git_batch_blob(b, str_cstr(&name), &blob) &&
             !oidlist_has(&seen, &blob)) {
             oidlist_add(&seen, &blob);
@@ -1302,10 +1321,9 @@ static eGsErr_t find_on_branches(const char *id, GitBatch_t *b,
             }
             if (*committed != NULL) {
                 str_reset(rev);
-                str_add(rev, line);
+                str_add(rev, ref);
             }
         }
-        line = (nl != NULL) ? (nl + 1) : NULL;
     }
     str_free(&name);
     str_free(&refs);
@@ -1316,7 +1334,6 @@ static eGsErr_t find_on_branches(const char *id, GitBatch_t *b,
 eGsErr_t repo_declaring_branch(const char *id, GitBatch_t *b, Str_t *branch,
                                Str_t *path, int *found)
 {
-    static const char heads[] = "refs/heads/";
     Repo_t declared = REPO_INIT;
     Str_t rev = STR_INIT;
     const SharedEntry_t *committed = NULL;
@@ -1325,9 +1342,7 @@ eGsErr_t repo_declaring_branch(const char *id, GitBatch_t *b, Str_t *branch,
     *found = (err == GS_OK) && (committed != NULL);
     if (*found) {
         str_reset(branch);
-        str_add(branch, (strncmp(str_cstr(&rev), heads, sizeof heads - 1U) == 0)
-                            ? (str_cstr(&rev) + (sizeof heads - 1U))
-                            : str_cstr(&rev));
+        str_add(branch, short_branch(str_cstr(&rev)));
         if (path != NULL) {
             str_reset(path);
             str_add(path, str_cstr(&committed->path));
@@ -1376,7 +1391,6 @@ eGsErr_t repo_forget(const Repo_t *r, SharedEntry_t *e, GitBatch_t *b)
     PeerTally_t tally = { 0U, 0U, 0U };
     Str_t refs = STR_INIT;
     Str_t name = STR_INIT;
-    Oid_t oid;
     size_t k;
     size_t n = str_zcount(&e->peers) + 1U;
     eGsErr_t err;
@@ -1386,28 +1400,18 @@ eGsErr_t repo_forget(const Repo_t *r, SharedEntry_t *e, GitBatch_t *b)
 
     /* 2. Catena e ref di lavoro. */
     chain_ref(&name, e->id);
-    if (git_batch_query(b, str_cstr(&name), &oid) == GIT_OBJ_COMMIT) {
-        str_addz(&refs, str_cstr(&name));
-    }
+    ref_if_there(b, str_cstr(&name), &refs);
     merge_ref(&name, e->id);
-    if (git_batch_query(b, str_cstr(&name), &oid) == GIT_OBJ_COMMIT) {
-        str_addz(&refs, str_cstr(&name));
-    }
+    ref_if_there(b, str_cstr(&name), &refs);
     for (k = 0U; k < n; k++) {
         peers_incoming_ref(&name, e->id, (unsigned)k);
-        if (git_batch_query(b, str_cstr(&name), &oid) == GIT_OBJ_COMMIT) {
-            str_addz(&refs, str_cstr(&name));
-        }
+        ref_if_there(b, str_cstr(&name), &refs);
     }
     remote_seen_ref(&name, e->id); /* D-110, D-112 */
-    if (git_batch_query(b, str_cstr(&name), &oid) == GIT_OBJ_COMMIT) {
-        str_addz(&refs, str_cstr(&name));
-    }
+    ref_if_there(b, str_cstr(&name), &refs);
     str_reset(&name);
     str_addf(&name, "refs/shared-creator/%s", e->id); /* fino a v0.8.0 */
-    if (git_batch_query(b, str_cstr(&name), &oid) == GIT_OBJ_COMMIT) {
-        str_addz(&refs, str_cstr(&name));
-    }
+    ref_if_there(b, str_cstr(&name), &refs);
     err = git_delete_refs(&refs);
     inbox_remove(str_cstr(&r->top), e->id); /* avvisi: suggerimenti */
 
@@ -1532,29 +1536,6 @@ static eGsErr_t unlink_confirmed(const SharedEntry_t *e, GitBatch_t *b,
     return err;
 }
 
-/* Tutti i branch locali, in un elenco compatto. */
-static eGsErr_t local_branches(Str_t *out)
-{
-    static const char *const args[] = { "for-each-ref", "--format=%(refname)",
-                                        "refs/heads", NULL };
-    Str_t lines = STR_INIT;
-    char *line;
-    char *nl;
-    eGsErr_t err = git_run(args, 0U, &lines);
-
-    line = (err == GS_OK) ? lines.buf : NULL;
-    while ((line != NULL) && (*line != '\0')) {
-        nl = strchr(line, '\n');
-        if (nl != NULL) {
-            *nl = '\0';
-        }
-        str_addz(out, line);
-        line = (nl != NULL) ? (nl + 1) : NULL;
-    }
-    str_free(&lines);
-    return err;
-}
-
 /*
  * Un'attesa di unlink (D-081): completa, scarta o lascia com'e'.
  * Prima il branch del comando e HEAD; tutti i branch solo se si sta per
@@ -1564,27 +1545,18 @@ static eGsErr_t settle_unlink(Repo_t *r, SharedEntry_t *e, GitBatch_t *b,
                               int may_discard)
 {
     Str_t revs = STR_INIT;
-    Str_t name = STR_INIT;
-    Oid_t oid;
-    int on_branch = 1;
-    int exists = 1;
+    int on_branch;
+    int exists;
     int found = 0;
-    eGsErr_t err = GS_OK;
+    eGsErr_t err;
 
-    if (e->pending_branch.len > 0U) {
-        str_addf(&name, "refs/heads/%s", str_cstr(&e->pending_branch));
-        on_branch = str_eq(&r->branch, str_cstr(&e->pending_branch));
-        exists = (git_batch_query(b, str_cstr(&name), &oid) == GIT_OBJ_COMMIT);
-        if (exists) {
-            str_addz(&revs, str_cstr(&name));
-        }
-    }
+    pending_where(r, e, b, &revs, &on_branch, &exists);
     str_addz(&revs, "HEAD");
     err = unlink_confirmed(e, b, &revs, &found);
     if ((err == GS_OK) && (found == 0) &&
         ((on_branch && e->in_gitshared) || !exists)) {
         str_reset(&revs);
-        err = local_branches(&revs);
+        err = heads_list("--format=%(refname)", &revs);
         if (err == GS_OK) {
             err = unlink_confirmed(e, b, &revs, &found);
         }
@@ -1602,7 +1574,6 @@ static eGsErr_t settle_unlink(Repo_t *r, SharedEntry_t *e, GitBatch_t *b,
     } else {
         /* ancora in attesa di commit */
     }
-    str_free(&name);
     str_free(&revs);
     return err;
 }
@@ -1618,21 +1589,14 @@ static eGsErr_t settle_pending(Repo_t *r, SharedEntry_t *e, GitBatch_t *b,
     const SharedEntry_t *committed = NULL;
     const char *rev = NULL;
     Oid_t oid;
-    int on_branch = 1;
-    int exists = 1;
+    int on_branch;
+    int exists;
     eGsErr_t err = GS_OK;
 
     /* 1. Dove cercare il commit di conferma: prima il branch del comando,
      * poi HEAD (l'utente puo' aver portato .gitshared in staging su un
      * altro branch e committato li'). Senza branch registrato, solo HEAD. */
-    if (e->pending_branch.len > 0U) {
-        str_addf(&name, "refs/heads/%s", str_cstr(&e->pending_branch));
-        on_branch = str_eq(&r->branch, str_cstr(&e->pending_branch));
-        exists = (git_batch_query(b, str_cstr(&name), &oid) == GIT_OBJ_COMMIT);
-        if (exists) {
-            str_addz(&revs, str_cstr(&name));
-        }
-    }
+    pending_where(r, e, b, &revs, &on_branch, &exists);
     if ((e->pending_branch.len == 0U) || !on_branch || !exists) {
         str_addz(&revs, "HEAD"); /* sul branch del comando HEAD e' gia' li' */
     }
