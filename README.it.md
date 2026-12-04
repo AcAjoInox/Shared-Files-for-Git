@@ -23,7 +23,7 @@ make install    # copia git-shared e git-shared-maps in ~/bin (Windows: %USERPRO
 git shared -h   # verifica
 ```
 
-Se `git shared` non viene trovato, aggiungi quella cartella al `PATH`. Su Windows, per avere anche `git shared --help`, lancia `make install` da amministratore.
+Se `git shared` non viene trovato, la cartella con l'eseguibile al `PATH`. Su Windows, per avere anche `git shared --help`, lancia `make install` da amministratore.
 
 ## In due minuti
 
