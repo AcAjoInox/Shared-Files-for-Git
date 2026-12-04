@@ -1,5 +1,13 @@
 # test-linux.yml - compila ed esegue la suite di test su Linux (Ubuntu).
 #
+# Due job in parallelo:
+#   test       la suite con la build normale (Makefile);
+#   sanitizer  la suite con la build ASan + UBSan: errori di memoria
+#              (fuori buffer, uso dopo free, doppio free) e comportamento
+#              indefinito (overflow con segno, shift, NULL, ...).
+#              I leak NON sono controllati (detect_leaks=0): la memoria
+#              non liberata all'uscita del processo e' una scelta voluta.
+#
 # Parte:
 #   - a mano: scheda Actions -> "test-linux" -> "Run workflow";
 #   - a ogni push su main.
@@ -8,7 +16,9 @@
 #   - in cima alla pagina del giro compare un riassunto con i file
 #     falliti e le singole verifiche "not ok";
 #   - ogni file fallito e' anche un'annotazione rossa (::error::);
-#   - il log completo della suite si scarica dagli artifact (test-log).
+#   - il log completo della suite si scarica dagli artifact.
+# Se un sanitizer trova un errore, il riassunto riporta anche il suo
+# rapporto (file e riga), e i rapporti sono negli artifact.
 
 name: test-linux
 
@@ -66,3 +76,100 @@ jobs:
         with:
           name: test-log
           path: test.log
+
+  sanitizer:
+    runs-on: ubuntu-latest
+    env:
+      # Flag della build: sostituiscono CFLAGS/LDFLAGS del Makefile.
+      # -O1 e frame pointer: rapporti leggibili e suite non troppo lenta.
+      # -fno-sanitize-recover=all: anche UBSan ferma il programma al primo
+      # errore, invece di scrivere e proseguire.
+      SAN_CFLAGS: >-
+        -std=c11 -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes
+        -O1 -g -fno-omit-frame-pointer
+        -fsanitize=address,undefined -fno-sanitize-recover=all
+      SAN_LDFLAGS: -fsanitize=address,undefined
+      # I rapporti vanno in file (uno per processo) e non su stderr:
+      # cosi' non cambiano l'output che i test confrontano, e un errore
+      # in un comando che un test si aspetta fallire non passa inosservato.
+      ASAN_OPTIONS: detect_leaks=0:log_path=${{ github.workspace }}/san/asan
+      UBSAN_OPTIONS: print_stacktrace=1:log_path=${{ github.workspace }}/san/ubsan
+    steps:
+      - name: Scarica il codice
+        uses: actions/checkout@v4
+
+      - name: Prepara la macchina
+        # Ubuntu recenti usano piu' bit di casualita' negli indirizzi di
+        # quanti ASan ne regga: senza questo ASan puo' bloccarsi all'avvio.
+        run: |
+          sudo sysctl vm.mmap_rnd_bits=28
+          mkdir -p san
+          git --version
+          gcc --version | head -1
+
+      - name: Compila con i sanitizer
+        run: make CFLAGS="$SAN_CFLAGS" LDFLAGS="$SAN_LDFLAGS"
+
+      - name: Esegui la suite
+        shell: bash
+        run: |
+          set -o pipefail
+          make test CFLAGS="$SAN_CFLAGS" LDFLAGS="$SAN_LDFLAGS" 2>&1 | tee test.log
+
+      - name: Controlla i rapporti dei sanitizer
+        # Anche se la suite e' verde: un errore trovato e' un errore.
+        if: always()
+        shell: bash
+        run: |
+          rapporti=$(ls san 2>/dev/null)
+          if [ -z "$rapporti" ]; then
+            echo "Nessun errore trovato dai sanitizer."
+            exit 0
+          fi
+          {
+            echo "## Errori trovati dai sanitizer"
+            echo
+            for f in san/*; do
+              # prima riga utile: il tipo di errore
+              tipo=$(grep -m1 -E 'ERROR|runtime error' "$f")
+              echo "::error title=Sanitizer::$tipo"
+              echo "### \`$f\`"
+              echo
+              echo '```'
+              head -40 "$f"
+              echo '```'
+              echo
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      - name: Riassunto dei test falliti
+        if: failure()
+        shell: bash
+        run: |
+          falliti=$(sed -n 's/^# falliti://p' test.log)
+          [ -n "$falliti" ] || exit 0
+          for t in $falliti; do
+            echo "::error title=Test fallito (sanitizer)::$t"
+          done
+          {
+            echo "## Test falliti (build con sanitizer)"
+            echo
+            for t in $falliti; do echo "- \`$t\`"; done
+            echo
+            echo "### Verifiche non passate"
+            echo
+            echo '```'
+            grep -E '^(# --- |not ok )' test.log | grep -B1 '^not ok' | grep -v '^--$'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Conserva log e rapporti
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanitizer-log
+          path: |
+            test.log
+            san/
+          if-no-files-found: ignore
