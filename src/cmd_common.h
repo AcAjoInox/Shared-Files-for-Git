@@ -329,6 +329,8 @@ void cmd_warn_suspended(const SharedEntry_t *e, BranchNames_t *bn);
 /* 1 se nella cartella .git c'e' un'operazione di git a meta' (merge,
  * rebase, cherry-pick, revert, am): un commit ci finirebbe dentro. */
 int cmd_repo_busy(const Repo_t *r);
+/* Lo stesso, per la cartella .git di un'altra repo (un peer). */
+int cmd_git_dir_busy(const char *git_dir);
 
 /* Ricorda in .git/config (shared.<id>.birth) la nascita della catena
  * locale (D-130). */

@@ -766,25 +766,6 @@ static eGsErr_t parse_locate(const Str_t *out, int code, Str_t *top,
     return err;
 }
 
-/* Valore booleano falso per git: false, no, off, 0 (maiuscole comprese).
- * Una chiave senza valore e' vera. */
-static int cfg_is_false(const char *v)
-{
-    static const char *const no[] = { "false", "no", "off", "0" };
-    size_t i;
-    size_t j;
-    int is_false = 0;
-
-    for (i = 0U; (i < (sizeof no / sizeof no[0])) && (is_false == 0); i++) {
-        j = 0U;
-        while ((no[i][j] != '\0') && (tolower((unsigned char)v[j]) == no[i][j])) {
-            j++;
-        }
-        is_false = (no[i][j] == '\0') && (v[j] == '\0');
-    }
-    return is_false;
-}
-
 eGsErr_t repo_locate(const char *dir, Str_t *top, Str_t *prefix,
                      Str_t *objfmt)
 {
@@ -898,7 +879,7 @@ eGsErr_t repo_open(Repo_t *r)
                        ((rec[17] == '\n') || (rec[17] == '\0'))) {
                 /* D-115: senza valore e' vera */
                 r->no_peer_update =
-                    ((rec[17] == '\n') && cfg_is_false(rec + 18U)) ? 1U : 0U;
+                    ((rec[17] == '\n') && cfg_text_is_false(rec + 18U)) ? 1U : 0U;
             } else if (strcmp(scope, "local") == 0) {
                 parse_local_rec(r, rec);
             } else {

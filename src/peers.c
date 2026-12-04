@@ -302,8 +302,7 @@ static void peers_tips_git(const char *id, const Str_t *peers, Oid_t *tips)
 
 /* ---- Lettura diretta dei file del peer (D-139) -------------------------- */
 
-/* Tutto il file in out. 0 se non si apre. */
-static int read_whole(const char *path, Str_t *out)
+int peers_file_read(const char *path, Str_t *out)
 {
     char buf[4096];
     FILE *f = sys_fopen(path, "rb");
@@ -363,7 +362,7 @@ static int peer_plain(const char *peer, const char *id, Str_t *gd, int *member)
         str_reset(&path);
         str_addf(&path, "%s/config", str_cstr(gd));
         c.id = id;
-        ok = read_whole(str_cstr(&path), &text) &&
+        ok = peers_file_read(str_cstr(&path), &text) &&
              ((text.len == 0U) || (memchr(text.buf, '\0', text.len) == NULL)) &&
              cfg_text_parse(&text, peer_cfg_fn, &c) && (c.unsafe == 0);
         *member = c.member;
@@ -379,32 +378,26 @@ static int hex_oid(Oid_t *oid, const char *p, size_t len)
     return ((len == 40U) || (len == 64U)) && oid_from_hex(oid, p, len);
 }
 
-/*
- * refs/shared/<id> del peer, da file: prima il file sciolto, poi
- * packed-refs, come git. 1 trovata, 0 non c'e', -1 non si capisce (una ref
- * simbolica, un valore malformato): serve git.
- */
-static int peer_ref(const Str_t *gd, const char *id, Oid_t *oid)
+int peers_ref_read(const char *git_dir, const char *ref, Oid_t *oid)
 {
     Str_t path = STR_INIT;
     Str_t text = STR_INIT;
-    Str_t ref = STR_INIT;
     const char *line;
     const char *nl;
     const char *sp;
+    const size_t rlen = strlen(ref);
     size_t len;
     int rc = 0;
 
-    str_addf(&ref, "refs/shared/%s", id);
-    str_addf(&path, "%s/%s", str_cstr(gd), str_cstr(&ref));
-    if (read_whole(str_cstr(&path), &text)) {
+    str_addf(&path, "%s/%s", git_dir, ref);
+    if (peers_file_read(str_cstr(&path), &text)) {
         str_trim_eol(&text);
-        rc = hex_oid(oid, text.buf, text.len) ? 1 : -1;
+        rc = hex_oid(oid, str_cstr(&text), text.len) ? 1 : -1;
         goto exit;
     }
     str_reset(&path);
-    str_addf(&path, "%s/packed-refs", str_cstr(gd));
-    if (!read_whole(str_cstr(&path), &text)) {
+    str_addf(&path, "%s/packed-refs", git_dir);
+    if (!peers_file_read(str_cstr(&path), &text)) {
         goto exit; /* nessun packed-refs: la ref non c'e' */
     }
     for (line = str_cstr(&text); (line != NULL) && (*line != '\0') && (rc == 0);
@@ -418,16 +411,27 @@ static int peer_ref(const Str_t *gd, const char *id, Oid_t *oid)
         if ((line[0] == '#') || (line[0] == '^') || (sp == NULL)) {
             continue; /* intestazione, oggetto puntato da un tag */
         }
-        if ((((size_t)(line + len - (sp + 1))) == ref.len) &&
-            (strncmp(sp + 1, str_cstr(&ref), ref.len) == 0)) {
+        if ((((size_t)(line + len - (sp + 1))) == rlen) &&
+            (strncmp(sp + 1, ref, rlen) == 0)) {
             rc = hex_oid(oid, line, (size_t)(sp - line)) ? 1 : -1;
         }
     }
 
 exit:
-    str_free(&ref);
     str_free(&text);
     str_free(&path);
+    return rc;
+}
+
+/* refs/shared/<id> del peer con la cartella .git gd. */
+static int peer_ref(const Str_t *gd, const char *id, Oid_t *oid)
+{
+    Str_t ref = STR_INIT;
+    int rc;
+
+    str_addf(&ref, "refs/shared/%s", id);
+    rc = peers_ref_read(str_cstr(gd), str_cstr(&ref), oid);
+    str_free(&ref);
     return rc;
 }
 

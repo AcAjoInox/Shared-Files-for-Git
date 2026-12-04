@@ -6,6 +6,23 @@
 #include <ctype.h>
 #include <string.h>
 
+int cfg_text_is_false(const char *v)
+{
+    static const char *const no[] = { "false", "no", "off", "0" };
+    size_t i;
+    size_t j;
+    int is_false = 0;
+
+    for (i = 0U; (v != NULL) && (i < (sizeof no / sizeof no[0])) && (is_false == 0); i++) {
+        j = 0U;
+        while ((no[i][j] != '\0') && (tolower((unsigned char)v[j]) == no[i][j])) {
+            j++;
+        }
+        is_false = (no[i][j] == '\0') && (v[j] == '\0');
+    }
+    return is_false;
+}
+
 int cfg_text_parse(const Str_t *text, cfg_fn_t fn, void *ctx)
 {
     static const char bom[] = "\xEF\xBB\xBF";

@@ -131,6 +131,11 @@ eGitObj_t git_batch_read(GitBatch_t *b, const Oid_t *oid, Str_t *content);
  */
 void git_batch_alternates(GitBatch_t *b, const Str_t *dirs);
 
+/* 1 se la cartella puo' stare nell'elenco delle alternate: non e' vuota e
+ * non andrebbe scritta tra virgolette (il separatore dell'elenco nel path).
+ * Le altre git_batch_alternates le lascia fuori. */
+int git_alternate_ok(const char *dir);
+
 /*
  * Come git_update_ref, con un solo "git update-ref --stdin" per comando:
  * ogni aggiornamento e' una transazione (start, update, commit), quindi

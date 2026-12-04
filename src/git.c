@@ -379,24 +379,30 @@ int git_direct_off(void)
     return off;
 }
 
+#ifdef _WIN32
+#define ALT_SEP ';'
+#else
+#define ALT_SEP ':'
+#endif
+
+int git_alternate_ok(const char *dir)
+{
+    return (dir[0] != '\0') && (dir[0] != '"') && (strchr(dir, ALT_SEP) == NULL);
+}
+
 void git_batch_alternates(GitBatch_t *b, const Str_t *dirs)
 {
-#ifdef _WIN32
-    const char sep = ';';
-#else
-    const char sep = ':';
-#endif
     Str_t alt = STR_INIT;
     const char *d;
 
     for (d = str_znext(dirs, NULL); d != NULL; d = str_znext(dirs, d)) {
         /* un path con il separatore andrebbe tra virgolette: resta fuori,
          * e i suoi oggetti mancano al lettore */
-        if ((d[0] == '\0') || (d[0] == '"') || (strchr(d, sep) != NULL)) {
+        if (!git_alternate_ok(d)) {
             continue;
         }
         if (alt.len > 0U) {
-            str_addch(&alt, sep);
+            str_addch(&alt, ALT_SEP);
         }
         str_add(&alt, d);
     }

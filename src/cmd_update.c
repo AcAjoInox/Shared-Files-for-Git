@@ -1032,7 +1032,7 @@ static int update_peers(Repo_t *r, GitBatch_t *b, unsigned char *sel,
                         CmdOpts_t *o, int rc, int *batch_ok)
 {
     PeerTally_t tally = { 0U, 0U, 0U };
-    FpReader_t rd;
+    GitBatch_t rd;
     FpChain_t *chains;
     FpPeer_t *peers;
     const SharedEntry_t *e;
@@ -1108,17 +1108,12 @@ static int update_peers(Repo_t *r, GitBatch_t *b, unsigned char *sel,
             }
         }
     }
-    if ((n > 0U) && (fp_reader_open(&rd, peers, n) == GS_OK)) {
-        for (c = 0U; c < nc; c++) {
-            fp_chain_load(&rd, &chains[c]);
-        }
-        for (k = 0U; k < n; k++) {
-            fp_classify(&rd, &peers[k], chains, str_cstr(&r->objfmt));
-        }
-    } else {
-        for (k = 0U; k < n; k++) {
-            peers[k].kind = FPP_FALLBACK;
-        }
+    fp_reader_open(&rd, peers, n);
+    for (c = 0U; (n > 0U) && (c < nc); c++) {
+        fp_chain_load(&rd, &chains[c]);
+    }
+    for (k = 0U; k < n; k++) {
+        fp_classify(&rd, &peers[k], chains, str_cstr(&r->objfmt));
     }
 
     /* 4. i peer di ripiego: l'avviso di T (un avviso perso non conta), poi
@@ -1173,7 +1168,7 @@ static int update_peers(Repo_t *r, GitBatch_t *b, unsigned char *sel,
         }
     }
     fp_apply(&rd, peers, n, chains, o->message);
-    fp_reader_close(&rd);
+    git_batch_close(&rd);
 
     /* 6. righe: i peer veloci nell'ordine, poi i figli appena finiscono */
     for (k = 0U; k < n; k++) {

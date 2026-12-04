@@ -201,7 +201,7 @@ eGsErr_t cmd_set_pending(const Repo_t *r, const char *id, const char *op,
 
 /* 1 se nella cartella .git c'e' un'operazione di git a meta' (merge,
  * rebase, cherry-pick, revert, am): un commit ci finirebbe dentro. */
-int cmd_repo_busy(const Repo_t *r)
+int cmd_git_dir_busy(const char *git_dir)
 {
     static const char *const marks[] = { "MERGE_HEAD", "CHERRY_PICK_HEAD",
                                          "REVERT_HEAD", "rebase-merge",
@@ -211,11 +211,9 @@ int cmd_repo_busy(const Repo_t *r)
     size_t i;
     int busy = 0;
 
-    for (i = 0U; (i < (sizeof marks / sizeof marks[0])) && (busy == 0) &&
-                 (r->git_dir.len > 0U);
-         i++) {
+    for (i = 0U; (i < (sizeof marks / sizeof marks[0])) && (busy == 0); i++) {
         str_reset(&path);
-        str_addf(&path, "%s/%s", str_cstr(&r->git_dir), marks[i]);
+        str_addf(&path, "%s/%s", git_dir, marks[i]);
         if (sys_is_dir(str_cstr(&path))) {
             busy = 1;
         } else {
@@ -228,6 +226,11 @@ int cmd_repo_busy(const Repo_t *r)
     }
     str_free(&path);
     return busy;
+}
+
+int cmd_repo_busy(const Repo_t *r)
+{
+    return (r->git_dir.len > 0U) && cmd_git_dir_busy(str_cstr(&r->git_dir));
 }
 
 eGsErr_t cmd_set_birth_seen(const char *id, const Oid_t *birth)

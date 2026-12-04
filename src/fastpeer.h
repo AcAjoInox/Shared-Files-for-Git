@@ -14,10 +14,10 @@
  * (ripiego): un peer con un file di ripiego va tutto al figlio, perche'
  * index e commit di una repo li deve fare uno solo.
  *
- * Gli oggetti di tutte le repo si leggono con un cat-file --batch che ha
- * le cartelle degli oggetti dei peer come alternate (GIT_ALTERNATE_OBJECT_
- * DIRECTORIES, solo per quel processo). Gli oggetti sono cercati per hash:
- * leggere un oggetto di un peer da li' e' come leggerlo nel peer.
+ * Gli oggetti di tutte le repo si leggono con un solo lettore (git.h,
+ * git_batch_read) che ha le cartelle degli oggetti dei peer come alternate:
+ * gli oggetti sono cercati per hash, leggere un oggetto di un peer da li'
+ * e' come leggerlo nel peer.
  *
  * Il padre scrive nel peer (eccezione a D-099, solo per --peers): gli
  * oggetti delle versioni mancanti, sciolti (file temporaneo e rinomina), e
@@ -53,16 +53,17 @@ typedef enum {
     FPP_OFF       /* shared.peerUpdate = false */
 } eFpPeerKind_t;
 
+/* Voci dell'autorita' nel tree di una versione: creator, sovereigns, heirs,
+ * signers (D-133). */
+#define FP_AUTH_N 4U
+
 /* Una versione della catena: commit, tree e voci del tree. */
 typedef struct {
     Oid_t commit;
     Oid_t tree;
-    Oid_t content;    /* blob del file */
-    Oid_t creator;    /* voci dell'autorita' (len 0 se mancano) */
-    Oid_t sovereigns;
-    Oid_t heirs;
-    Oid_t signers;    /* D-133 */
-    size_t parent[2]; /* indici in FpChain_t.v */
+    Oid_t content;         /* blob del file */
+    Oid_t auth[FP_AUTH_N]; /* voci dell'autorita' (len 0 se mancano) */
+    size_t parent[2];      /* indici in FpChain_t.v */
     unsigned char np; /* genitori trovati */
     unsigned char mark;
 } FpNode_t;
@@ -104,13 +105,6 @@ typedef struct {
     int done;      /* figlio raccolto e stampato */
 } FpPeer_t;
 
-/* Lettore degli oggetti di tutte le repo. */
-typedef struct {
-    Proc_t p;
-    Str_t line;
-    int open;
-} FpReader_t;
-
 /* ---- oggetti: usati anche dalla ricezione (receive.c) ------------------- */
 
 /* tree e genitori di un commit (al piu' 2). 0 se non torna. */
@@ -135,20 +129,19 @@ void fp_peer_add(FpPeer_t *pp, size_t chain, const char *id);
 void fp_chain_free(FpChain_t *c);
 
 /*
- * Avvia il cat-file con le cartelle degli oggetti dei peer come alternate.
- * Un peer senza cartella .git, o con un path che non si puo' mettere
- * nell'elenco, diventa FPP_FALLBACK. La variabile si toglie subito
- * dall'ambiente: gli altri processi non la vedono.
+ * Apre rd, il lettore degli oggetti di tutte le repo, con le cartelle degli
+ * oggetti dei peer come alternate; il processo parte alla prima lettura. Un
+ * peer senza cartella .git, o con un path che non si puo' mettere
+ * nell'elenco, diventa FPP_FALLBACK. Si chiude con git_batch_close.
  */
-eGsErr_t fp_reader_open(FpReader_t *rd, FpPeer_t *peers, size_t n);
-void fp_reader_close(FpReader_t *rd);
+void fp_reader_open(GitBatch_t *rd, FpPeer_t *peers, size_t n);
 
 /* Legge la catena di c->t (al piu' FP_CHAIN_MAX versioni). */
 #define FP_CHAIN_MAX 4096U
-void fp_chain_load(FpReader_t *rd, FpChain_t *c);
+void fp_chain_load(GitBatch_t *rd, FpChain_t *c);
 
 /* Classifica i file del peer; objfmt = formato degli oggetti del padre. */
-void fp_classify(FpReader_t *rd, FpPeer_t *pp, FpChain_t *chains,
+void fp_classify(GitBatch_t *rd, FpPeer_t *pp, FpChain_t *chains,
                  const char *objfmt);
 
 /* Fase 1: git status nei peer con file da applicare, tutti insieme. */
@@ -162,7 +155,7 @@ void fp_status_finish(FpPeer_t *peers, size_t n);
  * padre, poi restore e commit, ogni fase tutti i peer insieme.
  * message = messaggio del commit (NULL: "Update <file>").
  */
-void fp_apply(FpReader_t *rd, FpPeer_t *peers, size_t n,
+void fp_apply(GitBatch_t *rd, FpPeer_t *peers, size_t n,
               FpChain_t *chains, const char *message);
 
 #endif /* GS_FASTPEER_H */

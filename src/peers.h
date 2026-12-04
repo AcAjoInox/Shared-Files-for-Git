@@ -94,6 +94,18 @@ void peers_tips(const char *id, const Str_t *peers, Oid_t *tips);
  * strada: la ricezione, che per lui fa il fetch). */
 void peers_tips_read(const char *id, const Str_t *peers, Oid_t *tips);
 
+/* Tutto il file in out. 0 se non si apre (anche se non c'e') o non si
+ * legge. */
+int peers_file_read(const char *path, Str_t *out);
+
+/*
+ * Una ref di un'altra repo, dai file della sua cartella .git: prima il file
+ * sciolto, poi packed-refs, come git. 1 trovata, 0 non c'e', -1 non si
+ * capisce (una ref simbolica, un valore malformato): serve git. Chi chiama
+ * ha gia' escluso reftable.
+ */
+int peers_ref_read(const char *git_dir, const char *ref, Oid_t *oid);
+
 /* 1 se <repo>/.git esiste (cartella, o file di un worktree). */
 int peers_repo_exists(const char *repo);
 
