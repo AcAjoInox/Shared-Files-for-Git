@@ -6,8 +6,16 @@
 #   JOBS=1 sh test/run.sh       uno alla volta, come prima
 #   make test JOBS=4
 #   sh test/run.sh t0009 0024   solo i file indicati (inizio del nome, con
-#   make test T="t0009 0024"    o senza la t): per lo sviluppo; la suite
-#                               completa prima di un commit
+#   make test T="t0009 0024"    o senza la t): per lo sviluppo
+#
+# Quando gira che cosa:
+#   - durante lo sviluppo: i file di interesse;
+#   - prima di un commit: i file di interesse piu' i veloci che toccano il
+#     cuore (t0001 t0002 t0004 t0007 t0016 t0040 t0041 t0049, ~30 s); se
+#     il commit tocca il cuore (git.c, shared.c, peers.c, cmd_common.c,
+#     cfgtext.c), i file di interesse sono la suite completa;
+#   - suite completa: a fine giornata, e sempre prima di un tag e di un
+#     push.
 #
 # I file sono indipendenti (ognuno nella sua cartella temporanea, lib.sh):
 # girano in processi separati, il sistema li distribuisce sui core. Il
