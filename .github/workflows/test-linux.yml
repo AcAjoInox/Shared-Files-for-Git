@@ -1,0 +1,68 @@
+# test-linux.yml - compila ed esegue la suite di test su Linux (Ubuntu).
+#
+# Parte:
+#   - a mano: scheda Actions -> "test-linux" -> "Run workflow";
+#   - a ogni push su main.
+#
+# Se un test fallisce:
+#   - in cima alla pagina del giro compare un riassunto con i file
+#     falliti e le singole verifiche "not ok";
+#   - ogni file fallito e' anche un'annotazione rossa (::error::);
+#   - il log completo della suite si scarica dagli artifact (test-log).
+
+name: test-linux
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scarica il codice
+        uses: actions/checkout@v4
+
+      - name: Versioni degli strumenti
+        run: |
+          git --version
+          gcc --version | head -1
+          make --version | head -1
+
+      - name: Compila
+        run: make
+
+      - name: Esegui la suite
+        # pipefail: lo step fallisce se fallisce run.sh, non tee
+        shell: bash
+        run: |
+          set -o pipefail
+          make test 2>&1 | tee test.log
+
+      - name: Riassunto dei fallimenti
+        if: failure()
+        shell: bash
+        run: |
+          falliti=$(sed -n 's/^# falliti://p' test.log)
+          for t in $falliti; do
+            echo "::error title=Test fallito::$t"
+          done
+          {
+            echo "## Test falliti"
+            echo
+            for t in $falliti; do echo "- \`$t\`"; done
+            echo
+            echo "### Verifiche non passate"
+            echo
+            echo '```'
+            grep -E '^(# --- |not ok )' test.log | grep -B1 '^not ok' | grep -v '^--$'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Conserva il log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log
+          path: test.log
