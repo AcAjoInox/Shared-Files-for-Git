@@ -1,7 +1,9 @@
-# test-linux.yml - compila ed esegue la suite di test su Linux (Ubuntu).
+# test-linux.yml - compila ed esegue la suite di test su Linux (Ubuntu)
+# e, a mano, su macOS.
 #
-# Due job in parallelo:
+# Job in parallelo:
 #   test       la suite con la build normale (Makefile);
+#   macos      la stessa su macOS; per ora solo con "Run workflow";
 #   sanitizer  la suite con la build ASan + UBSan: errori di memoria
 #              (fuori buffer, uso dopo free, doppio free) e comportamento
 #              indefinito (overflow con segno, shift, NULL, ...).
@@ -32,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Scarica il codice
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Versioni degli strumenti
         run: |
@@ -66,15 +68,67 @@ jobs:
             echo "### Verifiche non passate"
             echo
             echo '```'
-            grep -E '^(# --- |not ok )' test.log | grep -B1 '^not ok' | grep -v '^--$'
+            awk '/^# --- /{f=$0; next} /^not ok /{if(f){print f; f=""} print; d=1; next} d && /^#   /{print; next} {d=0}' test.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Conserva il log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: test-log
+          path: test.log
+
+  macos:
+    # Per ora solo a mano (Run workflow), finche' non e' verde: poi si
+    # toglie questa riga e parte anche a ogni push.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - name: Scarica il codice
+        uses: actions/checkout@v5
+
+      - name: Versioni degli strumenti
+        run: |
+          sw_vers
+          git --version
+          cc --version | head -1
+          make --version | head -1
+
+      - name: Compila
+        run: make
+
+      - name: Esegui la suite
+        shell: bash
+        run: |
+          set -o pipefail
+          make test 2>&1 | tee test.log
+
+      - name: Riassunto dei fallimenti
+        if: failure()
+        shell: bash
+        run: |
+          falliti=$(sed -n 's/^# falliti://p' test.log)
+          for t in $falliti; do
+            echo "::error title=Test fallito (macOS)::$t"
+          done
+          {
+            echo "## Test falliti (macOS)"
+            echo
+            for t in $falliti; do echo "- \`$t\`"; done
+            echo
+            echo "### Verifiche non passate"
+            echo
+            echo '```'
+            awk '/^# --- /{f=$0; next} /^not ok /{if(f){print f; f=""} print; d=1; next} d && /^#   /{print; next} {d=0}' test.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Conserva il log
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-log-macos
           path: test.log
 
   sanitizer:
@@ -96,7 +150,7 @@ jobs:
       UBSAN_OPTIONS: print_stacktrace=1:log_path=${{ github.workspace }}/san/ubsan
     steps:
       - name: Scarica il codice
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Prepara la macchina
         # Ubuntu recenti usano piu' bit di casualita' negli indirizzi di
@@ -120,19 +174,40 @@ jobs:
         # Anche se la suite e' verde: un errore trovato e' un errore.
         if: always()
         shell: bash
+        # Due fonti: i file in san/ (log_path) e il log della suite, perche'
+        # un rapporto puo' finire nello stderr di un comando, e da li' nei
+        # dettagli di un "not ok", invece che in san/.
         run: |
           rapporti=$(ls san 2>/dev/null)
-          if [ -z "$rapporti" ]; then
+          nel_log=$(grep -E 'runtime error:|ERROR: AddressSanitizer' test.log 2>/dev/null | sort -u)
+          if [ -z "$rapporti" ] && [ -z "$nel_log" ]; then
             echo "Nessun errore trovato dai sanitizer."
             exit 0
           fi
+          # Annotazioni: su stdout dello step, non nel riassunto
+          if [ -n "$nel_log" ]; then
+            printf '%s\n' "$nel_log" | while IFS= read -r riga; do
+              echo "::error title=Sanitizer::${riga#\#   stderr: }"
+            done
+          fi
+          for f in san/*; do
+            [ -e "$f" ] || continue
+            echo "::error title=Sanitizer::$(grep -m1 -E 'ERROR|runtime error' "$f")"
+          done
+          # Riassunto in cima alla pagina del giro
           {
             echo "## Errori trovati dai sanitizer"
             echo
+            if [ -n "$nel_log" ]; then
+              echo "### Nel log della suite"
+              echo
+              echo '```'
+              echo "$nel_log"
+              echo '```'
+              echo
+            fi
             for f in san/*; do
-              # prima riga utile: il tipo di errore
-              tipo=$(grep -m1 -E 'ERROR|runtime error' "$f")
-              echo "::error title=Sanitizer::$tipo"
+              [ -e "$f" ] || continue
               echo "### \`$f\`"
               echo
               echo '```'
@@ -160,13 +235,13 @@ jobs:
             echo "### Verifiche non passate"
             echo
             echo '```'
-            grep -E '^(# --- |not ok )' test.log | grep -B1 '^not ok' | grep -v '^--$'
+            awk '/^# --- /{f=$0; next} /^not ok /{if(f){print f; f=""} print; d=1; next} d && /^#   /{print; next} {d=0}' test.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Conserva log e rapporti
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: sanitizer-log
           path: |
