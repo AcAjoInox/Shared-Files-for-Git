@@ -49,7 +49,11 @@ static void str_grow(Str_t *s, size_t extra)
 void str_addn(Str_t *s, const char *p, size_t n)
 {
     str_grow(s, n);
-    memcpy(s->buf + s->len, p, n);
+    /* p puo' essere NULL con n == 0 (es. uno Str_t vuoto mai allocato):
+     * memcpy con NULL e' comportamento indefinito anche per 0 byte. */
+    if (n > 0U) {
+        memcpy(s->buf + s->len, p, n);
+    }
     s->len += n;
     s->buf[s->len] = '\0';
 }
