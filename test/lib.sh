@@ -78,6 +78,15 @@ has_exec_bit() {
 	! [ -x "$TRASH/.exec" ]
 }
 
+# filtra <file> <comando...>: riscrive il file con l'output del comando
+# che lo legge da stdin; es. filtra f.h sed '5s/.*/E/'. Al posto di
+# "sed -i", che e' diverso tra GNU sed e BSD sed (macOS).
+filtra() {
+	_fi_f=$1
+	shift
+	"$@" <"$_fi_f" >"$TRASH/.filtra" && mv "$TRASH/.filtra" "$_fi_f"
+}
+
 nl='
 '
 

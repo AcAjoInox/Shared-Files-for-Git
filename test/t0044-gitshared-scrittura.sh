@@ -196,14 +196,14 @@ git commit -q -m altro
 prova_push "chiave nella prima sezione" uno.h
 
 # Un commento nella sezione e tutto il file in CRLF
-sed -i 's/^\[shared "due con spazi.h"\]$/&\n# una nota/' .gitshared
-sed -i 's/$/\r/' .gitshared
+filtra .gitshared awk '{ print } $0 == "[shared \"due con spazi.h\"]" { print "# una nota" }'
+filtra .gitshared awk '{ printf "%s\r\n", $0 }'
 git -c core.autocrlf=false commit -q -a -m "commento e CRLF"
 prova_push "chiave in mezzo, commento, CRLF" "due con spazi.h"
 
 # La sezione in fondo e il file senza a capo finale
-sed -i 's/\r$//' .gitshared
-grep -v '^\[altro\]\|^	x = ' .gitshared >"$TRASH/.senza" && mv "$TRASH/.senza" .gitshared
+filtra .gitshared awk '{ sub(/\r$/, ""); print }'
+filtra .gitshared grep -v -e '^\[altro\]' -e '^	x = '
 printf '[altro]\n\tx = riga\n' >"$TRASH/.coda"
 printf '%s' "$(cat .gitshared)" >"$TRASH/.senza" && mv "$TRASH/.senza" .gitshared
 git commit -q -a -m "senza a capo finale"

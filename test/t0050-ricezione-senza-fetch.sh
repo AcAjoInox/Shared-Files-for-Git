@@ -39,7 +39,7 @@ gruppo() {
 # pubblica <repo> <riga> <testo>: cambia una riga di f.h, committa, pubblica
 pubblica() {
 	cd "$TRASH/$1" || exit 1
-	sed -i "$2s/.*/$3/" f.h
+	filtra f.h sed "$2s/.*/$3/"
 	git commit -q -a -m "f.h: riga $2 $3"
 	git shared publish >/dev/null 2>&1
 }
@@ -249,12 +249,12 @@ expect_eq "cinque file: contenuto dell'ultimo" "$(cat p5.h)" p5-nuovo
 gruppo F G
 cd "$TRASH/G" || exit 1
 IDF=$(shared_id f.h)
-sed -i '5s/.*/e-g/' f.h
+filtra f.h sed '5s/.*/e-g/'
 git commit -q -a -m "f.h: riga 5"
 git shared publish >/dev/null 2>&1
 TG=$(git rev-parse "refs/shared/$IDF")
 HG=$(git rev-parse HEAD)
-sed -i '4s/.*/d-g/' f.h
+filtra f.h sed '4s/.*/d-g/'
 git commit -q -a -m "f.h: riga 4"
 run git shared status --porcelain
 BUONO=$OUT

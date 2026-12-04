@@ -197,16 +197,16 @@ cd "$TRASH/D" || exit 1
 put o.txt o
 git shared link -c ../C/g.h >/dev/null
 git switch -q -c lato
-sed -i '5s/.*/E/' g.h
+filtra g.h sed '5s/.*/E/'
 git commit -q -a -m "lato: riga 5"
 git switch -q main
-sed -i '1s/.*/A/' g.h
+filtra g.h sed '1s/.*/A/'
 git commit -q -a -m "main: riga 1"
 git merge -q --no-edit lato
 git shared publish >/dev/null 2>&1
 (cd "$TRASH/C" && git shared update -c) >/dev/null 2>&1
 cd "$TRASH/C" || exit 1
-sed -i '3s/.*/C/' g.h
+filtra g.h sed '3s/.*/C/'
 git commit -q -a -m "riga 3"
 git shared publish >/dev/null 2>&1
 expect_eq "B-56: dopo un merge di git, la versione nuova e' da applicare" \
