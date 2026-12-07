@@ -178,8 +178,10 @@ jobs:
         # un rapporto puo' finire nello stderr di un comando, e da li' nei
         # dettagli di un "not ok", invece che in san/.
         run: |
-          rapporti=$(ls san 2>/dev/null)
-          nel_log=$(grep -E 'runtime error:|ERROR: AddressSanitizer' test.log 2>/dev/null | sort -u)
+          # GitHub lancia bash con -e -o pipefail: grep che non trova niente
+          # esce con 1 e fermerebbe lo step proprio quando va tutto bene.
+          rapporti=$(ls san 2>/dev/null || true)
+          nel_log=$(grep -E 'runtime error:|ERROR: AddressSanitizer' test.log 2>/dev/null | sort -u || true)
           if [ -z "$rapporti" ] && [ -z "$nel_log" ]; then
             echo "Nessun errore trovato dai sanitizer."
             exit 0
@@ -192,7 +194,9 @@ jobs:
           fi
           for f in san/*; do
             [ -e "$f" ] || continue
-            echo "::error title=Sanitizer::$(grep -m1 -E 'ERROR|runtime error' "$f")"
+            # la riga dell'errore, o la prima del file se non c'e'
+            tipo=$(grep -m1 -E 'ERROR|runtime error' "$f" || head -1 "$f")
+            echo "::error title=Sanitizer::$f: $tipo"
           done
           # Riassunto in cima alla pagina del giro
           {
