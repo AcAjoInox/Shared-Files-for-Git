@@ -21,7 +21,10 @@ trap 'rm -rf "$TRASH"' EXIT
 # TMPDIR come /c/...: un path che arriva al programma come argomento viene
 # convertito in C:/..., uno scritto in un oggetto o in un file no, e i due
 # non sono piu' lo stesso URL (t0034 S-12, t0035 C-14).
-TRASH=$(cd "$TRASH" && { pwd -W 2>/dev/null || pwd; })
+# Altrove il path reale (pwd -P), quello che scrive git: su macOS TMPDIR
+# e' sotto /var, un collegamento a /private/var. I collegamenti si provano
+# apposta (t0035 C-13).
+TRASH=$(cd "$TRASH" && { pwd -W 2>/dev/null || pwd -P; })
 
 # Ambiente isolato e riproducibile.
 HOME="$TRASH"
@@ -29,7 +32,7 @@ HOME="$TRASH"
 # le cartelle "fuori da una repo" dei test restano tali. Su Windows il path
 # in forma C:/..., quella che legge git.exe (pwd -W, solo in MSYS).
 GIT_CEILING_DIRECTORIES=$(cd "$(dirname "$TRASH")" &&
-	{ pwd -W 2>/dev/null || pwd; })
+	{ pwd -W 2>/dev/null || pwd -P; })
 export GIT_CEILING_DIRECTORIES
 GIT_CONFIG_NOSYSTEM=1
 GIT_AUTHOR_NAME="Test Author"

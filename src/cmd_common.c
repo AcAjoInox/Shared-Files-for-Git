@@ -1314,13 +1314,22 @@ static int abs_in_repo(const Repo_t *r, const char *user_path, const char **rest
 int cmd_repo_path(const Repo_t *r, const char *user_path, Str_t *out)
 {
     const char *rest = NULL;
+    Str_t real = STR_INIT;
     int ok;
 
     if (path_is_absolute(user_path)) {
-        ok = abs_in_repo(r, user_path, &rest) && path_join_norm("", rest, out);
+        ok = abs_in_repo(r, user_path, &rest);
+        /* La radice di git e' il path reale: un path che passa da un
+         * collegamento (su macOS /var -> /private/var) si riprova con le
+         * cartelle risolte. */
+        if (!ok && (sys_abs_path(user_path, &real) == GS_OK)) {
+            ok = abs_in_repo(r, str_cstr(&real), &rest);
+        }
+        ok = ok && path_join_norm("", rest, out);
     } else {
         ok = path_join_norm(str_cstr(&r->prefix), user_path, out);
     }
+    str_free(&real); /* dopo path_join_norm: rest puo' puntare dentro real */
     /* REQ-NF-011: anche un path scritto dall'utente al piu' GS_PATH_MAX */
     return ok && (out->len <= GS_PATH_MAX);
 }

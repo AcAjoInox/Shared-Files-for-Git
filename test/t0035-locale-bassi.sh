@@ -40,6 +40,18 @@ run git shared log -n 1 "$ABS/p.h"
 expect_rc "C-13: log con il path assoluto: codice 0" 0
 run git shared update "$TRASH/altrove/p.h"
 expect_rc "C-13: path assoluto fuori dalla repo: codice 1" 1
+# Un path assoluto che passa da un collegamento alla repo (su macOS TMPDIR
+# e' sotto /var -> /private/var): git da' la radice reale.
+ln -s "$ABS" "$TRASH/via" 2>/dev/null
+if [ -L "$TRASH/via" ]; then
+	run git shared update "$TRASH/via/p.h"
+	expect_rc "C-13: path assoluto da un collegamento: codice 0" 0
+	expect_out "C-13: path assoluto da un collegamento: il file" "p.h"
+else
+	skip "C-13: path assoluto da un collegamento" "niente collegamenti simbolici"
+	skip "C-13: path assoluto da un collegamento: il file" "niente collegamenti simbolici"
+fi
+rm -rf "$TRASH/via"
 
 # --- C-14: path fuori dalla repo per set: errore, non "cannot run" ----------------
 run git shared set ../fuori.h
