@@ -252,18 +252,14 @@ expect_fail "S-09: l'oggetto non e' entrato" git cat-file -e "$BAD"
 git --git-dir="$TRASH/srv/A.git" update-ref "refs/shared/$ID" "$V2"
 
 # --- AB-07: autorita' che risponde senza il file ----------------------------------
-# E' viva: nessuna visita degli eredi (D-134, S-02).
+# E' viva: nessuna visita degli eredi (D-134, S-02). Con gli eredi, status
+# --remote e porcelain: t0039 "Punto 2"; qui, senza eredi, nessun consiglio.
 git --git-dir="$TRASH/srv/A.git" update-ref -d "refs/shared/$ID"
 run git shared pull p.h
 expect_rc "AB-07: autorita' senza il file: codice 1" 1
 expect_err "AB-07: risponde ma non ha il file" "answers but no longer has the file"
 expect_no_err "AB-07: nessuna visita degli eredi (D-134)" "line of succession"
 expect_no_err "AB-07: niente consiglio sugli eredi (D-134)" "there are no heirs in the chain"
-run git shared status --remote
-expect_out "AB-07 status: nota sul file sparito" "no longer has the file"
-expect_no_out "AB-07 status: nessuna visita (D-134)" "there are no heirs in the chain"
-run git shared status --remote --porcelain
-expect_no_out "AB-07 porcelain: nessuna riga succession (D-134)" "succession-answer"
 git --git-dir="$TRASH/srv/A.git" update-ref "refs/shared/$ID" "$V2"
 
 # eredi che non rispondono

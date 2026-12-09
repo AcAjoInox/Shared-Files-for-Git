@@ -1,6 +1,6 @@
 #!/bin/sh
-# t0012-branch.sh - git shared branch (REQ-F-022, D-057, D-083;
-# reportIdea B-21).
+# t0012-branch.sh - git shared branch (REQ-F-022, D-057, D-083). Il branch
+# rinominato (reportIdea B-21) e il suo rimedio con branch: t0014.
 
 . "$(dirname "$0")/lib.sh"
 
@@ -159,21 +159,12 @@ run git shared branch p.h --add dev
 expect_rc "set in attesa: rifiutato" 1
 expect_err "set in attesa: messaggio" "has a pending operation"
 
-# --- branch rinominato (B-21): si vede e si corregge ---------------------------------------
-cd "$TRASH/r" || exit 1
-git branch -m main master
-expect_eq "rinomina: sospeso" "$(state)" "    state  suspended on this branch (aligned)"
-run git shared branch c.h
-expect_out "rinomina: il vecchio nome e' segnato" "main (no such branch)"
-git shared branch c.h --add master --remove main >/dev/null
-expect_eq "rinomina: elenco corretto" "$(active "$ID")" "master "
-expect_eq "rinomina: di nuovo allineato" "$(state)" "    state  aligned"
-
 # --- forme brevi -a e -rm ------------------------------------------------------------
+cd "$TRASH/r" || exit 1
 git shared branch c.h -a dev2 >/dev/null 2>&1
-expect_eq "-a: come --add" "$(active "$ID")" "master dev2 "
+expect_eq "-a: come --add" "$(active "$ID")" "main dev2 "
 git shared branch c.h -rm dev2 -a feat --remove feat >/dev/null 2>&1
-expect_eq "-rm: come --remove, anche mescolate" "$(active "$ID")" "master "
+expect_eq "-rm: come --remove, anche mescolate" "$(active "$ID")" "main "
 run git shared branch c.h -a
 expect_rc "-a senza valore: codice 129" 129
 git shared branch c.h --default -a hot >/dev/null 2>&1

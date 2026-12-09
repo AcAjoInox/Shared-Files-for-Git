@@ -1,6 +1,6 @@
 #!/bin/sh
 # t0025-merge-abbandono.sh - unione abbandonata, update --abort e casi limite
-# (REQ-F-011, D-029, D-092, D-093; reportIdea B-34, B-41, B-42, B-48).
+# (REQ-F-011, D-029, D-092, D-093; reportIdea B-34, B-42, B-48). B-41: t0046.
 
 . "$(dirname "$0")/lib.sh"
 . "$TEST_DIR/lib-merge.sh"
@@ -121,21 +121,6 @@ expect_out "amend: niente da committare" "f.h: merged, nothing to commit"
 expect_eq "amend: allineato" "$(state)" "    state  aligned"
 run git shared publish
 expect_rc "amend: publish accettato" 0
-
-# --- link e modifica prima del commit: la base c'e' (B-41 chiuso da D-137) --------
-# link scrive la base in .gitshared, che entra nel commit con la modifica:
-# la modifica e' sull'ultima versione, da pubblicare, senza unione.
-make_repo I
-cd "$TRASH/I" || exit 1
-put o.txt o
-git shared link ../G/f.h >/dev/null
-printf 'in piu\n' >>f.h
-git add f.h
-git commit -q -m "link e modifica"
-expect_eq "B-41: da pubblicare, non divergente" "$(state)" "    state  to publish"
-run git shared publish
-expect_rc "B-41: publish accettato" 0
-expect_eq "B-41: allineato" "$(state)" "    state  aligned"
 
 # --- modifiche locali protette anche nell'unione -----------------------------------
 pair J K

@@ -1,6 +1,7 @@
 #!/bin/sh
 # t0005-peers.sh - link, publish, update tra repo locali (M2).
-# REQ-F-002, REQ-F-004..REQ-F-010, D-028, D-040, D-059.
+# REQ-F-002, REQ-F-004..REQ-F-010, D-028, D-040, D-059. Peer irraggiungibile
+# e avviso perso (D-099): t0017.
 #
 # Il file condiviso e' test_shared_file.md (radice del progetto), copiato nella
 # repo sorgente.
@@ -180,30 +181,6 @@ run git shared update
 expect_rc "update divergente: codice 1" 1
 # C e B hanno aggiunto righe in fondo: conflitto (le unioni sono in t0009)
 expect_err "update divergente: conflitto da risolvere" "merge conflict"
-
-# --- peer irraggiungibile e avviso perso (D-099) ------------------------------------
-cd "$TRASH" || exit 1
-mv B B.off
-cd "$TRASH/A" || exit 1
-printf 'modifica di A\n' >>"$TEST_FILE"
-git commit -q -a -m "A modifica"
-run git shared publish
-expect_rc "peer irraggiungibile: codice 0" 0
-expect_out "peer irraggiungibile: inviata agli altri" "1 of 2 peers notified"
-expect_err "peer irraggiungibile: avviso" "not reachable"
-cd "$TRASH" || exit 1
-mv B.off B
-cd "$TRASH/B" || exit 1
-printf 'modifica concorrente di B\n' >>"$TEST_FILE"
-git commit -q -a -m "B modifica senza aver visto A"
-run git shared publish
-expect_rc "avviso perso: B pubblica" 0
-expect_out "avviso perso: A e C notificati" "2 of 2 peers notified"
-run git shared update
-expect_out "avviso perso: senza --scan B non sa di A" "up to date"
-run git shared update --scan
-expect_rc "versioni divergenti tra peer: codice 1" 1
-expect_err "versioni divergenti tra peer: conflitto da risolvere" "merge conflict"
 
 # --- nomi con spazi e caratteri non ASCII (reportIdea C-01) ------------------
 make_repo U1

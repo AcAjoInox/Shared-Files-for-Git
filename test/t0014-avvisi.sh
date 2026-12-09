@@ -31,6 +31,8 @@ run git shared status --porcelain
 expect_out "rinomina, porcelain: sospeso" " aligned suspended c.h"
 expect_out "rinomina, porcelain: branches-gone" "branches-gone "
 expect_out "rinomina, porcelain: il branch che manca" " main"
+run git shared branch c.h
+expect_out "rinomina: branch segna il vecchio nome" "main (no such branch)"
 
 # Gli hook avvisano (prima i file sospesi non avevano nessun avviso).
 git switch -q dev 2>"$TRASH/hook.err"

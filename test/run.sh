@@ -11,7 +11,7 @@
 # Quando gira che cosa:
 #   - durante lo sviluppo: i file di interesse;
 #   - prima di un commit: i file di interesse piu' i veloci che toccano il
-#     cuore (t0001 t0002 t0004 t0007 t0016 t0040 t0041 t0049, ~30 s); se
+#     cuore (t0001 t0002 t0004 t0007 t0016 t0040 t0049, ~30 s); se
 #     il commit tocca il cuore (git.c, shared.c, peers.c, cmd_common.c,
 #     cfgtext.c), i file di interesse sono la suite completa;
 #   - suite completa: a fine giornata, e sempre prima di un tag e di un
