@@ -13,15 +13,70 @@
 #include "msg.h"
 #include "sys.h"
 
+/* Un git per peer: partono tutti insieme, poi si raccolgono in ordine. */
 typedef struct {
     Proc_t p;
     unsigned started : 1U;
 } Job_t;
 
-static void git_dir_arg(Str_t *arg, const char *repo)
+static Job_t *jobs_new(const Str_t *peers)
 {
-    str_reset(arg);
-    str_addf(arg, "--git-dir=%s/.git", repo);
+    size_t n = str_zcount(peers);
+
+    return xmalloc(((n > 0U) ? n : 1U) * sizeof(Job_t));
+}
+
+static void job_start(Job_t *j, const char *const args[], unsigned flags)
+{
+    j->started = (git_start(&j->p, args, flags) == GS_OK);
+}
+
+/* Attende il job: lo stdout in out e il codice di uscita, -1 se non e'
+ * partito o non si raccoglie. */
+static int job_wait(Job_t *j, Str_t *out)
+{
+    int code = -1;
+
+    str_reset(out);
+    if (j->started && (proc_collect(&j->p, out, &code) != GS_OK)) {
+        code = -1;
+    }
+    return code;
+}
+
+/* Con only == NULL si lavora su tutti i peer, altrimenti solo su quelli
+ * con only[k] != 0. */
+static int wanted(const uint8_t *only, size_t k)
+{
+    return (only == NULL) || (only[k] != 0U);
+}
+
+/*
+ * "git --git-dir=<peer>/.git args[1..]" in ogni peer voluto, tutti insieme:
+ * args[0] e' il posto di --git-dir. I job si raccolgono con job_wait e si
+ * liberano con free.
+ */
+static Job_t *peer_jobs_start(const Str_t *peers, const uint8_t *only,
+                              const char *args[])
+{
+    Job_t *jobs = jobs_new(peers);
+    Str_t dir = STR_INIT;
+    const char *peer;
+    size_t k;
+
+    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
+         k++, peer = str_znext(peers, peer)) {
+        jobs[k].started = 0U;
+        if (wanted(only, k)) {
+            str_reset(&dir);
+            str_addf(&dir, "--git-dir=%s/.git", peer);
+            args[0] = str_cstr(&dir);
+            job_start(&jobs[k], args, PROC_STDERR_NULL | PROC_CLEAN_ENV);
+        }
+    }
+    args[0] = NULL;
+    str_free(&dir);
+    return jobs;
 }
 
 eGsErr_t peers_of(const char *repo, const char *id, Str_t *out)
@@ -35,7 +90,7 @@ eGsErr_t peers_of(const char *repo, const char *id, Str_t *out)
     int code = 0;
     eGsErr_t err;
 
-    git_dir_arg(&dir, repo);
+    str_addf(&dir, "--git-dir=%s/.git", repo);
     str_addf(&key, "shared.%s.peer", id);
     args[0] = str_cstr(&dir);
     args[3] = str_cstr(&key);
@@ -81,20 +136,21 @@ void peers_incoming_ref(Str_t *ref, const char *id, unsigned k)
 void peers_tmp_ref(Str_t *ref, const char *id)
 {
     static char tag[9] = "";
-    static const char digits[] = "0123456789abcdef";
     uint8_t raw[4] = { 0U, 0U, 0U, 0U };
-    size_t k;
 
     if (tag[0] == '\0') {
         (void)sys_random(raw, sizeof raw); /* se fallisce: tutti zero */
-        for (k = 0U; k < sizeof raw; k++) {
-            tag[2U * k] = digits[raw[k] >> 4U];
-            tag[(2U * k) + 1U] = digits[raw[k] & 0x0FU];
-        }
-        tag[8] = '\0';
+        (void)snprintf(tag, sizeof tag, "%02x%02x%02x%02x", (unsigned)raw[0],
+                       (unsigned)raw[1], (unsigned)raw[2], (unsigned)raw[3]);
     }
     str_reset(ref);
     str_addf(ref, "refs/shared-incoming/%s/t%s", id, tag);
+}
+
+/* push --porcelain: una riga per ref, "!" in testa se rifiutata. */
+static int push_rejected(const char *out)
+{
+    return ((out[0] == '!') && (out[1] == '\t')) || (strstr(out, "\n!\t") != NULL);
 }
 
 void peers_push(const char *label, const char *id, const Str_t *peers,
@@ -105,43 +161,32 @@ void peers_push(const char *label, const char *id, const Str_t *peers,
      * (reportIdea C-20). */
     const char *args[] = { "push", "--porcelain", "--no-verify", NULL, NULL,
                            NULL };
-    size_t n = str_zcount(peers);
-    Job_t *jobs = xmalloc(((n > 0U) ? n : 1U) * sizeof *jobs);
+    Job_t *jobs = jobs_new(peers);
     Str_t spec = STR_INIT;
     Str_t out = STR_INIT;
     const char *peer;
-    const char *o;
     size_t k;
     int code;
-    int rejected;
 
     str_addf(&spec, "refs/shared/%s:refs/shared/%s", id, id);
     args[4] = str_cstr(&spec);
     for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
          k++, peer = str_znext(peers, peer)) {
         args[3] = peer;
-        jobs[k].started = (git_start(&jobs[k].p, args, PROC_STDERR_NULL) == GS_OK);
+        job_start(&jobs[k], args, PROC_STDERR_NULL);
     }
     for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
          k++, peer = str_znext(peers, peer)) {
-        code = -1;
-        if (jobs[k].started && (proc_collect(&jobs[k].p, &out, &code) != GS_OK)) {
-            code = -1;
-        }
-        /* --porcelain: una riga per ref, "!" in testa se rifiutata. */
-        o = str_cstr(&out);
-        rejected = (code == 1) &&
-                   ((strncmp(o, "!\t", 2U) == 0) || (strstr(o, "\n!\t") != NULL));
+        code = job_wait(&jobs[k], &out);
         if (code == 0) {
             t->ok++;
-        } else if (rejected) {
+        } else if ((code == 1) && push_rejected(str_cstr(&out))) {
             t->rejected++;
             msg_error(MSG_ERR_PEER_REJECTED, label, peer);
         } else {
             t->unreachable++;
             peer_failed(label, peer, MSG_WARN_PEER_NOT_UPDATED);
         }
-        str_reset(&out);
     }
     str_free(&out);
     str_free(&spec);
@@ -155,14 +200,12 @@ void peers_fetch(const char *label, const char *id, const Str_t *peers,
      * niente gc automatico a meta' (git >= 2.29). */
     const char *args[] = { "fetch", "-q", "--no-tags", "--no-write-fetch-head",
                            "--no-auto-gc", NULL, NULL, NULL };
-    size_t n = str_zcount(peers);
-    Job_t *jobs = xmalloc(((n > 0U) ? n : 1U) * sizeof *jobs);
+    Job_t *jobs = jobs_new(peers);
     Str_t spec = STR_INIT;
     Str_t ref = STR_INIT;
     Str_t out = STR_INIT;
     const char *peer;
     size_t k;
-    int code;
 
     for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
          k++, peer = str_znext(peers, peer)) {
@@ -171,16 +214,12 @@ void peers_fetch(const char *label, const char *id, const Str_t *peers,
         str_addf(&spec, "+refs/shared/%s:%s", id, str_cstr(&ref));
         args[5] = peer;
         args[6] = str_cstr(&spec);
-        jobs[k].started = (git_start(&jobs[k].p, args, PROC_STDERR_NULL) == GS_OK);
+        job_start(&jobs[k], args, PROC_STDERR_NULL);
     }
     for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
          k++, peer = str_znext(peers, peer)) {
-        code = -1;
-        if (jobs[k].started && (proc_collect(&jobs[k].p, &out, &code) != GS_OK)) {
-            code = -1;
-        }
-        ok[k] = (code == 0) ? 1U : 0U;
-        if (code == 0) {
+        ok[k] = (job_wait(&jobs[k], &out) == 0) ? 1U : 0U;
+        if (ok[k] != 0U) {
             t->ok++;
         } else {
             t->unreachable++;
@@ -212,7 +251,9 @@ int peers_repo_exists(const char *repo)
     return found;
 }
 
-void peers_check(const char *id, const Str_t *peers, uint8_t *state)
+/* peers_check con git, sui peer voluti (wanted). */
+static void check_git(const char *id, const Str_t *peers, const uint8_t *only,
+                      uint8_t *state)
 {
     /* config --local --get-regexp sulla sezione: 0 = c'e', 1 = non c'e'.
      * Senza --local, con --git-dir verso una cartella che non esiste git
@@ -220,10 +261,8 @@ void peers_check(const char *id, const Str_t *peers, uint8_t *state)
      * 2.43): un peer cancellato sembrerebbe "uscito". */
     const char *args[] = { NULL, "config", "--local", "--get-regexp", NULL,
                            NULL };
-    size_t n = str_zcount(peers);
-    Job_t *jobs = xmalloc(((n > 0U) ? n : 1U) * sizeof *jobs);
+    Job_t *jobs;
     Str_t regex = STR_INIT;
-    Str_t dir = STR_INIT;
     Str_t out = STR_INIT;
     const char *peer;
     size_t k;
@@ -231,71 +270,56 @@ void peers_check(const char *id, const Str_t *peers, uint8_t *state)
 
     str_addf(&regex, "^shared\\.%s\\.", id);
     args[4] = str_cstr(&regex);
+    jobs = peer_jobs_start(peers, only, args);
     for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
          k++, peer = str_znext(peers, peer)) {
-        git_dir_arg(&dir, peer);
-        args[0] = str_cstr(&dir);
-        jobs[k].started = (git_start(&jobs[k].p, args,
-                                     PROC_STDERR_NULL | PROC_CLEAN_ENV) == GS_OK);
-    }
-    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
-         k++, peer = str_znext(peers, peer)) {
-        code = -1;
-        if (jobs[k].started && (proc_collect(&jobs[k].p, &out, &code) != GS_OK)) {
-            code = -1;
-        }
-        if (code == 0) {
-            state[k] = (uint8_t)PEER_MEMBER;
-        } else if ((code == 1) && peers_repo_exists(peer)) {
-            state[k] = (uint8_t)PEER_LEFT;
-        } else if (!peers_repo_exists(peer)) {
-            state[k] = (uint8_t)PEER_GONE;
-        } else {
-            state[k] = (uint8_t)PEER_UNREACHABLE;
+        if (wanted(only, k)) {
+            code = job_wait(&jobs[k], &out);
+            if (code == 0) {
+                state[k] = (uint8_t)PEER_MEMBER;
+            } else if (!peers_repo_exists(peer)) {
+                state[k] = (uint8_t)PEER_GONE;
+            } else {
+                state[k] = (uint8_t)((code == 1) ? PEER_LEFT : PEER_UNREACHABLE);
+            }
         }
     }
     str_free(&out);
-    str_free(&dir);
     str_free(&regex);
     free(jobs);
 }
 
-/* peers_tips con i processi di git: il ripiego della lettura diretta. */
-static void peers_tips_git(const char *id, const Str_t *peers, Oid_t *tips)
+void peers_check(const char *id, const Str_t *peers, uint8_t *state)
+{
+    check_git(id, peers, NULL, state);
+}
+
+/* peers_tips con i processi di git, sui peer voluti (wanted): il ripiego
+ * della lettura diretta. */
+static void tips_git(const char *id, const Str_t *peers, const uint8_t *only,
+                     Oid_t *tips)
 {
     const char *args[] = { NULL, "rev-parse", "-q", "--verify", NULL, NULL };
-    size_t n = str_zcount(peers);
-    Job_t *jobs = xmalloc(((n > 0U) ? n : 1U) * sizeof *jobs);
+    Job_t *jobs;
     Str_t ref = STR_INIT;
-    Str_t dir = STR_INIT;
     Str_t out = STR_INIT;
-    const char *peer;
+    size_t n = str_zcount(peers);
     size_t k;
-    int code;
+    int ok;
 
     str_addf(&ref, "refs/shared/%s^{commit}", id);
     args[4] = str_cstr(&ref);
-    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
-         k++, peer = str_znext(peers, peer)) {
-        git_dir_arg(&dir, peer);
-        args[0] = str_cstr(&dir);
-        jobs[k].started = (git_start(&jobs[k].p, args,
-                                     PROC_STDERR_NULL | PROC_CLEAN_ENV) == GS_OK);
-    }
-    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
-         k++, peer = str_znext(peers, peer)) {
-        code = -1;
-        tips[k].len = 0U;
-        if (jobs[k].started && (proc_collect(&jobs[k].p, &out, &code) == GS_OK) &&
-            (code == 0)) {
+    jobs = peer_jobs_start(peers, only, args);
+    for (k = 0U; k < n; k++) {
+        if (wanted(only, k)) {
+            ok = (job_wait(&jobs[k], &out) == 0);
             str_trim_eol(&out);
-            if (!oid_from_hex(&tips[k], out.buf, out.len)) {
+            if (!ok || !oid_from_hex(&tips[k], str_cstr(&out), out.len)) {
                 tips[k].len = 0U;
             }
         }
     }
     str_free(&out);
-    str_free(&dir);
     str_free(&ref);
     free(jobs);
 }
@@ -378,29 +402,18 @@ static int hex_oid(Oid_t *oid, const char *p, size_t len)
     return ((len == 40U) || (len == 64U)) && oid_from_hex(oid, p, len);
 }
 
-int peers_ref_read(const char *git_dir, const char *ref, Oid_t *oid)
+/* Cerca ref nel testo di packed-refs ("<oid> <ref>" per riga): 1 trovata,
+ * 0 non c'e', -1 valore malformato. */
+static int packed_ref_find(const char *text, const char *ref, Oid_t *oid)
 {
-    Str_t path = STR_INIT;
-    Str_t text = STR_INIT;
+    const size_t rlen = strlen(ref);
     const char *line;
     const char *nl;
     const char *sp;
-    const size_t rlen = strlen(ref);
     size_t len;
     int rc = 0;
 
-    str_addf(&path, "%s/%s", git_dir, ref);
-    if (peers_file_read(str_cstr(&path), &text)) {
-        str_trim_eol(&text);
-        rc = hex_oid(oid, str_cstr(&text), text.len) ? 1 : -1;
-        goto exit;
-    }
-    str_reset(&path);
-    str_addf(&path, "%s/packed-refs", git_dir);
-    if (!peers_file_read(str_cstr(&path), &text)) {
-        goto exit; /* nessun packed-refs: la ref non c'e' */
-    }
-    for (line = str_cstr(&text); (line != NULL) && (*line != '\0') && (rc == 0);
+    for (line = text; (line != NULL) && (*line != '\0') && (rc == 0);
          line = (nl != NULL) ? (nl + 1) : NULL) {
         nl = strchr(line, '\n');
         len = (nl != NULL) ? (size_t)(nl - line) : strlen(line);
@@ -408,101 +421,92 @@ int peers_ref_read(const char *git_dir, const char *ref, Oid_t *oid)
             len--;
         }
         sp = memchr(line, ' ', len);
-        if ((line[0] == '#') || (line[0] == '^') || (sp == NULL)) {
-            continue; /* intestazione, oggetto puntato da un tag */
-        }
-        if ((((size_t)(line + len - (sp + 1))) == rlen) &&
+        /* "#": intestazione; "^": oggetto puntato da un tag */
+        if ((line[0] != '#') && (line[0] != '^') && (sp != NULL) &&
+            (((size_t)((line + len) - (sp + 1))) == rlen) &&
             (strncmp(sp + 1, ref, rlen) == 0)) {
             rc = hex_oid(oid, line, (size_t)(sp - line)) ? 1 : -1;
         }
     }
+    return rc;
+}
 
-exit:
+int peers_ref_read(const char *git_dir, const char *ref, Oid_t *oid)
+{
+    Str_t path = STR_INIT;
+    Str_t text = STR_INIT;
+    int rc = 0;
+
+    str_addf(&path, "%s/%s", git_dir, ref);
+    if (peers_file_read(str_cstr(&path), &text)) {
+        str_trim_eol(&text);
+        rc = hex_oid(oid, str_cstr(&text), text.len) ? 1 : -1;
+    } else {
+        str_reset(&path);
+        str_addf(&path, "%s/packed-refs", git_dir);
+        if (peers_file_read(str_cstr(&path), &text)) {
+            rc = packed_ref_find(str_cstr(&text), ref, oid);
+        }
+    }
     str_free(&text);
     str_free(&path);
     return rc;
 }
 
-/* refs/shared/<id> del peer con la cartella .git gd. */
-static int peer_ref(const Str_t *gd, const char *id, Oid_t *oid)
+/*
+ * Le ultime versioni lette dai file dei peer (D-139): tips[k].len = 0 se
+ * la ref non c'e' o non si legge. viagit, se non NULL: viagit[k] = 1 per i
+ * peer che non si leggono con sicurezza (worktree, reftable, ref strane).
+ */
+static void tips_files(const char *id, const Str_t *peers, Oid_t *tips,
+                       uint8_t *viagit)
 {
+    Str_t gd = STR_INIT;
     Str_t ref = STR_INIT;
+    const char *peer;
+    size_t k;
+    int member = 0;
     int rc;
 
     str_addf(&ref, "refs/shared/%s", id);
-    rc = peers_ref_read(str_cstr(gd), str_cstr(&ref), oid);
+    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
+         k++, peer = str_znext(peers, peer)) {
+        rc = peer_plain(peer, id, &gd, &member)
+                 ? peers_ref_read(str_cstr(&gd), str_cstr(&ref), &tips[k])
+                 : -1;
+        if (rc != 1) {
+            tips[k].len = 0U;
+        }
+        if (viagit != NULL) {
+            viagit[k] = (rc < 0) ? 1U : 0U;
+        }
+    }
     str_free(&ref);
-    return rc;
+    str_free(&gd);
 }
 
 void peers_tips(const char *id, const Str_t *peers, Oid_t *tips)
 {
     size_t n = str_zcount(peers);
     uint8_t *viagit = xmalloc((n > 0U) ? n : 1U);
-    Oid_t *git_tips = xmalloc(((n > 0U) ? n : 1U) * sizeof *git_tips);
-    Str_t gd = STR_INIT;
-    Str_t rest = STR_INIT;
-    const char *peer;
-    size_t k;
-    size_t j;
-    int member = 0;
-    int rc;
 
-    /* D-139: i file del peer letti in C; i peer che non si leggono con
-     * sicurezza (worktree, reftable, ref strane) con git, tutti insieme. */
-    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
-         k++, peer = str_znext(peers, peer)) {
-        tips[k].len = 0U;
-        rc = peer_plain(peer, id, &gd, &member) ? peer_ref(&gd, id, &tips[k]) : -1;
-        viagit[k] = (uint8_t)(rc < 0);
-        if (rc <= 0) {
-            tips[k].len = 0U;
-        }
-        if (viagit[k] != 0U) {
-            str_addz(&rest, peer);
-        }
-    }
-    if (rest.len > 0U) {
-        peers_tips_git(id, &rest, git_tips);
-        for (k = 0U, j = 0U; k < n; k++) {
-            if (viagit[k] != 0U) {
-                tips[k] = git_tips[j++];
-            }
-        }
-    }
-    str_free(&rest);
-    str_free(&gd);
-    free(git_tips);
+    tips_files(id, peers, tips, viagit);
+    tips_git(id, peers, viagit, tips); /* tutti insieme, solo quelli segnati */
     free(viagit);
 }
 
 void peers_tips_read(const char *id, const Str_t *peers, Oid_t *tips)
 {
-    Str_t gd = STR_INIT;
-    const char *peer;
-    size_t k;
-    int member = 0;
-
-    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
-         k++, peer = str_znext(peers, peer)) {
-        tips[k].len = 0U;
-        if (!peer_plain(peer, id, &gd, &member) || (peer_ref(&gd, id, &tips[k]) != 1)) {
-            tips[k].len = 0U;
-        }
-    }
-    str_free(&gd);
+    tips_files(id, peers, tips, NULL);
 }
 
 void peers_check_read(const char *id, const Str_t *peers, uint8_t *state)
 {
     size_t n = str_zcount(peers);
     uint8_t *viagit = xmalloc((n > 0U) ? n : 1U);
-    uint8_t *git_state = xmalloc((n > 0U) ? n : 1U);
     Str_t gd = STR_INIT;
-    Str_t rest = STR_INIT;
     const char *peer;
     size_t k;
-    size_t j;
     int member = 0;
 
     for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
@@ -514,43 +518,62 @@ void peers_check_read(const char *id, const Str_t *peers, uint8_t *state)
             state[k] = (uint8_t)((member != 0) ? PEER_MEMBER : PEER_LEFT);
         } else {
             viagit[k] = 1U;
-            str_addz(&rest, peer);
         }
     }
-    if (rest.len > 0U) {
-        peers_check(id, &rest, git_state);
-        for (k = 0U, j = 0U; k < n; k++) {
-            if (viagit[k] != 0U) {
-                state[k] = git_state[j++];
-            }
-        }
-    }
-    str_free(&rest);
+    check_git(id, peers, viagit, state); /* tutti insieme, solo quelli segnati */
     str_free(&gd);
-    free(git_state);
     free(viagit);
+}
+
+/* Aggiunge s con i caratteri speciali delle ERE preceduti da "\". */
+static void regex_quote(Str_t *out, const char *s)
+{
+    const char *c;
+
+    for (c = s; *c != '\0'; c++) {
+        if (strchr(".[]()*+?{}|^$\\", *c) != NULL) {
+            str_addch(out, '\\');
+        }
+        str_addch(out, *c);
+    }
 }
 
 void peers_value_regex(Str_t *out, const char *a, const char *b)
 {
-    const char *const vals[] = { a, b };
-    const char *c;
-    size_t i;
-
     str_reset(out);
     str_add(out, "^(");
-    for (i = 0U; i < 2U; i++) {
-        if (i > 0U) {
-            str_addch(out, '|');
-        }
-        for (c = vals[i]; *c != '\0'; c++) {
-            if (strchr(".[]()*+?{}|^$\\", *c) != NULL) {
-                str_addch(out, '\\');
-            }
-            str_addch(out, *c);
+    regex_quote(out, a);
+    str_addch(out, '|');
+    regex_quote(out, b);
+    str_add(out, ")$");
+}
+
+/*
+ * Una scrittura di "git config" in ogni peer, tutti insieme: args come per
+ * peer_jobs_start. also_ok: un altro codice di uscita che vale riuscito
+ * (0 = nessuno).
+ */
+static void peers_config(const char *label, const Str_t *peers,
+                         const char *args[], int also_ok, PeerTally_t *t)
+{
+    Job_t *jobs = peer_jobs_start(peers, NULL, args);
+    Str_t out = STR_INIT;
+    const char *peer;
+    size_t k;
+    int code;
+
+    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
+         k++, peer = str_znext(peers, peer)) {
+        code = job_wait(&jobs[k], &out);
+        if ((code == 0) || ((also_ok != 0) && (code == also_ok))) {
+            t->ok++;
+        } else {
+            t->unreachable++;
+            msg_warning(MSG_WARN_PEER_UNREACHABLE, label, peer);
         }
     }
-    str_add(out, ")$");
+    str_free(&out);
+    free(jobs);
 }
 
 void peers_replace(const char *label, const char *id, const Str_t *peers,
@@ -560,45 +583,16 @@ void peers_replace(const char *label, const char *id, const Str_t *peers,
      * peer, nessun doppione anche se relocate si ripete. */
     const char *args[] = { NULL, "config", "--replace-all", NULL, new_path,
                            NULL, NULL };
-    size_t n = str_zcount(peers);
-    Job_t *jobs = xmalloc(((n > 0U) ? n : 1U) * sizeof *jobs);
     Str_t key = STR_INIT;
     Str_t regex = STR_INIT;
-    Str_t dir = STR_INIT;
-    Str_t out = STR_INIT;
-    const char *peer;
-    size_t k;
-    int code;
 
     str_addf(&key, "shared.%s.peer", id);
     peers_value_regex(&regex, old, new_path);
     args[3] = str_cstr(&key);
     args[5] = str_cstr(&regex);
-    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
-         k++, peer = str_znext(peers, peer)) {
-        git_dir_arg(&dir, peer);
-        args[0] = str_cstr(&dir);
-        jobs[k].started = (git_start(&jobs[k].p, args,
-                                     PROC_STDERR_NULL | PROC_CLEAN_ENV) == GS_OK);
-    }
-    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
-         k++, peer = str_znext(peers, peer)) {
-        code = -1;
-        if (jobs[k].started && (proc_collect(&jobs[k].p, &out, &code) != GS_OK)) {
-            code = -1;
-        }
-        if (code == 0) {
-            t->ok++;
-        } else {
-            t->unreachable++;
-            msg_warning(MSG_WARN_PEER_UNREACHABLE, label, peer);
-        }
-    }
-    str_free(&out);
-    str_free(&dir);
+    peers_config(label, peers, args, 0, t);
     str_free(&regex);
     str_free(&key);
-    free(jobs);
 }
 
 void peers_forget(const char *label, const char *id, const Str_t *peers,
@@ -607,41 +601,12 @@ void peers_forget(const char *label, const char *id, const Str_t *peers,
     /* --fixed-value --unset-all: toglie solo la riga uguale a self. */
     const char *args[] = { NULL, "config", "--fixed-value", "--unset-all",
                            NULL, self, NULL };
-    size_t n = str_zcount(peers);
-    Job_t *jobs = xmalloc(((n > 0U) ? n : 1U) * sizeof *jobs);
     Str_t key = STR_INIT;
-    Str_t dir = STR_INIT;
-    Str_t out = STR_INIT;
-    const char *peer;
-    size_t k;
-    int code;
 
     str_addf(&key, "shared.%s.peer", id);
     args[4] = str_cstr(&key);
-    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
-         k++, peer = str_znext(peers, peer)) {
-        git_dir_arg(&dir, peer);
-        args[0] = str_cstr(&dir);
-        jobs[k].started = (git_start(&jobs[k].p, args,
-                                     PROC_STDERR_NULL | PROC_CLEAN_ENV) == GS_OK);
-    }
-    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
-         k++, peer = str_znext(peers, peer)) {
-        code = -1;
-        if (jobs[k].started && (proc_collect(&jobs[k].p, &out, &code) != GS_OK)) {
-            code = -1;
-        }
-        if ((code == 0) || (code == 5)) { /* 5 = non c'era */
-            t->ok++;
-        } else {
-            t->unreachable++;
-            msg_warning(MSG_WARN_PEER_UNREACHABLE, label, peer);
-        }
-    }
-    str_free(&out);
-    str_free(&dir);
+    peers_config(label, peers, args, 5, t); /* 5 = non c'era */
     str_free(&key);
-    free(jobs);
 }
 
 void peers_announce(const char *label, const char *id, const Str_t *peers,
@@ -651,39 +616,10 @@ void peers_announce(const char *label, const char *id, const Str_t *peers,
      * aggiunge se manca. Un processo per peer, nessun duplicato. */
     const char *args[] = { NULL, "config", "--replace-all", "--fixed-value",
                            NULL, self, self, NULL };
-    size_t n = str_zcount(peers);
-    Job_t *jobs = xmalloc(((n > 0U) ? n : 1U) * sizeof *jobs);
     Str_t key = STR_INIT;
-    Str_t dir = STR_INIT;
-    Str_t out = STR_INIT;
-    const char *peer;
-    size_t k;
-    int code;
 
     str_addf(&key, "shared.%s.peer", id);
     args[4] = str_cstr(&key);
-    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
-         k++, peer = str_znext(peers, peer)) {
-        git_dir_arg(&dir, peer);
-        args[0] = str_cstr(&dir);
-        jobs[k].started = (git_start(&jobs[k].p, args,
-                                     PROC_STDERR_NULL | PROC_CLEAN_ENV) == GS_OK);
-    }
-    for (k = 0U, peer = str_znext(peers, NULL); peer != NULL;
-         k++, peer = str_znext(peers, peer)) {
-        code = -1;
-        if (jobs[k].started && (proc_collect(&jobs[k].p, &out, &code) != GS_OK)) {
-            code = -1;
-        }
-        if (code == 0) {
-            t->ok++;
-        } else {
-            t->unreachable++;
-            msg_warning(MSG_WARN_PEER_UNREACHABLE, label, peer);
-        }
-    }
-    str_free(&out);
-    str_free(&dir);
+    peers_config(label, peers, args, 0, t);
     str_free(&key);
-    free(jobs);
 }
