@@ -1,9 +1,9 @@
 # test-linux.yml - compila ed esegue la suite di test su Linux (Ubuntu)
-# e, a mano, su macOS.
+# e su macOS.
 #
 # Job in parallelo:
 #   test       la suite con la build normale (Makefile);
-#   macos      la stessa su macOS; per ora solo con "Run workflow";
+#   macos      la stessa su macOS;
 #   sanitizer  la suite con la build ASan + UBSan: errori di memoria
 #              (fuori buffer, uso dopo free, doppio free) e comportamento
 #              indefinito (overflow con segno, shift, NULL, ...).
@@ -80,9 +80,6 @@ jobs:
           path: test.log
 
   macos:
-    # Per ora solo a mano (Run workflow), finche' non e' verde: poi si
-    # toglie questa riga e parte anche a ogni push.
-    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - name: Scarica il codice
