@@ -21,7 +21,12 @@
 # girano in processi separati, il sistema li distribuisce sui core. Il
 # limite e' la creazione dei processi, non i core: su Windows con 12
 # processori logici 6 alla volta finiscono in 217 s, 12 alla volta in
-# 404 s (sequenziale: 1167 s). Da qui il default a meta'.
+# 404 s (sequenziale: 1167 s). Da qui il default a meta'. Rimisurato con
+# 3228 controlli: 6 alla volta 449 s, 4 alla volta 513 s.
+#
+# TMPDIR non va messa sul Desktop ne' dentro una cartella aperta in un
+# editor: chi osserva i file (Explorer, l'indice dell'editor) insegue
+# quelli dei test e ruba due processori (960 s invece di 743).
 #
 # Ogni file scrive in un log suo; alla fine i log si stampano nell'ordine
 # dei nomi, come in sequenza. Durante l'esecuzione una riga per file
@@ -59,10 +64,38 @@ fi
 LOGS=$(mktemp -d "${TMPDIR:-/tmp}/git-shared-run.XXXXXX") || exit 1
 trap 'rm -rf "$LOGS"' EXIT
 
+# a_batteria: vero se il computer va di sicuro a batteria. A batteria il
+# processore e' limitato: su un portatile da 15 W la suite passa da 449 a
+# 743 s, e i tempi non si confrontano con gli altri. Senza batteria, o se
+# non si riesce a saperlo, falso.
+a_batteria() {
+	case "$(uname -s)" in
+	MINGW* | MSYS*)
+		# BatteryStatus 1: in scarica. Senza batteria nessuna riga.
+		command -v powershell.exe >/dev/null 2>&1 || return 1
+		powershell.exe -NoProfile -NonInteractive -Command \
+			'(Get-CimInstance Win32_Battery).BatteryStatus' 2>/dev/null |
+			tr -d '\r' | grep -qx 1
+		;;
+	Darwin)
+		pmset -g batt 2>/dev/null | grep -q 'Battery Power'
+		;;
+	*)
+		grep -qx Discharging /sys/class/power_supply/*/status 2>/dev/null
+		;;
+	esac
+}
+
 # Versione di git provata (matrice di D-032): quella che il PATH trova,
 # es. PATH="$HOME/git-latest/bin:$PATH" make test
 echo "# $(git --version) ($(uname -s)), $JOBS alla volta"
 [ $# -eq 0 ] || echo "# solo:" $FILES
+batteria=
+if a_batteria; then
+	batteria=" (a batteria)"
+	echo "# ATTENZIONE: il computer va a batteria: i test girano piu' lenti" \
+		"e i tempi non valgono. Collegare l'alimentazione."
+fi
 start=$(date +%s)
 
 # Piu' righe prima. Ogni file: log, codice di uscita, riga di avanzamento.
@@ -84,7 +117,7 @@ for t in $FILES; do
 	[ "$(cat "$LOGS/$t.rc" 2>/dev/null)" = 0 ] || failed="$failed $t"
 done
 
-echo "# $(( $(date +%s) - start )) s"
+echo "# $(( $(date +%s) - start )) s$batteria"
 if [ -z "$failed" ]; then
 	if [ $# -eq 0 ]; then
 		echo "# tutti i test passati"
