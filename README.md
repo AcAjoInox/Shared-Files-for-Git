@@ -440,7 +440,9 @@ Remote (beta), measured against a repository on the same disk: it is the work of
 | `git shared pull -c` (one version) | 517 ms |
 | `git shared link -c <url> <id>` | 692 ms |
 
-Towards GitHub add the network: a command that uses it took 2 to 7 seconds in our trials, as a `git fetch` or `git push` does. Only `push`, `pull`, `status --remote`, `link <url>`, `ls` and `crown` use the network; everything else stays local. Not measured yet: Linux and macOS, and files with signatures.
+Towards GitHub add the network: a command that uses it took 2 to 7 seconds in our trials, as a `git fetch` or `git push` does. Only `push`, `pull`, `status --remote`, `link <url>`, `ls` and `crown` use the network; everything else stays local. Not measured yet: files with signatures.
+
+The measurements are scripts in `test/prestazioni/`: `sh test/prestazioni/run.sh` runs them all, and each figure comes with the number of git processes the command starts. The GitHub workflow `prestazioni`, started by hand from the Actions tab, runs the same scripts on Linux and macOS. There it checks only the processes, against the limits written in `test/prestazioni/processi.sh`: they do not depend on the load of the machine, so one process more is a regression. The times it shows are only a hint: GitHub's runners are shared virtual machines, and their times move far more than 25–30% from one run to the next. The tables above are measured by hand, on Windows.
 
 ## Limits of Shared Files for Git
 

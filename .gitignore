@@ -2,4 +2,6 @@ report/
 build/
 *-test
 test/uso/
-test/prestazioni/
+# prestazioni: si versionano solo gli script (risultati e report restano locali)
+test/prestazioni/*
+!test/prestazioni/*.sh

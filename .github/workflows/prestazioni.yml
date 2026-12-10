@@ -1,0 +1,86 @@
+# prestazioni.yml - test di prestazioni (test/prestazioni/) su Linux e
+# macOS.
+#
+# Parte solo a mano: scheda Actions -> "prestazioni" -> "Run workflow".
+#
+# Cosa controlla: i processi git che ogni comando avvia, contro i limiti
+# scritti in test/prestazioni/processi.sh. I processi non dipendono dal
+# carico della macchina: uno in piu' e' una regressione certa, e il job
+# fallisce.
+#
+# Cosa NON controlla: i tempi. I runner di GitHub sono macchine virtuali
+# condivise, e i tempi cambiano da un giro all'altro ben oltre il 25-30%
+# di una macchina scarica: le mediane stanno nel riassunto del giro e
+# negli artifact, solo come indicazione. Le soglie in ms di run.sh qui
+# non fermano il job. I tempi di riferimento (README) si misurano a mano,
+# su Windows.
+#
+# Il confronto con migliori.tsv di run.sh qui non serve: ogni giro parte
+# da una macchina pulita, senza migliori.
+
+name: prestazioni
+
+on:
+  workflow_dispatch:
+
+jobs:
+  prestazioni:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Scarica il codice
+        uses: actions/checkout@v5
+
+      - name: Bash con $EPOCHREALTIME
+        # Gli script prendono i tempi da $EPOCHREALTIME (bash 5). Su macOS
+        # /bin/bash e' la 3.2: se il bash nel PATH non lo ha, si installa.
+        shell: bash
+        run: |
+          if ! bash -c '[ -n "$EPOCHREALTIME" ]'; then
+            brew install bash
+          fi
+          bash -c '[ -n "$EPOCHREALTIME" ]' || { echo "::error::serve bash 5"; exit 1; }
+
+      - name: Versioni degli strumenti
+        shell: bash
+        run: |
+          uname -a
+          git --version
+          bash --version | head -1
+          cc --version | head -1
+          make --version | head -1
+
+      - name: Compila
+        run: make
+
+      - name: Esegui i test di prestazioni
+        # L'esito lo decide il passo dopo: qui un tempo sopra soglia non
+        # e' un errore (vedi in cima). Un errore di un comando resta nelle
+        # righe RIS e lo trova processi.sh.
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: sh test/prestazioni/run.sh || true
+
+      - name: Controlla i processi
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            echo "## Prestazioni su ${{ matrix.os }}"
+            echo
+            echo "$(git --version), $(uname -s) $(uname -m). Mediane in ms su un runner di GitHub: solo indicative."
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          sh test/prestazioni/processi.sh -t | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Conserva i risultati
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: prestazioni-${{ matrix.os }}
+          path: test/prestazioni/risultati/
+          if-no-files-found: ignore
