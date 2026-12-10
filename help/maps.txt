@@ -4,12 +4,15 @@ NAME
     git shared maps - show the repositories that share files with this one
 
 SYNOPSIS
-    git shared maps [--all | --local | --remote]
+    git shared maps [--all | --local | --remote] [--no-pager]
+                    [--color[=<when>] | --no-color]
 
 DESCRIPTION
     Shows two parts: the local one, the repositories on this machine
     that share files with this one, and the remote one, the authority of
-    each file shared through a remote. Without options, both.
+    each file shared through a remote. Without options, both. Each part
+    is a section, LOCAL and REMOTE, and what looks wrong is collected at
+    the end, in the ANOMALIES section.
 
     maps changes nothing, in this repository or in the others: it does
     not receive the announced versions and does not complete the
@@ -24,8 +27,7 @@ DESCRIPTION
 LOCAL PART
     Starts from this repository and follows the peers of each shared
     file, then the peers of the peers, and shows what it found: a table
-    with one row per repository and one column per file, and below it
-    what looks wrong.
+    with one row per repository and one column per file.
 
     Each cell is the state of the file in that repository, as 'git
     shared status' says it (aligned, to-apply, to-publish, diverged...),
@@ -35,7 +37,7 @@ LOCAL PART
     not be read. The row marked with * is this repository; the others
     are shown relative to it.
 
-    Below the table, the anomalies:
+    Its anomalies, in the ANOMALIES section:
 
     a peer that does not list it back
                           one repository lists the other as a peer, but
@@ -60,18 +62,22 @@ REMOTE PART
     For each file with a creator (git shared push --help), what the
     version chain here says about where its official versions come
     from. Files with the same tree and the same history are shown
-    together. For each group:
+    together. When all the remotes start the same way
+    (https://github.com/<owner>/), that part is said once under the
+    title and left out of the URLs below. For each group:
 
-    authority             the remote the versions come from, and for
-                          each file how its latest version here compares
-                          with the last one seen there, and when it was
-                          seen
+    authority             the remote the versions come from
+    files                 a table: for each file, how its latest version
+                          here compares with the last one seen on the
+                          authority, and when it was seen; FROM, the
+                          repository it is seen from, when it is not
+                          this one
     tree                  the creator, its heirs 1 and 2, the heirs of
                           the sovereigns (git shared crown --help,
-                          HEIRS). "sovereign" marks who reigned,
-                          "authority" who reigns now; the number in
-                          brackets is the order in which the heirs are
-                          tried if the authority stops answering. A
+                          HEIRS). On the right, "sovereign" marks who
+                          reigned, "authority" who reigns now, and
+                          "succession <n>" the order in which the heirs
+                          are tried if the authority stops answering. A
                           sovereign that is nobody's heir starts a tree
                           of its own.
     history               when the file got its creator and each change
@@ -81,15 +87,33 @@ REMOTE PART
     Only the editors that became heirs or sovereigns appear: the readers
     of a file are never visible.
 
-    Below, the anomalies: the authority never seen (git shared status
+    Its anomalies, in the ANOMALIES section: the authority never seen (git shared status
     --remote), versions not sent yet (git shared push), a divergence, an
     authority without the file, nobody in the line of succession; with
     --remote also a change of authority to decide.
 
     With --all the remote part covers the files of all the repositories
-    of the local part, each seen from the first one that has it ("in
-    ../B" when it is not this one); with --remote, only the files of this
-    repository. If no file has a creator, a note says so.
+    of the local part, each seen from the first one that has it; with
+    --remote, only the files of this repository. If no file has a
+    creator, a note says so.
+
+ANOMALIES
+    Grouped by file (or by .gitshared, or by repository), one per line;
+    when a command fixes it, the command follows on the line below,
+    after "->".
+
+ON A TERMINAL
+    When the output goes to a terminal, maps shows the map through the
+    pager of git ('git var GIT_PAGER': core.pager, GIT_PAGER, PAGER,
+    otherwise less), with LESS=FRX if LESS is not set, as git does: a
+    map that fits the screen is printed and maps ends at once. Titles
+    are in bold, states in green (aligned, same version), yellow
+    (something to receive, publish or commit) or red (diverged,
+    unreadable, never seen), the authority in cyan; colors follow
+    color.shared, then color.ui, and NO_COLOR turns them off. If the
+    terminal shows UTF-8, tables and trees use line characters.
+
+    To a pipe or a file: no pager, no colors, only ASCII.
 
 OPTIONS
     --all
@@ -100,6 +124,16 @@ OPTIONS
 
     --remote
         Only the remote part, for the files of this repository.
+
+    --no-pager
+        Print directly, without the pager.
+
+    --color[=<when>]
+        Colors: always, never or auto (the default: only on a terminal).
+        --color alone is --color=always.
+
+    --no-color
+        Same as --color=never.
 
 EXIT STATUS
     0 if the map is complete, 1 if a repository or the history of a file

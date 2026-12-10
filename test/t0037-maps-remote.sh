@@ -18,9 +18,23 @@ seen_tip() { # <repo> <id>
 	git -C "$TRASH/$1" rev-parse -q --verify "refs/shared-authority/$2"
 }
 # block <titolo> <titolo dopo>: le righe di $OUT dal primo titolo al
-# secondo escluso, con gli spazi compressi
+# secondo escluso, con gli spazi compressi, senza righe vuote
 block() {
-	printf '%s\n' "$OUT" | tr -s ' ' | sed -n "/^ $1\$/,/^ $2\$/p" | sed '$d'
+	printf '%s\n' "$OUT" | tr -s ' ' | sed -n "/^ $1\$/,/^ $2\$/p" | sed '$d' |
+		sed '/^$/d'
+}
+# history: la prima cronologia di $OUT, senza le date, una riga per evento
+history() {
+	printf '%s\n' "$OUT" | tr -s ' ' | sed -n '/^ HISTORY$/,/^$/p' | sed '/^$/d' |
+		sed 's/^ [0-9.-]* //'
+}
+# expect_sq <descrizione> <testo>: $OUT, con gli spazi compressi (le
+# colonne sono allineate), contiene il testo
+expect_sq() {
+	case "$(printf '%s\n' "$OUT" | tr -s ' ')" in
+	*"$2"*) ok "$1" ;;
+	*) not_ok "$1" "stdout (spazi compressi) non contiene: $2" "stdout: $OUT" ;;
+	esac
 }
 
 for R in luca/A luca/B anna/D marco/G; do
@@ -39,16 +53,17 @@ put l.h l1
 git shared set -c l.h >/dev/null
 run git shared maps --remote
 expect_rc "--remote senza creatore: codice 0" 0
-expect_out "--remote senza creatore: la nota" "remote: no shared file has a creator yet: the remote part starts with 'git shared push'"
+expect_out "--remote senza creatore: la nota" "REMOTE  no shared file has a creator yet: the remote part starts with 'git shared push'"
 expect_no_out "--remote senza creatore: niente matrice" "1 repository"
 run git shared maps
 expect_rc "--all senza creatore: codice 0" 0
 expect_out "--all: la parte locale" "1 repository, 1 shared file"
-expect_out "--all: la nota alla fine" "remote: no shared file has a creator yet"
-expect_eq "--all: la nota e' l'ultima riga" "$(printf '%s\n' "$OUT" | tail -1)" \
-	"remote: no shared file has a creator yet: the remote part starts with 'git shared push'"
+expect_out "--all: la nota alla fine" "REMOTE  no shared file has a creator yet"
+expect_eq "--all: la nota prima delle anomalie" "$(printf '%s\n' "$OUT" | tail -3 | head -1)" \
+	"REMOTE  no shared file has a creator yet: the remote part starts with 'git shared push'"
+expect_eq "--all: le anomalie alla fine" "$(printf '%s\n' "$OUT" | tail -1)" "ANOMALIES  none"
 run git shared maps --local
-expect_no_out "--local: nessuna parte remota" "remote:"
+expect_no_out "--local: nessuna parte remota" "REMOTE"
 run git shared maps --local --remote
 expect_rc "due ambiti: codice 129" 129
 expect_err "due ambiti: messaggio" "--all, --local and --remote cannot be used together"
@@ -69,14 +84,17 @@ git shared push origin p.h >/dev/null 2>&1
 git shared push origin q.h >/dev/null 2>&1
 run git shared maps --remote
 expect_rc "creatore: codice 0" 0
-expect_out "creatore: un albero per due file" "remote: 2 shared files with a creator, 1 authority tree"
+expect_out "creatore: un albero per due file" "REMOTE  2 shared files with a creator, 1 authority tree"
+expect_out "creatore: la base degli URL" "URLs relative to $TRASH/srv/luca/"
 expect_out "creatore: il gruppo" "p.h, q.h"
-expect_out "creatore: l'autorita'" "authority  $A"
-expect_out "creatore: confronto" "p.h  same version, seen "
-expect_out "creatore: radice dell'albero" "creator $A (authority)"
-expect_out "creatore: cronologia" "  creator $A"
-expect_out "creatore: nessun erede" "p.h: nobody is in the line of succession"
-expect_out "creatore: nessun erede, anche q.h" "q.h: nobody is in the line of succession"
+expect_out "creatore: l'autorita'" "authority  A.git"
+expect_out "creatore: tabella dei file" "COMPARED WITH THE AUTHORITY"
+expect_sq "creatore: confronto" " p.h same version 2"
+expect_sq "creatore: radice dell'albero" " creator A.git authority"
+expect_eq "creatore: cronologia" "$(history)" " HISTORY
+creator A.git"
+expect_anomaly "creatore: nessun erede" "p.h: nobody is in the line of succession"
+expect_anomaly "creatore: nessun erede, anche q.h" "q.h: nobody is in the line of succession"
 
 # --- eredi e sovrana ------------------------------------------------------------------------------
 for R in B:luca/B D:anna/D; do
@@ -111,15 +129,18 @@ T_G=$(tip G "$ID")
 S_G=$(seen_tip G "$ID")
 run git shared maps --remote
 expect_rc "albero: codice 0" 0
-expect_eq "albero: le righe" "$(block tree history)" " tree
- creator $A
- |-- 1 $B [2]
- \`-- 2 $D (sovereign, authority)
- \`-- 1 $G [1]"
-expect_out "albero: l'autorita' e' la sovrana" "authority  $D"
-expect_out "cronologia: il creatore" "  creator $A"
-expect_out "cronologia: l'incoronazione" "  authority -> $D"
-expect_out "nessuna anomalia" "no anomalies"
+expect_out "albero: la base degli URL" "URLs relative to $TRASH/srv/"
+expect_eq "albero: le righe" "$(block TREE HISTORY)" " TREE
+ creator luca/A.git
+ |-- 1 luca/B.git succession 2
+ \`-- 2 anna/D.git sovereign, authority
+ \`-- 1 marco/G.git succession 1"
+expect_out "albero: l'autorita' e' la sovrana" "authority  anna/D.git"
+expect_eq "cronologia: creatore e incoronazione" \
+	"$(history)" " HISTORY
+creator luca/A.git
+authority anna/D.git"
+expect_out "nessuna anomalia" "ANOMALIES  none"
 expect_eq "maps non riceve: T" "$(tip G "$ID")" "$T_G"
 expect_eq "maps non riceve: ultima versione vista" "$(seen_tip G "$ID")" "$S_G"
 
@@ -127,21 +148,21 @@ expect_eq "maps non riceve: ultima versione vista" "$(seen_tip G "$ID")" "$S_G"
 cd "$TRASH/A" || exit 1
 git shared pull >/dev/null 2>&1
 run git shared maps
-expect_out "A: cambio nella parte locale" "p.h: this repository has a change of authority to accept or reject (git shared crown)"
-expect_out "A: due alberi" "remote: 2 shared files with a creator, 2 authority trees"
-expect_out "A: versione piu' nuova sull'autorita'" "p.h  newer version on the authority"
+expect_anomaly "A: cambio nella parte locale" "p.h: this repository has a change of authority to accept or reject (git shared crown)"
+expect_out "A: due alberi" "REMOTE  2 shared files with a creator, 2 authority trees"
+expect_sq "A: versione piu' nuova sull'autorita'" " p.h newer version on the authority"
 expect_eq "--all: il cambio una volta sola" \
 	"$(printf '%s\n' "$OUT" | grep -c 'change of authority to accept or reject')" 1
 run git shared maps --remote
-expect_out "--remote: il cambio tra le anomalie remote" "p.h: this repository has a change of authority to accept or reject"
+expect_anomaly "--remote: il cambio tra le anomalie remote" "p.h: this repository has a change of authority to accept or reject"
 
 # --- versioni da mandare e da un peer locale -------------------------------------------------
 cd "$TRASH/A" || exit 1
 put q.h q2
 git shared publish q.h >/dev/null 2>&1
 run git shared maps --remote
-expect_out "ahead: confronto" "q.h  ahead: versions to push"
-expect_out "ahead: anomalia" "q.h: this repository has versions the authority does not have (git shared push)"
+expect_sq "ahead: confronto" " q.h ahead: versions to push"
+expect_anomaly "ahead: anomalia" "q.h: this repository has versions the authority does not have (git shared push)"
 
 make_repo P
 cd "$TRASH/P" || exit 1
@@ -151,7 +172,9 @@ git shared link -c "../A/q.h" >/dev/null 2>&1
 git -C "$TRASH/A" shared unlink -c p.h >/dev/null 2>&1
 cd "$TRASH/A" || exit 1
 run git shared maps
-expect_out "--all: il file visto da un peer" "(in ../P)"
+expect_out "--all: la colonna FROM" "FROM"
+expect_eq "--all: il file visto da un peer" \
+	"$(printf '%s\n' "$OUT" | tr -s ' ' | grep -c '^ p\.h .* \.\./P$')" 1
 
 # --- log --no-receive ----------------------------------------------------------------------
 make_repo X

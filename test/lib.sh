@@ -140,6 +140,27 @@ expect_out() {
 	esac
 }
 
+# maps_anomalies: la sezione ANOMALIES di git shared maps in $OUT, una
+# anomalia per riga, come "<testa>: <testo> (<comando>)" (D-141)
+maps_anomalies() {
+	printf '%s\n' "$OUT" | awk '
+		function flush() { if (line != "") print line; line = "" }
+		/^ANOMALIES/ { on = 1; next }
+		!on { next }
+		/^  ! / { flush(); h = substr($0, 5); next }
+		/^      -> / { line = line " (" substr($0, 10) ")"; next }
+		/^    [^ ]/ { flush(); line = h ": " substr($0, 5); next }
+		END { flush() }'
+}
+
+# expect_anomaly <descrizione> <testo>: un'anomalia di maps contiene il testo
+expect_anomaly() {
+	case "$(maps_anomalies)" in
+	*"$2"*) ok "$1" ;;
+	*) not_ok "$1" "anomalie senza: $2" "stdout: $OUT" ;;
+	esac
+}
+
 # expect_err <descrizione> <testo>: stderr contiene il testo
 expect_err() {
 	case "$ERR" in

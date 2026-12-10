@@ -36,6 +36,96 @@ int sys_stdin_is_tty(void)
     return isatty(STDIN_FILENO) != 0;
 }
 
+int sys_stdout_is_tty(void)
+{
+    return isatty(STDOUT_FILENO) != 0;
+}
+
+int sys_stdout_ansi(void)
+{
+    return 1;
+}
+
+int sys_stdout_utf8(void)
+{
+    const char *names[] = { "LC_ALL", "LC_CTYPE", "LANG" };
+    const char *v;
+    size_t i;
+
+    for (i = 0U; i < (sizeof names / sizeof names[0]); i++) {
+        v = getenv(names[i]);
+        if ((v != NULL) && (v[0] != '\0')) {
+            return str_names_utf8(v);
+        }
+    }
+    return 0;
+}
+
+int sys_in_path(const char *prog)
+{
+    const char *path = getenv("PATH");
+    const char *p;
+    const char *colon;
+    Str_t full = STR_INIT;
+    int found = 0;
+
+    if (strchr(prog, '/') != NULL) {
+        return access(prog, X_OK) == 0;
+    }
+    for (p = (path != NULL) ? path : ""; (*p != '\0') && !found;
+         p = (*colon != '\0') ? (colon + 1) : colon) {
+        colon = strchr(p, ':');
+        if (colon == NULL) {
+            colon = p + strlen(p);
+        }
+        str_reset(&full);
+        if (colon > p) {
+            str_addn(&full, p, (size_t)(colon - p));
+        } else {
+            str_addch(&full, '.');
+        }
+        str_addf(&full, "/%s", prog);
+        found = (access(str_cstr(&full), X_OK) == 0);
+    }
+    str_free(&full);
+    return found;
+}
+
+static FILE *pager_pipe = NULL;
+static int pager_saved = -1;
+
+int sys_pager_start(const char *cmd)
+{
+    (void)fflush(stdout);
+    pager_pipe = popen(cmd, "w");
+    if (pager_pipe == NULL) {
+        return -1;
+    }
+    pager_saved = dup(STDOUT_FILENO);
+    if ((pager_saved < 0) || (dup2(fileno(pager_pipe), STDOUT_FILENO) < 0)) {
+        if (pager_saved >= 0) {
+            (void)close(pager_saved);
+            pager_saved = -1;
+        }
+        (void)pclose(pager_pipe);
+        pager_pipe = NULL;
+        return -1;
+    }
+    return 0;
+}
+
+void sys_pager_end(void)
+{
+    if (pager_pipe != NULL) {
+        (void)fflush(stdout);
+        (void)dup2(pager_saved, STDOUT_FILENO);
+        (void)close(pager_saved);
+        (void)pclose(pager_pipe);
+        pager_pipe = NULL;
+        pager_saved = -1;
+    }
+}
+
 void sys_init(int *argc, char ***argv)
 {
     (void)argc;

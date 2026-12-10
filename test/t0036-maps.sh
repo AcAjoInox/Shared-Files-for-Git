@@ -86,16 +86,30 @@ TOP_B=$(top B)
 cd "$TRASH/A dir" || exit 1
 run git shared maps
 expect_rc "allineati: codice 0" 0
-expect_out "intestazione" "3 repositories, 2 shared files, from $TOP_A"
+expect_out "intestazione" "LOCAL  3 repositories, 2 shared files, from $TOP_A"
+expect_out "intestazione della tabella" "REPOSITORY"
 expect_out "colonne" "common.h"
 SC=$(short "A dir" "$IDC")
 SU=$(short "A dir" "$IDU")
 expect_eq "riga di questa repo" "$(row '* .')" "* . aligned $SC aligned $SU"
 expect_eq "riga di B: util.h non c'e'" "$(row ' ../B')" " ../B aligned $SC -"
 expect_eq "riga di C" "$(row ' ../C')" " ../C aligned $SC aligned $SU"
-expect_out "nessuna anomalia" "no anomalies"
+expect_out "nessuna anomalia" "ANOMALIES  none"
 run git shared maps --local
 expect_out "--local: la stessa mappa" "3 repositories, 2 shared files"
+# colori (D-141): in una pipe solo se chiesti
+ESC=$(printf '\033')
+expect_no_out "pipe: niente colori" "$ESC"
+run git shared maps --color=always
+expect_out "--color=always: titolo in grassetto" "${ESC}[1mLOCAL${ESC}[m"
+expect_out "--color=always: stato in verde" "${ESC}[32maligned${ESC}[m"
+run git shared maps --color --no-color
+expect_no_out "--no-color vince se viene dopo" "$ESC"
+run git shared maps --color=boh
+expect_rc "--color=boh: codice 129" 129
+expect_err "--color=boh: messaggio" "--color: 'boh': use always, never or auto"
+run git shared maps --no-pager
+expect_out "--no-pager in una pipe: la stessa mappa" "LOCAL  3 repositories"
 
 # --- una versione annunciata: maps non la riceve ---------------------------------------------
 cd "$TRASH/B" || exit 1
@@ -108,8 +122,8 @@ run git shared maps
 expect_rc "annunciata: codice 0" 0
 expect_eq "B ha la versione nuova" "$(row ' ../B')" " ../B aligned $(short B "$IDC") -"
 expect_eq "questa repo resta alla sua" "$(row '* .')" "* . aligned $SC aligned $SU"
-expect_out "anomalia: avviso fermo qui" "common.h: this repository has a version announced by ../B, not received yet (git shared update)"
-expect_out "anomalia: avviso fermo in C" "common.h: ../C has a version announced by ../B, not received yet"
+expect_anomaly "anomalia: avviso fermo qui" "common.h: this repository has a version announced by ../B, not received yet (git shared update)"
+expect_anomaly "anomalia: avviso fermo in C" "common.h: ../C has a version announced by ../B, not received yet"
 expect_eq "maps non riceve in questa repo" "$(tip "A dir" "$IDC")" "$T_A"
 expect_eq "maps non riceve nei peer" "$(tip C "$IDC")" "$T_C"
 expect_ok "l'avviso resta nell'inbox" test -n "$(ls "$TRASH/A dir/.git/shared/inbox/$IDC" 2>/dev/null)"
@@ -146,7 +160,7 @@ expect_out "--no-receive: catena assente" "chain-missing $IDU"
 expect_eq "--no-receive: catena non ricostruita" "$(tip C "$IDU")" ""
 cd "$TRASH/A dir" || exit 1
 run git shared maps
-expect_out "maps: catena mancante" "util.h: ../C is missing the version chain"
+expect_anomaly "maps: catena mancante" "util.h: ../C is missing the version chain"
 cd "$TRASH/C" || exit 1
 git shared status >/dev/null 2>&1
 expect_ok "status: catena ricostruita" test -n "$(tip C "$IDU")"
@@ -155,10 +169,10 @@ expect_ok "status: catena ricostruita" test -n "$(tip C "$IDU")"
 put util.h u2
 cd "$TRASH/A dir" || exit 1
 run git shared maps
-expect_out "C da pubblicare" "to-publish $(short C "$IDU")"
+expect_out "C da pubblicare" "to-publish  $(short C "$IDU")"
 git -C "$TRASH/B" config --fixed-value --unset "shared.$IDC.peer" "$TOP_A"
 run git shared maps
-expect_out "peer da una parte sola" "common.h: this repository lists ../B as a peer, which does not list it back"
+expect_anomaly "peer da una parte sola" "common.h: this repository lists ../B as a peer, which does not list it back"
 git -C "$TRASH/B" config --add "shared.$IDC.peer" "$TOP_A"
 run git shared maps
 expect_no_out "peer di nuovo nei due versi" "does not list it back"
@@ -168,8 +182,8 @@ mv "$TRASH/C" "$TRASH/C2"
 run git shared maps
 expect_rc "peer sparito: codice 0" 0
 expect_out "peer sparito: due repo" "2 repositories, 2 shared files"
-expect_out "peer sparito: anomalia" "common.h: this repository lists ../C as a peer, which no longer exists (git shared prune)"
-expect_out "peer sparito: anche da B" "common.h: ../B lists ../C as a peer, which no longer exists"
+expect_anomaly "peer sparito: anomalia" "common.h: this repository lists ../C as a peer, which no longer exists (git shared prune)"
+expect_anomaly "peer sparito: anche da B" "common.h: ../B lists ../C as a peer, which no longer exists"
 mv "$TRASH/C2" "$TRASH/C"
 
 # --- da un'altra repo, da una sottocartella --------------------------------------------------
@@ -186,7 +200,7 @@ put x.h x
 git shared set x.h >/dev/null
 run git shared maps
 expect_out "attesa: stato pending" "pending"
-expect_out "attesa: anomalia" "x.h: this repository is waiting for a commit"
+expect_anomaly "attesa: anomalia" "x.h: this repository is waiting for a commit"
 git commit -q -m x
 run git shared maps
 expect_no_out "attesa completata dal commit" "waiting for a commit"

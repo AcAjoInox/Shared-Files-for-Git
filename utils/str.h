@@ -66,4 +66,8 @@ const char *str_znext(const Str_t *s, const char *cur);
 int str_zhas(const Str_t *s, const char *p);
 size_t str_zcount(const Str_t *s);
 
+/* 1 se il testo contiene "utf-8" o "utf8", maiuscole comprese: una
+ * locale (LANG, LC_ALL) che dice UTF-8 (D-141). */
+int str_names_utf8(const char *s);
+
 #endif /* GS_STR_H */

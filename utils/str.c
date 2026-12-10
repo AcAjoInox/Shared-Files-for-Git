@@ -220,3 +220,23 @@ size_t str_zcount(const Str_t *s)
     }
     return n;
 }
+
+int str_names_utf8(const char *s)
+{
+    size_t i;
+    size_t k;
+    int ok = 0;
+
+    for (i = 0U; (s[i] != '\0') && !ok; i++) {
+        k = 0U;
+        while ((k < 3U) && (s[i + k] != '\0') &&
+               ((char)(s[i + k] | 0x20) == "utf"[k])) {
+            k++;
+        }
+        if (k == 3U) {
+            k += (s[i + k] == '-') ? 1U : 0U;
+            ok = (s[i + k] == '8');
+        }
+    }
+    return ok;
+}

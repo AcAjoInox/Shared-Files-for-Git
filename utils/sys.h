@@ -53,6 +53,38 @@ void sys_sleep_ms(unsigned ms);
  */
 int sys_stdin_is_tty(void);
 
+/* 1 se lo standard output e' un terminale, riconosciuto come lo stdin
+ * (git shared maps: pager, colori, D-141). */
+int sys_stdout_is_tty(void);
+
+/*
+ * Prepara lo stdout alle sequenze di escape ANSI dei colori. 1 se il
+ * terminale le interpreta. Windows: nella console attiva il modo VT (e lo
+ * rimette com'era all'uscita); il terminale di Git Bash e un pager le
+ * interpretano gia'. POSIX: sempre 1.
+ */
+int sys_stdout_ansi(void);
+
+/*
+ * 1 se il terminale dello stdout mostra UTF-8. Windows: nella console, se
+ * la code page di uscita e' UTF-8; nel terminale di Git Bash, come POSIX
+ * (LC_ALL, LC_CTYPE, LANG), con UTF-8 se non ne dicono nessuna, come il
+ * runtime di msys. POSIX: se la locale e' UTF-8.
+ */
+int sys_stdout_utf8(void);
+
+/* 1 se il programma si trova: un path che esiste, o un nome nel PATH. */
+int sys_in_path(const char *prog);
+
+/*
+ * Pager (D-141): da qui lo stdout va a cmd, lanciato dalla shell del
+ * sistema (sh su POSIX, cmd.exe su Windows), che scrive sul terminale.
+ * 0 se riuscito; altrimenti lo stdout resta com'era. sys_pager_end
+ * rimette lo stdout e attende la fine del pager.
+ */
+int sys_pager_start(const char *cmd);
+void sys_pager_end(void);
+
 FILE *sys_fopen(const char *path, const char *mode);
 
 /* Crea il file per scriverlo, solo se non esiste (lock, oggetti: D-116).

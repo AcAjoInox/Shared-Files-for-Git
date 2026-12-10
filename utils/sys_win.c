@@ -115,9 +115,14 @@ void sys_sleep_ms(unsigned ms)
     Sleep((DWORD)ms);
 }
 
-int sys_stdin_is_tty(void)
+#ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+#define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+#endif
+
+/* 1 se lo handle e' la console di Windows o il terminale di Git Bash. */
+static int handle_is_tty(DWORD which)
 {
-    HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE h = GetStdHandle(which);
     DWORD mode;
     struct {
         FILE_NAME_INFO info;
@@ -142,6 +147,118 @@ int sys_stdin_is_tty(void)
     n = name.info.FileName;
     return ((wcsstr(n, L"msys-") != NULL) || (wcsstr(n, L"cygwin-") != NULL)) &&
            (wcsstr(n, L"-pty") != NULL);
+}
+
+int sys_stdin_is_tty(void)
+{
+    return handle_is_tty(STD_INPUT_HANDLE);
+}
+
+int sys_stdout_is_tty(void)
+{
+    return handle_is_tty(STD_OUTPUT_HANDLE);
+}
+
+/* Modo della console prima del VT, rimesso all'uscita. */
+static HANDLE vt_handle = NULL;
+static DWORD vt_mode = 0U;
+
+static void vt_restore(void)
+{
+    (void)fflush(stdout);
+    (void)SetConsoleMode(vt_handle, vt_mode);
+}
+
+int sys_stdout_ansi(void)
+{
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode;
+
+    if ((h == NULL) || (h == INVALID_HANDLE_VALUE)) {
+        return 0;
+    }
+    if (GetConsoleMode(h, &mode) == 0) {
+        return 1; /* terminale di Git Bash, pager, file */
+    }
+    if ((mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0U) {
+        return 1;
+    }
+    if (SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) == 0) {
+        return 0; /* console vecchia */
+    }
+    if (vt_handle == NULL) {
+        vt_handle = h;
+        vt_mode = mode;
+        (void)atexit(vt_restore);
+    }
+    return 1;
+}
+
+int sys_stdout_utf8(void)
+{
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    const char *names[] = { "LC_ALL", "LC_CTYPE", "LANG" };
+    const char *v;
+    DWORD mode;
+    size_t i;
+
+    if ((h != NULL) && (h != INVALID_HANDLE_VALUE) && (GetConsoleMode(h, &mode) != 0)) {
+        return GetConsoleOutputCP() == CP_UTF8;
+    }
+    for (i = 0U; i < (sizeof names / sizeof names[0]); i++) {
+        v = getenv(names[i]);
+        if ((v != NULL) && (v[0] != '\0')) {
+            return str_names_utf8(v);
+        }
+    }
+    return 1; /* il runtime di msys e' in C.UTF-8 */
+}
+
+int sys_in_path(const char *prog)
+{
+    wchar_t *w = win_utf8_to_wide(prog);
+    DWORD n = SearchPathW(NULL, w, L".exe", 0U, NULL, NULL);
+
+    free(w);
+    return n > 0U;
+}
+
+static FILE *pager_pipe = NULL;
+static int pager_saved = -1;
+
+int sys_pager_start(const char *cmd)
+{
+    wchar_t *w = win_utf8_to_wide(cmd);
+
+    (void)fflush(stdout);
+    pager_pipe = _wpopen(w, L"wb");
+    free(w);
+    if (pager_pipe == NULL) {
+        return -1;
+    }
+    pager_saved = _dup(_fileno(stdout));
+    if ((pager_saved < 0) || (_dup2(_fileno(pager_pipe), _fileno(stdout)) != 0)) {
+        if (pager_saved >= 0) {
+            (void)_close(pager_saved);
+            pager_saved = -1;
+        }
+        (void)_pclose(pager_pipe);
+        pager_pipe = NULL;
+        return -1;
+    }
+    return 0;
+}
+
+void sys_pager_end(void)
+{
+    if (pager_pipe != NULL) {
+        (void)fflush(stdout);
+        (void)_dup2(pager_saved, _fileno(stdout));
+        (void)_close(pager_saved);
+        (void)_pclose(pager_pipe);
+        pager_pipe = NULL;
+        pager_saved = -1;
+    }
 }
 
 FILE *sys_fopen(const char *path, const char *mode)
