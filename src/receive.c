@@ -969,9 +969,86 @@ static void decide_filter(Decide_t *d, OidList_t *cand, const Tips_t *tips,
     oidlist_free(&keep);
 }
 
+/* Versioni per comando di independent(): con oid di 64 cifre sono meno di
+ * 17000 caratteri, sotto i 32767 della riga di comando di Windows. */
+#define INDEP_CHUNK 256U
+
 /*
- * merge-base --independent T C1 C2 ...: restano le versioni che nessuna
- * altra contiene. Se T non e' tra queste, una la contiene e T avanza su
+ * merge-base --independent T C1 C2 ...: in out, una per riga, le versioni
+ * che nessuna altra contiene. La riga di comando ha un limite (su Windows
+ * 32767 caratteri, meno di 800 oid: un peer rimasto indietro di tante
+ * versioni non riceveva piu'), quindi al piu' INDEP_CHUNK versioni per
+ * comando: le rimaste di un comando entrano nel successivo con le
+ * candidate che seguono. Il risultato e' quello di un comando solo: una
+ * versione contenuta in un'altra e' contenuta anche in una delle rimaste.
+ * Fino a INDEP_CHUNK - 1 candidate e' un comando, come prima.
+ * GS_ERR_GIT anche se le rimaste da sole riempiono un comando: tante
+ * versioni da unire insieme non si confrontano.
+ */
+static eGsErr_t independent(const Oid_t *t, const OidList_t *cand, Str_t *out)
+{
+    const char *args[INDEP_CHUNK + 3U];
+    OidList_t keep = OIDLIST_INIT; /* le rimaste fin qui */
+    Str_t argbuf = STR_INIT;       /* oid esadecimali degli argomenti */
+    Str_t res = STR_INIT;
+    const char *h;
+    const char *nl;
+    char hex[OID_HEX_SIZE];
+    Oid_t in;
+    size_t next = 0U;
+    size_t na;
+    size_t k;
+    eGsErr_t err = GS_OK;
+
+    oidlist_add(&keep, t);
+    while ((err == GS_OK) && (next < cand->n)) {
+        if (keep.n >= INDEP_CHUNK) {
+            err = GS_ERR_GIT;
+            break;
+        }
+        str_reset(&argbuf);
+        for (k = 0U; k < keep.n; k++) {
+            oid_to_hex(&keep.v[k], hex);
+            str_addz(&argbuf, hex);
+        }
+        for (k = keep.n; (k < INDEP_CHUNK) && (next < cand->n); k++) {
+            oid_to_hex(&cand->v[next], hex);
+            str_addz(&argbuf, hex);
+            next++;
+        }
+        na = 0U;
+        args[na++] = "merge-base";
+        args[na++] = "--independent";
+        for (h = str_znext(&argbuf, NULL); h != NULL; h = str_znext(&argbuf, h)) {
+            args[na++] = h;
+        }
+        args[na] = NULL;
+        str_reset(&res);
+        err = git_run(args, 0U, &res);
+        keep.n = 0U;
+        for (h = str_cstr(&res); (err == GS_OK) && (*h != '\0');
+             h = (*nl == '\n') ? (nl + 1) : nl) {
+            nl = strchr(h, '\n');
+            nl = (nl != NULL) ? nl : (h + strlen(h));
+            if (oid_from_hex(&in, h, (size_t)(nl - h))) {
+                oidlist_add(&keep, &in);
+            }
+        }
+    }
+    str_reset(out);
+    for (k = 0U; (err == GS_OK) && (k < keep.n); k++) {
+        oid_to_hex(&keep.v[k], hex);
+        str_addf(out, "%s%s", (k > 0U) ? "\n" : "", hex);
+    }
+    oidlist_free(&keep);
+    str_free(&argbuf);
+    str_free(&res);
+    return err;
+}
+
+/*
+ * Tra T e le candidate restano le versioni che nessuna altra contiene
+ * (independent). Se T non e' tra queste, una la contiene e T avanza su
  * quella, in fast-forward: non per forza la prima, l'ordine e' quello di
  * arrivo (reportIdea B-47); si chiede a git per ogni rimasta tranne
  * l'ultima, che se nessun'altra la contiene e' lei. Le altre rimaste sono
@@ -981,9 +1058,7 @@ static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
                         const OidList_t *cand, const Tips_t *tips,
                         const Inbox_t *ins, OidList_t *dropped, Received_t *rv)
 {
-    const char **args = xmalloc((cand->n + 4U) * sizeof *args);
     OidList_t tops = OIDLIST_INIT;
-    Str_t argbuf = STR_INIT; /* oid esadecimali degli argomenti */
     Str_t out = STR_INIT;
     Str_t ref = STR_INIT;
     const char *h;
@@ -992,28 +1067,15 @@ static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
     Oid_t in;
     size_t k;
     size_t pick;
-    size_t na = 0U;
     eGsErr_t err = GS_OK;
 
-    args[na++] = "merge-base";
-    args[na++] = "--independent";
-    oid_to_hex(t, hex);
-    str_addz(&argbuf, hex);
-    for (k = 0U; k < cand->n; k++) {
-        oid_to_hex(&cand->v[k], hex);
-        str_addz(&argbuf, hex);
-    }
-    for (h = str_znext(&argbuf, NULL); h != NULL; h = str_znext(&argbuf, h)) {
-        args[na++] = h;
-    }
-    args[na] = NULL;
     if ((cand->n == 1U) && oidlist_has(d->desc, &cand->v[0])) {
         /* una sola candidata, che discende da T: resta lei, e git non
          * serve */
         oid_to_hex(&cand->v[0], hex);
         str_add(&out, hex);
     } else {
-        err = git_run(args, 0U, &out);
+        err = independent(t, cand, &out);
     }
     if (err != GS_OK) {
         goto exit;
@@ -1056,11 +1118,9 @@ static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
     }
 
 exit:
-    free((void *)args);
     oidlist_free(&tops);
     str_free(&ref);
     str_free(&out);
-    str_free(&argbuf);
     return err;
 }
 
