@@ -9,11 +9,23 @@
 
 #include "bounds.h"
 #include "mem.h"
+#include "merge.h"
 #include "msg.h"
 #include "signers.h"
 
 /* L'avviso della chiave che manca, una volta per comando. */
 static int warned_no_key = 0;
+
+int chain_is_ancestor(GitBatch_t *b, const Oid_t *a, const Oid_t *c)
+{
+    int res;
+
+    if (oid_eq(a, c)) {
+        return 1;
+    }
+    res = git_direct_off() ? -1 : vec_is_ancestor(b, a, c);
+    return (res >= 0) ? res : merge_is_ancestor(a, c);
+}
 
 void chain_ref(Str_t *ref, const char *id)
 {
@@ -51,7 +63,7 @@ eGsErr_t chain_commit_from(GitBatch_t *b, const char *id, const Oid_t *blob,
     /* 0. Il vettore (D-142): dai genitori e dall'asse di questa repo. */
     vector.len = 0U;
     if (id != NULL) {
-        err = vec_new(b, id, parent, parent2, &vector);
+        err = vec_new(b, id, parent, parent2, blob->len, &vector);
         if (err != GS_OK) {
             goto exit;
         }

@@ -93,27 +93,52 @@ void vec_join(Vec_t *dst, const Vec_t *src);
 
 /*
  * Vettore di una versione nuova con i genitori dati (NULL se mancano):
- * scrive il blob della voce (un processo, hash-object) e ne da' l'oid.
+ * scrive il blob della voce e ne da' l'oid (rawlen: lunghezza degli oid
+ * della repo). Senza processi se la repo ha la sua cartella objects,
+ * altrimenti un hash-object.
  * L'asse e' quello ricordato per id, o uno nuovo. Un genitore senza la
  * voce, o con una voce che non vale: GS_ERR_FORMAT. Dopo commit-tree va
  * chiamata vec_created con la versione nata.
  */
 eGsErr_t vec_new(GitBatch_t *b, const char *id, const Oid_t *p1, const Oid_t *p2,
-                 Oid_t *blob);
+                 unsigned rawlen, Oid_t *blob);
 void vec_created(const Oid_t *version);
 
 /*
  * Controllo all'ingresso: 1 se ogni versione di c che la repo non ha
  * ancora verificato porta la voce e segue la regola sui suoi genitori
  * (un solo asse avanza di 1, o nasce con la versione; gli altri sono il
- * massimo dei genitori, nello stesso ordine e con le stesse date).
+ * massimo dei genitori, nello stesso ordine e con le stesse date), e la sua
+ * coordinata non e' gia' di un'altra versione di t (una coordinata indica
+ * una versione sola: senza, "contiene" non si leggerebbe dai vettori).
  * t: una versione gia' della catena, da cui la visita non scende (NULL o
  * vuota: tutta la storia di c, per una catena appena scaricata). Per
  * induzione le versioni sotto t sono gia' verificate.
+ * known_new: 1 se chi chiama sa che c non e' una versione di t. Con 0, se
+ * la coordinata di c e' gia' in t la risposta e' 1 senza che c diventi
+ * verificata: o e' una versione di t, o chi chiama la ritrovera' tra le
+ * versioni nuove e richiamera' con 1.
  * Domande al cat-file e letture dal lettore aperto; un processo
  * (rev-list) solo se c non sta poco sopra t. Al piu' GS_SCAN_MAX versioni.
  */
-int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c);
+int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c, int known_new);
+
+/*
+ * La versione v e' della catena locale (la sua punta, o una versione che
+ * chi chiama sa esserne parte): il suo vettore e' verificato per
+ * induzione. vec_check lo dice da se' per le versioni che fa passare.
+ */
+void vec_trust(const Oid_t *v);
+
+/*
+ * "a e' antenata di c (o la stessa)?" dai due vettori, senza leggere la
+ * storia: 1 se ogni componente di a e' al piu' quella di c, 0 altrimenti.
+ * Vale quanto il grafo solo tra versioni verificate (vec_trust, vec_check)
+ * e perche' all'ingresso una coordinata non entra due volte: -1 se una
+ * delle due non lo e', o non ha una voce valida, e allora risponde il
+ * grafo. Due domande al cat-file e due letture, nessun processo.
+ */
+int vec_is_ancestor(GitBatch_t *b, const Oid_t *a, const Oid_t *c);
 
 /*
  * La versione v e' entrata nella catena di id, o e' uscita dalla repo

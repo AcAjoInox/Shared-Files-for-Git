@@ -267,9 +267,9 @@ static void print_creator(const SharedEntry_t *e, GitBatch_t *b,
         rel = MSG_CREATOR_UNSEEN;
     } else if (oid_eq(seen, &t)) {
         rel = MSG_CREATOR_SAME;
-    } else if ((t.len > 0U) && merge_is_ancestor(seen, &t)) {
+    } else if ((t.len > 0U) && chain_is_ancestor(b, seen, &t)) {
         rel = MSG_CREATOR_AHEAD;
-    } else if ((t.len > 0U) && merge_is_ancestor(&t, seen)) {
+    } else if ((t.len > 0U) && chain_is_ancestor(b, &t, seen)) {
         rel = MSG_CREATOR_BEHIND;
     } else {
         rel = MSG_CREATOR_DIVERGED;

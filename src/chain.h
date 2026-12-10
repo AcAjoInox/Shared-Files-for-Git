@@ -16,6 +16,13 @@
 #include "str.h"
 #include "vector.h"
 
+/*
+ * 1 se la versione a e' antenata di c, o la stessa. Dai vettori (D-142),
+ * senza processi, se le due versioni sono verificate; altrimenti dal grafo
+ * (merge_is_ancestor, un processo).
+ */
+int chain_is_ancestor(GitBatch_t *b, const Oid_t *a, const Oid_t *c);
+
 /* "refs/shared/<id>" in ref (che viene prima svuotata). */
 void chain_ref(Str_t *ref, const char *id);
 

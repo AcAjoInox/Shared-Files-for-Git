@@ -274,7 +274,7 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
         goto exit;
     }
     /* D-142: ogni vettore della catena scaricata, dalla prima versione. */
-    if (!vec_check(b, NULL, &tip)) {
+    if (!vec_check(b, NULL, &tip, 0)) {
         msg_error(MSG_ERR_BAD_VECTOR, url, id);
         str_reset(&creator);
         str_addz(&creator, str_cstr(&ref));
@@ -301,7 +301,7 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
                 (void)git_delete_refs(&out);
                 goto exit;
             }
-            if (!vec_check(b, NULL, &tip)) { /* D-142 */
+            if (!vec_check(b, NULL, &tip, 0)) { /* D-142 */
                 msg_error(MSG_ERR_BAD_VECTOR, str_cstr(&creator), id);
                 str_reset(&out);
                 str_addz(&out, str_cstr(&ref));
@@ -458,7 +458,7 @@ static int named_source(Repo_t *r, GitBatch_t *b, const char *arg,
         msg_error(MSG_ERR_NOT_FAMILY, url, hit->id);
         goto exit;
     }
-    if (!vec_check(b, NULL, &hit->tip)) { /* D-142 */
+    if (!vec_check(b, NULL, &hit->tip, 0)) { /* D-142 */
         msg_error(MSG_ERR_BAD_VECTOR, url, hit->id);
         goto exit;
     }
@@ -1043,7 +1043,7 @@ int cmd_link(int argc, char **argv)
 
         peers_incoming_ref(&text, str_cstr(&id), 0U);
         if ((git_batch_query(&batch, str_cstr(&text), &peer_tip) != GIT_OBJ_COMMIT) ||
-            !vec_check(&batch, NULL, &peer_tip)) {
+            !vec_check(&batch, NULL, &peer_tip, 0)) {
             msg_error(MSG_ERR_BAD_VECTOR, str_cstr(&src.top), str_cstr(&id));
             goto exit;
         }

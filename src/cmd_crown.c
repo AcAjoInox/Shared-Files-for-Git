@@ -307,7 +307,7 @@ static int follow(Crown_t *c, const char *seen_url, const Oid_t *u, const Auth_t
         msg_error(MSG_ERR_CHAIN, str_cstr(&c->e->name));
         goto exit;
     }
-    if (!oid_eq(u, &c->t) && merge_is_ancestor(u, &c->t)) {
+    if (!oid_eq(u, &c->t) && chain_is_ancestor(c->b, u, &c->t)) {
         /* T piu' avanti: le versioni fatte qui passano all'autorita'
          * seguita. L'autorita' cambia subito; il contenuto resta una
          * proposta finche' push non riesce. */
@@ -381,7 +381,7 @@ static int install(Crown_t *c, const char *url, const Oid_t *u)
     /* Genitori: T e, se l'URL ha versioni che T non contiene, la sua
      * punta. Il loro contenuto si perde: l'avviso lo dice. */
     oid_to_hex(&c->t, ht);
-    if ((u->len > 0U) && !merge_is_ancestor(u, &c->t)) {
+    if ((u->len > 0U) && !chain_is_ancestor(c->b, u, &c->t)) {
         p2 = u;
         oid_to_hex(u, hu);
         rl[2] = hu;
@@ -523,7 +523,7 @@ static int remote_side(Crown_t *c, const char *url, Oid_t *u, Auth_t *au)
         msg_error(MSG_ERR_CROWN_OTHER_CREATOR, str_cstr(&c->e->path), url,
                   str_cstr(&au->creator));
         res = -1;
-    } else if (!vec_check(c->b, &c->t, u)) {
+    } else if (!vec_check(c->b, &c->t, u, 0)) {
         /* D-142: i vettori delle versioni che T non ha */
         msg_error(MSG_ERR_BAD_VECTOR, url, c->e->id);
         res = -1;
@@ -811,7 +811,7 @@ static int visit_one(Crown_t *c, const char *url, const Auth_t *ta,
     }
     if ((c->batch_ok == 0) || (u.len == 0U) ||
         (auth_of(c->b, &u, &au, NULL) != GS_OK) || !auth_creator_same(ta, &au) ||
-        merge_is_ancestor(&u, &c->t) || !same_family(c, &u)) {
+        chain_is_ancestor(c->b, &u, &c->t) || !same_family(c, &u)) {
         goto exit; /* D-130: anche un'altra nascita e' un altro file */
     }
     to = auth_authority(&au);

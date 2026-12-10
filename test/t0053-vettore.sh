@@ -294,4 +294,26 @@ run git shared status
 expect_eq "ingresso: vettore giusto, T avanza" "$(tip)" "$VG"
 expect_no_out "ingresso: vettore giusto, nessuna nota" "invalid version vector"
 
+# --- una coordinata indica una versione sola -------------------------------------
+# X1 e X2 nascono dallo stesso genitore e dichiarano lo stesso passo
+# sull'asse di M (una repo copiata, o un asse usurpato). Ognuna da sola
+# segue la regola; la seconda che arriva ha una coordinata che T contiene
+# gia' in un'altra versione, e non entra.
+AX=$TM
+TM=$VG
+X1=$(hand "$AX 2 5\n$VG 1 0\n" x1)
+X2=$(hand "$AX 2 6\n$VG 1 0\n" x2)
+announce "$X1"
+GIT_TRACE="$TRASH/trace-ff" git shared status >/dev/null 2>&1
+expect_eq "coordinata: la prima entra" "$(tip)" "$X1"
+expect_eq "avanti dal vettore: nessun merge-base" \
+	"$(grep -c 'merge-base' "$TRASH/trace-ff")" "0"
+announce "$X2"
+run git shared status
+expect_eq "coordinata gia' usata da un'altra versione: T non avanza" "$(tip)" "$X1"
+expect_out "coordinata gia' usata: status lo dice" \
+	"has an invalid version vector: not taken"
+expect_eq "coordinata gia' usata: niente da unire" \
+	"$(git shared status 2>/dev/null | grep -c 'merge')" "0"
+
 done_testing

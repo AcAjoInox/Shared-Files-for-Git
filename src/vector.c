@@ -11,7 +11,9 @@
 
 #include "bounds.h"
 #include "mem.h"
+#include "fastpeer.h"
 #include "proc.h"
+#include "sha.h"
 #include "sys.h"
 
 /* Riga piu' lunga: nome (un oid), contatore e data di 10 cifre, due spazi
@@ -349,14 +351,52 @@ static void vec_text(const Vec_t *v, const VecAxis_t *mine, int founding, Str_t 
     }
 }
 
-static eGsErr_t blob_write(const Str_t *text, Oid_t *blob)
+/*
+ * Scrive il blob come oggetto sciolto, senza processi, se la cartella .git
+ * ha la sua cartella objects e git non ne usa un'altra (come la ricezione
+ * senza fetch). rawlen: lunghezza degli oid della repo. 1 se scritto.
+ */
+static int blob_write_direct(const Str_t *text, unsigned rawlen, Oid_t *blob)
+{
+    Str_t dir = STR_INIT;
+    Str_t hdr = STR_INIT;
+    Sha_t sha;
+    char *env = sys_getenv("GIT_OBJECT_DIRECTORY");
+    int ok = (env == NULL) && (s_git_dir.len > 0U) && !git_direct_off() &&
+             ((rawlen == SHA1_LEN) || (rawlen == SHA256_LEN));
+
+    free(env);
+    if (ok) {
+        str_addf(&dir, "%s/objects", str_cstr(&s_git_dir));
+        ok = sys_is_dir(str_cstr(&dir));
+    }
+    if (ok) {
+        str_addf(&hdr, "blob %lu", (unsigned long)text->len);
+        sha_init(&sha, rawlen);
+        sha_update(&sha, str_cstr(&hdr), hdr.len + 1U); /* con lo '\0' */
+        sha_update(&sha, str_cstr(text), text->len);
+        sha_final(&sha, blob->raw);
+        blob->len = (uint8_t)rawlen;
+        ok = fp_obj_write(str_cstr(&s_git_dir), "blob", blob, text);
+    }
+    str_free(&hdr);
+    str_free(&dir);
+    return ok;
+}
+
+static eGsErr_t blob_write(const Str_t *text, unsigned rawlen, Oid_t *blob)
 {
     static const char *const args[] = { "hash-object", "-w", "--stdin", NULL };
     Str_t out = STR_INIT;
     Proc_t proc;
     int code = 0;
-    eGsErr_t err = git_start(&proc, args, PROC_STDIN_PIPE);
+    eGsErr_t err;
 
+    if (blob_write_direct(text, rawlen, blob)) {
+        return GS_OK;
+    }
+    blob->len = 0U;
+    err = git_start(&proc, args, PROC_STDIN_PIPE);
     if (err != GS_OK) {
         return err;
     }
@@ -376,7 +416,7 @@ static eGsErr_t blob_write(const Str_t *text, Oid_t *blob)
 }
 
 eGsErr_t vec_new(GitBatch_t *b, const char *id, const Oid_t *p1, const Oid_t *p2,
-                 Oid_t *blob)
+                 unsigned rawlen, Oid_t *blob)
 {
     static const Oid_t none = { 0U, { 0U } };
     Vec_t v = VEC_INIT;
@@ -423,7 +463,7 @@ eGsErr_t vec_new(GitBatch_t *b, const char *id, const Oid_t *p1, const Oid_t *p2
         founding = 1;
     }
     vec_text(&v, mine, founding, &text);
-    err = blob_write(&text, blob);
+    err = blob_write(&text, rawlen, blob);
     if ((err == GS_OK) && (strlen(id) <= GS_ID_HEX_LEN)) {
         s_pending.valid = 1;
         (void)strcpy(s_pending.id, id);
@@ -450,11 +490,12 @@ static OidList_t s_checked = OIDLIST_INIT;
 
 /* 1 se got, il vettore della versione v, e' quello dei genitori (exp, gia'
  * unito) con un passo solo: un asse avanza di 1, o nasce con v. */
-static int step_ok(const Vec_t *got, const Vec_t *exp, const Oid_t *v)
+static int step_ok(const Vec_t *got, const Vec_t *exp, const Oid_t *v, size_t *axis)
 {
     size_t i;
     size_t steps = 0U;
 
+    *axis = exp->n; /* l'asse che avanza: quello nuovo, se non un altro */
     if ((got->n != exp->n) && (got->n != (exp->n + 1U))) {
         return 0;
     }
@@ -468,6 +509,7 @@ static int step_ok(const Vec_t *got, const Vec_t *exp, const Oid_t *v)
             }
         } else if ((got->v[i].n == (exp->v[i].n + 1UL)) && (got->n == exp->n)) {
             steps++;
+            *axis = i;
         } else {
             return 0;
         }
@@ -529,7 +571,38 @@ static int new_versions(const Oid_t *t, const Oid_t *c, OidList_t *out)
     return ok;
 }
 
-int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c)
+void vec_trust(const Oid_t *v)
+{
+    if ((v->len > 0U) && !oidlist_has(&s_checked, v)) {
+        oidlist_add(&s_checked, v);
+    }
+}
+
+int vec_is_ancestor(GitBatch_t *b, const Oid_t *a, const Oid_t *c)
+{
+    Vec_t va = VEC_INIT;
+    Vec_t vc = VEC_INIT;
+    size_t i;
+    int has_a = 0;
+    int has_c = 0;
+    int res = -1;
+
+    if (oidlist_has(&s_checked, a) && oidlist_has(&s_checked, c) &&
+        (vec_of(b, a, &va, &has_a) == GS_OK) && (has_a != 0) &&
+        (vec_of(b, c, &vc, &has_c) == GS_OK) && (has_c != 0)) {
+        res = 1;
+        for (i = 0U; (res == 1) && (i < va.n); i++) {
+            if (va.v[i].n > vec_get(&vc, &va.v[i].axis)) {
+                res = 0;
+            }
+        }
+    }
+    vec_free(&vc);
+    vec_free(&va);
+    return res;
+}
+
+int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c, int known_new)
 {
     const int with_t = (t != NULL) && (t->len > 0U);
     OidList_t stack = OIDLIST_INIT;
@@ -538,14 +611,20 @@ int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c)
     Vec_t got = VEC_INIT;
     Vec_t exp = VEC_INIT;
     Vec_t exp2 = VEC_INIT;
+    Vec_t vt = VEC_INIT; /* il vettore di t */
     Oid_t v;
     Oid_t p[2];
     unsigned k;
     size_t i;
+    size_t ax = 0U;
     int limited = 0;
+    int deferred = 0;
     int has = 0;
     int ok = 1;
 
+    if (with_t) {
+        ok = (vec_of(b, t, &vt, &has) == GS_OK) && (has != 0);
+    }
     oidlist_add(&stack, c);
     while (ok && (stack.n > 0U)) {
         v = stack.v[--stack.n];
@@ -574,7 +653,28 @@ int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c)
                 vec_join(&exp, &exp2);
             }
         }
-        ok = ok && step_ok(&got, &exp, &v);
+        ok = ok && step_ok(&got, &exp, &v, &ax);
+        /* La coordinata di v (asse, contatore) e' gia' in t: o v e' una
+         * versione di t, e allora e' gia' verificata e la visita si ferma,
+         * oppure e' un'altra versione con la stessa coordinata (una repo
+         * copiata, un asse usurpato) e non entra. Lo dice git, una volta. */
+        if (ok && with_t && (got.v[ax].n <= vec_get(&vt, &got.v[ax].axis))) {
+            if (oid_eq(&v, c) && (limited == 0)) {
+                /* c stessa: chi chiama sa gia' che non e' di t (un'altra
+                 * versione con quella coordinata), oppure lo sapra' dal
+                 * confronto che fa comunque: qui nessun processo, e c non
+                 * diventa verificata */
+                ok = (known_new == 0);
+                deferred = 1;
+                continue;
+            }
+            if (limited == 0) {
+                ok = new_versions(t, c, &news);
+                limited = 1;
+            }
+            ok = ok && !oidlist_has(&news, &v);
+            continue;
+        }
         if (ok) {
             oidlist_add(&done, &v);
             for (k = 0U; k < 2U; k++) {
@@ -587,6 +687,10 @@ int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c)
     for (i = 0U; ok && (i < done.n); i++) {
         oidlist_add(&s_checked, &done.v[i]);
     }
+    if (ok && (deferred == 0)) {
+        vec_trust(c); /* nuova e verificata, o gia' una versione di t */
+    }
+    vec_free(&vt);
     vec_free(&exp2);
     vec_free(&exp);
     vec_free(&got);

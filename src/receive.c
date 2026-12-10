@@ -537,6 +537,7 @@ static void decide_init(Decide_t *d, const SharedEntry_t *e, GitBatch_t *b,
     d->b = b;
     d->desc = desc;
     d->t = *t;
+    vec_trust(t); /* la punta della catena locale: gia' verificata (D-142) */
     d->ta = empty;
     auth_blobs(b, t, &d->tb);
     /* Voci di T non valide: come senza creatore (D-107). */
@@ -558,7 +559,7 @@ static const OidList_t no_desc = OIDLIST_INIT;
  * visto. */
 static int descends(const Decide_t *d, const Oid_t *c)
 {
-    return oidlist_has(d->desc, c) || merge_is_ancestor(&d->t, c);
+    return oidlist_has(d->desc, c) || chain_is_ancestor(d->b, &d->t, c);
 }
 
 /* La nascita e T della famiglia, al primo bisogno. */
@@ -605,12 +606,12 @@ static int tainted(Decide_t *d, const Oid_t *c)
         d->unsig_loaded = 1;
         /* T la contiene: l'utente l'ha accettata, e' storia fidata */
         if (!oid_from_hex(&d->unsig, e->unsigned_v, strlen(e->unsigned_v)) ||
-            merge_is_ancestor(&d->unsig, &d->t)) {
+            chain_is_ancestor(d->b, &d->unsig, &d->t)) {
             d->unsig.len = 0U;
         }
     }
     return (d->unsig.len > 0U) &&
-           (oid_eq(&d->unsig, c) || merge_is_ancestor(&d->unsig, c));
+           (oid_eq(&d->unsig, c) || chain_is_ancestor(d->b, &d->unsig, c));
 }
 
 static void decide_free(Decide_t *d)
@@ -916,6 +917,14 @@ static void decide_filter(Decide_t *d, OidList_t *cand, const Tips_t *tips,
     eCand_t res;
 
     for (k = 0U; k < cand->n; k++) {
+        /* D-142: prima di ogni altra domanda il vettore della versione, e
+         * di quelle nuove che porta con se', si verifica sui genitori. Da
+         * qui le domande sulla storia si leggono dai vettori. */
+        if (!oid_eq(&cand->v[k], &d->t) && !vec_check(d->b, &d->t, &cand->v[k], 0)) {
+            oidlist_add(dropped, &cand->v[k]);
+            vector_note(rv, &cand->v[k], source_of(&cand->v[k], tips, in));
+            continue;
+        }
         res = judge(d, &cand->v[k], &ca, &with_creator, &repl, &gone, &accepted);
         /* D-133: una versione non firmata da una chiave ammessa non e'
          * candidata, salvo un cambio di autorita' che l'utente ha accettato
@@ -1098,9 +1107,10 @@ static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
          * si controllano; T e' della famiglia per ipotesi. */
         if (!oid_from_hex(&in, h, (size_t)(nl - h))) {
             in.len = 0U; /* riga non valida */
-        } else if (!oid_eq(&in, t) && !vec_check(d->b, t, &in)) {
-            /* D-142: il vettore di ogni versione nuova si verifica sui
-             * genitori prima che T possa arrivarci o unirla */
+        } else if (!oid_eq(&in, t) && !vec_check(d->b, t, &in, 1)) {
+            /* D-142: qui la versione e' nuova di sicuro (nessun'altra la
+             * contiene): se la sua coordinata e' gia' in T, e' di un'altra
+             * versione, e non entra */
             oidlist_add(dropped, &in);
             vector_note(rv, &in, source_of(&in, tips, ins));
         } else if (oid_eq(&in, t) || family_ok(d, &in)) {
@@ -1115,7 +1125,7 @@ static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
     if ((tops.n > 0U) && !oidlist_has(&tops, t)) {
         pick = tops.n;
         for (k = 0U; (k < tops.n) && (pick == tops.n); k++) {
-            if (((k + 1U) == tops.n) || merge_is_ancestor(t, &tops.v[k])) {
+            if (((k + 1U) == tops.n) || chain_is_ancestor(d->b, t, &tops.v[k])) {
                 pick = k;
             }
         }
@@ -1303,7 +1313,7 @@ eGsErr_t receive_restore_chain(const SharedEntry_t *e, GitBatch_t *b, Oid_t *t)
             }
         }
     }
-    if ((found != 0) && !vec_check(b, NULL, &tip)) {
+    if ((found != 0) && !vec_check(b, NULL, &tip, 0)) {
         msg_error(MSG_ERR_BAD_VECTOR, str_cstr(&src), e->id); /* D-142 */
         found = 0;
     }
@@ -1554,7 +1564,7 @@ eGsErr_t receive_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
             add_once(&rv->to_merge, who);
         } else if (oid_eq(&in.oids.v[k], &t) ||
                    ((rv->heads.n == 0U) && (held.n == 0U)) ||
-                   merge_is_ancestor(&in.oids.v[k], &t)) {
+                   chain_is_ancestor(b, &in.oids.v[k], &t)) {
             /* senza versioni da unire ne' da decidere ogni candidata e'
              * in T */
             inbox_drop(r, e->id, &in.oids.v[k]);
@@ -1692,9 +1702,9 @@ eGsErr_t receive_peek(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
         have = have_commit(b, &in.oids.v[k]);
         if (oid_eq(&in.oids.v[k], &t) || is_auth_change(rv, &in.oids.v[k])) {
             /* T stessa (l'avviso si cancellerebbe), o la riga auth-change */
-        } else if (have && merge_is_ancestor(&t, &in.oids.v[k])) {
+        } else if (have && chain_is_ancestor(b, &t, &in.oids.v[k])) {
             add_once(&rv->missing, who); /* la ricezione farebbe avanzare T */
-        } else if (have && merge_is_ancestor(&in.oids.v[k], &t)) {
+        } else if (have && chain_is_ancestor(b, &in.oids.v[k], &t)) {
             /* gia' contenuta in T */
         } else if (have) {
             add_once(&rv->to_merge, who);
