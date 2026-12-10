@@ -740,3 +740,93 @@ void vec_landed(GitBatch_t *b, const char *id, const Oid_t *v)
     }
     vec_free(&got);
 }
+
+/* ---- confronto tra due vettori (D-143, REQ-F-039) -----------------------
+ * Solo sui vettori dati: niente git, niente processi, niente stato. */
+
+/* 1 se ogni componente di a e' al piu' quella di b. */
+static int vec_le(const Vec_t *a, const Vec_t *b)
+{
+    size_t i;
+    int le = 1;
+
+    for (i = 0U; (le != 0) && (i < a->n); i++) {
+        if (a->v[i].n > vec_get(b, &a->v[i].axis)) {
+            le = 0;
+        }
+    }
+    return le;
+}
+
+eVecRel_t vec_cmp(const Vec_t *a, const Vec_t *b)
+{
+    int ab = vec_le(a, b);
+    int ba = vec_le(b, a);
+    eVecRel_t rel;
+
+    if ((ab != 0) && (ba != 0)) {
+        rel = VEC_EQUAL;
+    } else if (ab != 0) {
+        rel = VEC_BEFORE;
+    } else if (ba != 0) {
+        rel = VEC_AFTER;
+    } else {
+        rel = VEC_DIVERGED;
+    }
+    return rel;
+}
+
+void vec_meet(Vec_t *dst, const Vec_t *src)
+{
+    size_t i;
+    size_t kept = 0U;
+
+    for (i = 0U; i < dst->n; i++) {
+        VecAxis_t d = dst->v[i];
+        const VecAxis_t *s = vec_find(src, &d.axis);
+
+        if (s != NULL) {
+            if ((s->n < d.n) || ((s->n == d.n) && (s->at < d.at))) {
+                d.n = s->n;
+                d.at = s->at;
+            }
+            dst->v[kept] = d;
+            kept++;
+        }
+    }
+    dst->n = kept;
+}
+
+unsigned long vec_ahead(const Vec_t *a, const Vec_t *b, Vec_t *out)
+{
+    unsigned long sum = 0UL;
+    size_t i;
+
+    if (out != NULL) {
+        out->n = 0U;
+    }
+    for (i = 0U; i < a->n; i++) {
+        unsigned long have = vec_get(b, &a->v[i].axis);
+
+        if (a->v[i].n > have) {
+            unsigned long d = a->v[i].n - have;
+
+            sum = (d > (ULONG_MAX - sum)) ? ULONG_MAX : (sum + d);
+            if (out != NULL) {
+                (void)vec_add(out, &a->v[i].axis, d, a->v[i].at);
+            }
+        }
+    }
+    return sum;
+}
+
+unsigned long vec_total(const Vec_t *v)
+{
+    unsigned long sum = 0UL;
+    size_t i;
+
+    for (i = 0U; i < v->n; i++) {
+        sum = (v->v[i].n > (ULONG_MAX - sum)) ? ULONG_MAX : (sum + v->v[i].n);
+    }
+    return sum;
+}

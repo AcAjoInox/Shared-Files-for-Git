@@ -38,6 +38,7 @@ typedef struct {
 
 static const CmdDef_t commands[] = {
     { "branch", cmd_branch, MSG_USAGE_BRANCH, 0 },
+    { "compare", cmd_compare, MSG_USAGE_COMPARE, 0 },
     { "crown", cmd_crown, MSG_USAGE_CROWN, 0 },
     { "help", cmd_help, MSG_USAGE_HELP, 0 },
     /* interno: lo chiamano gli hook */

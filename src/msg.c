@@ -17,6 +17,7 @@ static const char *const msg_en[] = {
         "    mv        rename a shared file\n"
         "    status    show the shared files of this repository\n"
         "    log       show the versions of a shared file\n"
+        "    compare   compare two versions of a shared file\n"
         "    publish   send new versions to the peers\n"
         "    update    get the new versions and apply them\n"
         "    push      send the published versions to the creator (remote)\n"
@@ -859,7 +860,7 @@ static const char *const msg_en[] = {
     [MSG_ERR_LOG_NONE] = "no shared file here",
     [MSG_ERR_LOG_WHICH] =
         "more than one shared file: say which one, "
-        "for example 'git shared log <path>'",
+        "for example 'git shared %s <path>'",
     [MSG_ERR_LOG_NO_CHAIN] =
         "%s: the version chain is missing: run 'git shared status'",
     [MSG_LOG_LATEST] = "latest",
@@ -1046,6 +1047,38 @@ static const char *const msg_en[] = {
     [MSG_CROWN_NOTICE_UNSIGNED] =
         "    This authority change is NOT signed by an admitted key.",
     [MSG_LOG_SIGNERS] = "signers changed",
+
+    [MSG_USAGE_COMPARE] =
+        "usage: git shared compare [--porcelain] [-z] [<path>]\n"
+        "                          [<version> [<version>]]\n"
+        "\n"
+        "Compare two versions of a shared file: which one contains the\n"
+        "other, what each has more, how much history they share.\n"
+        "\n"
+        "    <version>     a short name shown by 'git shared log', or\n"
+        "                  latest, authority, base. None: base and latest;\n"
+        "                  one: that version and latest\n"
+        "    --porcelain   stable output for scripts, one line per fact\n"
+        "    -z            like --porcelain, each line ending with NUL\n",
+    [MSG_ERR_COMPARE_NO_AUTHORITY] =
+        "%s: no version seen on the authority yet",
+    [MSG_ERR_COMPARE_NO_BASE] =
+        "%s: the file has no base on this branch",
+    [MSG_ERR_COMPARE_NOT_VERSION] = "'%s' is not a version of %s",
+    [MSG_COMPARE_HEAD] = "%s: %s and %s",
+    [MSG_COMPARE_SAME] = "  the same version",
+    [MSG_COMPARE_FORKED] =
+        "  the same coordinates in two different versions: a copied\n"
+        "  repository, or a forged version vector",
+    [MSG_COMPARE_DIVERGED] = "  diverged",
+    [MSG_COMPARE_CONTAINS] = "  %s contains %s",
+    [MSG_COMPARE_COMMON] = "  common history: %lu %s, until %s (declared date)",
+    [MSG_COMPARE_ONLY] = "  only in %s: %lu %s",
+    [MSG_COMPARE_KINSHIP] = "  kinship: %u%%",
+    [MSG_COMPARE_UNVERIFIED] =
+        "  %s is not in the local chain: its version vector is not verified",
+    [MSG_COMPARE_VERSION] = "version",
+    [MSG_COMPARE_VERSIONS] = "versions",
 };
 
 _Static_assert(sizeof msg_en / sizeof msg_en[0] == MSG_COUNT,

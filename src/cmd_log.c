@@ -45,53 +45,6 @@ typedef struct {
     int eol;
 } LogCtx_t;
 
-/* Base del branch (state_base, D-137): la versione da cui parte il file in
- * HEAD. Solo per un file dichiarato su questo branch e presente in HEAD. */
-static eGsErr_t find_base(const Repo_t *r, GitBatch_t *b, LogCtx_t *c)
-{
-    const SharedEntry_t *e = c->e;
-    OidList_t blobs = OIDLIST_INIT;
-    OidList_t commits = OIDLIST_INIT;
-    Str_t name = STR_INIT;
-    char tip_hex[OID_HEX_SIZE];
-    Oid_t h;
-    Oid_t tip;
-    size_t base = 0U;
-    int found = 0;
-    eBaseProblem_t problem = BASE_OK;
-    eGsErr_t err = GS_OK;
-
-    c->base.len = 0U;
-    c->base_changed = 0;
-    if (!e->in_gitshared || !e->valid) {
-        goto exit;
-    }
-    str_addf(&name, "HEAD:%s", str_cstr(&e->path));
-    if (git_batch_blob(b, str_cstr(&name), &h) == 0) {
-        goto exit; /* file non in HEAD: nessuna base */
-    }
-    chain_ref(&name, e->id);
-    err = chain_versions_ref(b, str_cstr(&name), &blobs, &commits);
-    if ((err == GS_OK) && (blobs.n > 0U) &&
-        (git_batch_query(b, str_cstr(&name), &tip) == GIT_OBJ_COMMIT)) {
-        /* D-137: la base scritta in .gitshared; stesso ordine di commits */
-        oid_to_hex(&tip, tip_hex);
-        err = state_base(r, e, b, tip_hex, &h, &blobs, &base, &found, &problem,
-                         NULL);
-        found = found && (problem == BASE_OK) && (base < commits.n);
-    }
-    if ((err == GS_OK) && (found != 0)) {
-        c->base = commits.v[base];
-        c->base_changed = !oid_eq(&h, &blobs.v[base]);
-    }
-
-exit:
-    oidlist_free(&blobs);
-    oidlist_free(&commits);
-    str_free(&name);
-    return err;
-}
-
 /* Voci della versione v e del suo primo genitore p (p NULL: prima
  * versione). Cambi di creatore, di autorita' (crown, crown --restore) e
  * di eredi. Voci non valide: nessun cambio da dire. */
@@ -396,50 +349,6 @@ static int run_log(const LogCtx_t *c, GitBatch_t *b, const char *ref,
     return rc;
 }
 
-/* Il file da mostrare: il path (relativo alla cartella corrente) o l'id;
- * senza argomento l'unico file collegato. NULL con l'errore stampato. */
-static const SharedEntry_t *pick(Repo_t *r, const char *arg)
-{
-    Str_t full = STR_INIT;
-    SharedEntry_t *e = NULL;
-    size_t i;
-    size_t n = 0U;
-
-    if (arg != NULL) {
-        if (cmd_repo_path(r, arg, &full)) {
-            e = repo_find_path(r, str_cstr(&full));
-        }
-        if (e == NULL) {
-            e = repo_find_id(r, arg);
-        }
-        if ((e == NULL) || (e->in_gitshared && !e->valid)) {
-            msg_error(MSG_ERR_NOT_SHARED_PATH, arg);
-            e = NULL;
-        }
-    } else {
-        for (i = 0U; i < r->n; i++) {
-            if (r->v[i].in_config && (r->v[i].id[0] != '\0')) {
-                e = &r->v[i];
-                n++;
-            }
-        }
-        if (n == 0U) {
-            msg_error(MSG_ERR_LOG_NONE);
-        } else if (n > 1U) {
-            msg_error(MSG_ERR_LOG_WHICH);
-            e = NULL;
-        } else {
-            /* l'unico */
-        }
-    }
-    if ((e != NULL) && !e->in_config) {
-        msg_error(MSG_ERR_NOT_LINKED, e->in_gitshared ? str_cstr(&e->path) : arg);
-        e = NULL;
-    }
-    str_free(&full);
-    return e;
-}
-
 int cmd_log(int argc, char **argv)
 {
     Repo_t repo = REPO_INIT;
@@ -507,7 +416,7 @@ int cmd_log(int argc, char **argv)
         msg_error(MSG_ERR_PENDING);
         rc = GS_EXIT_ERROR; /* si mostra comunque il log */
     }
-    c.e = pick(&repo, arg);
+    c.e = cmd_pick_file(&repo, arg, "log");
     if (c.e == NULL) {
         rc = GS_EXIT_ERROR;
         goto exit;
@@ -529,7 +438,7 @@ int cmd_log(int argc, char **argv)
     /* AB-08: il segno "authority" solo sulla versione vista sull'autorita'
      * di T, con la regola di status (D-112): la ricezione l'ha calcolata. */
     c.auth_tip = rv.auth_tip;
-    if (find_base(&repo, &batch, &c) != GS_OK) {
+    if (cmd_branch_base(&repo, c.e, &batch, &c.base, &c.base_changed) != GS_OK) {
         c.base.len = 0U; /* solo un segno in meno */
     }
     if (c.porcelain != 0) {

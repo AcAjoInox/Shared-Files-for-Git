@@ -149,4 +149,32 @@ int vec_is_ancestor(GitBatch_t *b, const Oid_t *a, const Oid_t *c);
  */
 void vec_landed(GitBatch_t *b, const char *id, const Oid_t *v);
 
+/* ---- Confronto tra due vettori (D-143, REQ-F-039) -----------------------
+ * Solo sui vettori dati: niente git, niente processi, niente stato. Valgono
+ * quanto il grafo se i due vettori sono verificati (vec_check, vec_trust);
+ * altrimenti servono solo per mostrare. */
+
+typedef enum {
+    VEC_EQUAL = 0, /* stesse componenti (le date non contano) */
+    VEC_BEFORE,    /* a e' antenata di b: ogni componente al piu' la sua */
+    VEC_AFTER,     /* a discende da b */
+    VEC_DIVERGED   /* ognuno ha qualcosa che l'altro non ha */
+} eVecRel_t;
+
+eVecRel_t vec_cmp(const Vec_t *a, const Vec_t *b);
+
+/* dst = minimo per componente di dst e src, nell'ordine degli assi di dst;
+ * un asse che src non ha esce da dst. Su un asse vale la data di chi ha il
+ * contatore piu' basso; a parita' di contatore la data piu' bassa. */
+void vec_meet(Vec_t *dst, const Vec_t *src);
+
+/* Quante versioni a ha e b no: la somma, e in out (se non e' NULL; viene
+ * svuotato prima) una componente per ogni asse su cui a ha di piu', con la
+ * differenza e la data di a, nell'ordine degli assi di a. La somma si
+ * ferma a ULONG_MAX. */
+unsigned long vec_ahead(const Vec_t *a, const Vec_t *b, Vec_t *out);
+
+/* Somma dei contatori; si ferma a ULONG_MAX. */
+unsigned long vec_total(const Vec_t *v);
+
 #endif /* GS_VECTOR_H */

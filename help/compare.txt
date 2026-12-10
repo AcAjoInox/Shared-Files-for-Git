@@ -1,0 +1,97 @@
+GIT-SHARED-COMPARE(1)
+
+NAME
+    git shared compare - compare two versions of a shared file
+
+SYNOPSIS
+    git shared compare [--porcelain] [-z] [<path>] [<version> [<version>]]
+
+DESCRIPTION
+    Compares two versions of a shared file and says how they are
+    related, without reading the history between them: each version
+    carries its coordinates (for every repository that wrote the file,
+    how many of its versions are among the ancestors), and the answer
+    comes from the two sets of coordinates alone.
+
+    Without <path>, the only shared file of this repository; <path> can
+    also be the ID. If the first argument names a shared file it is the
+    file, otherwise it is a version.
+
+    A <version> is the short name shown by 'git shared log', or one of:
+
+    latest                the latest version here
+    authority             the last version seen on the authority of
+                          the file (remote)
+    base                  the version the file on this branch starts
+                          from
+
+    Without versions: base and latest, that is how far this branch is
+    from the latest version. With one: that version and latest.
+
+    The first line names the file and the two versions, with the marks
+    of 'git shared log' in brackets. Then:
+
+    the same version      the two names are one version
+    <a> contains <b>      <b> is among the ancestors of <a>
+    diverged              each has versions the other does not have
+
+    common history        how many versions the two have in common, and
+                          the date of the latest of them
+    only in <version>     how many versions that one has and the other
+                          does not; below, one line for each repository
+                          that wrote them: how many, the author of its
+                          first version of the file, and in brackets the
+                          short name of that version
+    kinship               common history divided by total history: 100%
+                          for the same version, lower the earlier the
+                          two separated
+
+    Dates and authors are written by whoever published: they are
+    declared, not checked, and no answer depends on them.
+
+    The versions of the chain of this repository were checked when they
+    came in. A version that is in the repository but not in the chain
+    (for example one seen on the authority and not taken) is compared
+    all the same, and a line says that its version vector is not
+    verified.
+
+    The command only shows: it receives nothing, changes nothing in this
+    repository and never uses the network. The exit code is 0 whatever
+    the relation is.
+
+OPTIONS
+    --porcelain, --porcelain=1
+        Writes the same information for a program, in a format that does
+        not change and is never translated (PORCELAIN below).
+
+    -z
+        Like --porcelain, but each line ends with NUL.
+
+PORCELAIN
+    One line per fact: the first word is its type, the second a version
+    (a complete commit name) or "-", then the fields, separated by one
+    space; only the last field can contain spaces. Dates are seconds
+    since 1970.
+
+    # porcelain 1                       format version
+    # id <id>                           the file
+    # path <path>                       its path here (can be empty)
+    version <commit> <verified|unverified>
+                                        the first, then the second
+    relation - <same|first-contains|second-contains|diverged|forked>
+                                        forked: the same coordinates in
+                                        two different versions
+    common - <versions> <time>          common history, date of its
+                                        latest version
+    total - <versions>                  history of the two together
+    kinship - <percent>
+    only <commit> <versions>            what that version has more
+    axis <commit> <axis> <versions> <author>
+                                        one per repository that wrote
+                                        them; <axis> is its first
+                                        version of the file
+
+    A program must ignore the lines it does not know.
+
+SEE ALSO
+    git shared log --help, git shared status --help

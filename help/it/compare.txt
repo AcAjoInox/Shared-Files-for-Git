@@ -1,0 +1,100 @@
+GIT-SHARED-COMPARE(1)
+
+NOME
+    git shared compare - confronta due versioni di un file shared
+
+SINTASSI
+    git shared compare [--porcelain] [-z] [<path>] [<versione> [<versione>]]
+
+DESCRIZIONE
+    Confronta due versioni di un file shared e dice in che rapporto
+    stanno, senza leggere la storia che le separa: ogni versione porta
+    le sue coordinate (per ogni repository che ha scritto il file,
+    quante sue versioni ci sono tra gli antenati), e la risposta viene
+    solo dalle coordinate delle due.
+
+    Senza <path>, l'unico file shared di questa repository; <path> puo'
+    essere anche l'ID. Se il primo argomento indica un file shared e' il
+    file, altrimenti e' una versione.
+
+    Una <versione> e' il nome breve che mostra 'git shared log', oppure
+    una di queste parole:
+
+    latest                l'ultima versione qui
+    authority             l'ultima versione vista sull'autorita' del
+                          file (remoto)
+    base                  la versione da cui parte il file su questo
+                          branch
+
+    Senza versioni: base e latest, cioe' quanto questo branch e' lontano
+    dall'ultima versione. Con una sola: quella e latest.
+
+    La prima riga dice il file e le due versioni, con i segni di
+    'git shared log' tra parentesi. Poi (in inglese, come le stampa il
+    comando):
+
+    the same version      i due nomi sono una versione sola
+    <a> contains <b>      <b> e' tra gli antenati di <a>
+    diverged              ognuna ha versioni che l'altra non ha
+
+    common history        quante versioni hanno in comune, e la data
+                          della piu' recente
+    only in <versione>    quante versioni ha quella e l'altra no; sotto,
+                          una riga per ogni repository che le ha
+                          scritte: quante, l'autore della sua prima
+                          versione del file, e tra parentesi il nome
+                          breve di quella versione
+    kinship               la parentela: storia comune divisa per la
+                          storia totale. 100% per la stessa versione,
+                          piu' bassa quanto prima le due si sono
+                          separate
+
+    Date e autori li scrive chi ha pubblicato: sono dichiarati, non
+    verificati, e nessuna risposta dipende da loro.
+
+    Le versioni della catena di questa repository sono state
+    controllate quando sono entrate. Una versione che e' nella
+    repository ma non nella catena (per esempio una vista
+    sull'autorita' e non presa) si confronta lo stesso, e una riga dice
+    che il suo vettore non e' verificato.
+
+    Il comando mostra soltanto: non riceve nulla, non cambia nulla in
+    questa repository e non usa mai la rete. Il codice di uscita e' 0
+    qualunque sia il rapporto.
+
+OPZIONI
+    --porcelain, --porcelain=1
+        Scrive le stesse informazioni per un programma, in un formato
+        che non cambia e non viene mai tradotto (PORCELAIN sotto).
+
+    -z
+        Come --porcelain, ma ogni riga finisce con NUL.
+
+PORCELAIN
+    Una riga per fatto: la prima parola e' il tipo, la seconda una
+    versione (un nome di commit completo) o "-", poi i campi, separati
+    da uno spazio; solo l'ultimo campo puo' contenere spazi. Le date
+    sono secondi dal 1970.
+
+    # porcelain 1                       versione del formato
+    # id <id>                           il file
+    # path <path>                       il suo path qui (puo' essere vuoto)
+    version <commit> <verified|unverified>
+                                        la prima, poi la seconda
+    relation - <same|first-contains|second-contains|diverged|forked>
+                                        forked: le stesse coordinate in
+                                        due versioni diverse
+    common - <versioni> <data>          storia comune, data della sua
+                                        versione piu' recente
+    total - <versioni>                  storia delle due insieme
+    kinship - <percentuale>
+    only <commit> <versioni>            cosa ha in piu' quella versione
+    axis <commit> <asse> <versioni> <autore>
+                                        una per repository che le ha
+                                        scritte; <asse> e' la sua prima
+                                        versione del file
+
+    Un programma deve ignorare le righe che non conosce.
+
+VEDI ANCHE
+    git shared log --help, git shared status --help

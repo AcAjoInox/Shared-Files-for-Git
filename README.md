@@ -153,6 +153,7 @@ A few things to know:
 | `git shared mv <file> <dest>` | Renames a shared file, only in this repository |
 | `git shared status [--peers] [--remote] [--porcelain] [-z]` | State of each shared file; with `--peers`, also that of the peers; with `--remote`, first asks the creators; with `--porcelain`, a stable format for scripts; with `--no-receive`, changes nothing |
 | `git shared log [-n <num>] [<file>]` | The versions of a shared file, the latest first, with the graph of merges, the declared author and the changes of authority; `--porcelain` for scripts |
+| `git shared compare [<file>] [<version> [<version>]]` | How two versions of a shared file are related, without reading the history between them: which one contains the other, what each has more (repository by repository), how much history they share. Without versions, this branch against the latest version; `--porcelain` for scripts |
 | `git shared publish [<file>]` | Creates a new version and notifies the peers |
 | `git shared update [<repo>] [<file>]` | Receives and applies the latest version, also in another repository (`<repo>`); `--peers` also updates and commits every peer; `--ours` / `--theirs` keeps one version, `--abort` gives up a merge |
 | `git shared push [<remote>] [<file>]` | Remote (beta): sends the published versions to the creator; the first time, `<remote>` becomes the creator |

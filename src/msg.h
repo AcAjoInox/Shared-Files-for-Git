@@ -385,7 +385,7 @@ typedef enum {
     /* git shared log (D-120) */
     MSG_USAGE_LOG,
     MSG_ERR_LOG_NONE,
-    MSG_ERR_LOG_WHICH,
+    MSG_ERR_LOG_WHICH,       /* comando */
     MSG_ERR_LOG_NO_CHAIN,    /* path o id */
     MSG_LOG_LATEST,
     MSG_LOG_AUTHORITY,
@@ -475,6 +475,23 @@ typedef enum {
     MSG_SIGNERS_NONE,        /* file */
     MSG_CROWN_NOTICE_UNSIGNED,
     MSG_LOG_SIGNERS,
+
+    /* compare (REQ-F-039, D-143) */
+    MSG_USAGE_COMPARE,
+    MSG_ERR_COMPARE_NO_AUTHORITY, /* file */
+    MSG_ERR_COMPARE_NO_BASE,      /* file */
+    MSG_ERR_COMPARE_NOT_VERSION,  /* argomento, file */
+    MSG_COMPARE_HEAD,        /* file, prima versione, seconda versione */
+    MSG_COMPARE_SAME,
+    MSG_COMPARE_FORKED,
+    MSG_COMPARE_DIVERGED,
+    MSG_COMPARE_CONTAINS,    /* la versione che contiene, quella contenuta */
+    MSG_COMPARE_COMMON,      /* quante, "version(s)", data */
+    MSG_COMPARE_ONLY,        /* versione, quante, "version(s)" */
+    MSG_COMPARE_KINSHIP,     /* percentuale */
+    MSG_COMPARE_UNVERIFIED,  /* versione */
+    MSG_COMPARE_VERSION,
+    MSG_COMPARE_VERSIONS,
 
     MSG_COUNT
 } eMsgId_t;

@@ -1682,3 +1682,100 @@ const char *cmd_local_date(unsigned long at, char *buf, size_t size)
     }
     return buf;
 }
+
+/* ---- il file e la base di un comando che guarda la catena (log, compare) */
+
+SharedEntry_t *cmd_find_file(Repo_t *r, const char *arg)
+{
+    Str_t full = STR_INIT;
+    SharedEntry_t *e = NULL;
+
+    if (cmd_repo_path(r, arg, &full)) {
+        e = repo_find_path(r, str_cstr(&full));
+    }
+    if (e == NULL) {
+        e = repo_find_id(r, arg);
+    }
+    str_free(&full);
+    return e;
+}
+
+const SharedEntry_t *cmd_pick_file(Repo_t *r, const char *arg, const char *cmd)
+{
+    SharedEntry_t *e = NULL;
+    size_t i;
+    size_t n = 0U;
+
+    if (arg != NULL) {
+        e = cmd_find_file(r, arg);
+        if ((e == NULL) || (e->in_gitshared && !e->valid)) {
+            msg_error(MSG_ERR_NOT_SHARED_PATH, arg);
+            e = NULL;
+        }
+    } else {
+        for (i = 0U; i < r->n; i++) {
+            if (r->v[i].in_config && (r->v[i].id[0] != '\0')) {
+                e = &r->v[i];
+                n++;
+            }
+        }
+        if (n == 0U) {
+            msg_error(MSG_ERR_LOG_NONE);
+        } else if (n > 1U) {
+            msg_error(MSG_ERR_LOG_WHICH, cmd);
+            e = NULL;
+        } else {
+            /* l'unico */
+        }
+    }
+    if ((e != NULL) && !e->in_config) {
+        msg_error(MSG_ERR_NOT_LINKED, e->in_gitshared ? str_cstr(&e->path) : arg);
+        e = NULL;
+    }
+    return e;
+}
+
+eGsErr_t cmd_branch_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                         Oid_t *base, int *changed)
+{
+    OidList_t blobs = OIDLIST_INIT;
+    OidList_t commits = OIDLIST_INIT;
+    Str_t name = STR_INIT;
+    char tip_hex[OID_HEX_SIZE];
+    Oid_t h;
+    Oid_t tip;
+    size_t at = 0U;
+    int found = 0;
+    eBaseProblem_t problem = BASE_OK;
+    eGsErr_t err = GS_OK;
+
+    base->len = 0U;
+    *changed = 0;
+    if (!e->in_gitshared || !e->valid) {
+        goto exit;
+    }
+    str_addf(&name, "HEAD:%s", str_cstr(&e->path));
+    if (git_batch_blob(b, str_cstr(&name), &h) == 0) {
+        goto exit; /* file non in HEAD: nessuna base */
+    }
+    chain_ref(&name, e->id);
+    err = chain_versions_ref(b, str_cstr(&name), &blobs, &commits);
+    if ((err == GS_OK) && (blobs.n > 0U) &&
+        (git_batch_query(b, str_cstr(&name), &tip) == GIT_OBJ_COMMIT)) {
+        /* D-137: la base scritta in .gitshared; stesso ordine di commits */
+        oid_to_hex(&tip, tip_hex);
+        err = state_base(r, e, b, tip_hex, &h, &blobs, &at, &found, &problem,
+                         NULL);
+        found = found && (problem == BASE_OK) && (at < commits.n);
+    }
+    if ((err == GS_OK) && (found != 0)) {
+        *base = commits.v[at];
+        *changed = !oid_eq(&h, &blobs.v[at]);
+    }
+
+exit:
+    oidlist_free(&blobs);
+    oidlist_free(&commits);
+    str_free(&name);
+    return err;
+}

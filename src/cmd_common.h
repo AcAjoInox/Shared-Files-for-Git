@@ -356,4 +356,24 @@ void cmd_porc(int eol, const char *type, const char *key, const char *fmt, ...);
  * in buf; i secondi se non si converte. Ritorna buf. */
 const char *cmd_local_date(unsigned long at, char *buf, size_t size);
 
+/*
+ * Il file di un comando che guarda una catena (log, compare).
+ * cmd_find_file: la voce con quel path (relativo alla cartella corrente) o
+ * quell'id; NULL se non c'e', senza messaggi.
+ * cmd_pick_file: la stessa, o con arg NULL l'unico file collegato; deve
+ * essere collegato qui. NULL con l'errore stampato; cmd e' il nome del
+ * comando, per l'esempio nel messaggio.
+ */
+SharedEntry_t *cmd_find_file(Repo_t *r, const char *arg);
+const SharedEntry_t *cmd_pick_file(Repo_t *r, const char *arg, const char *cmd);
+
+/*
+ * Base del branch (state_base, D-137): in *base la versione da cui parte il
+ * file in HEAD, len 0 se non c'e' (file non dichiarato su questo branch,
+ * non in HEAD, base che non vale); *changed = 1 se il file in HEAD e'
+ * diverso dalla base. Legge le versioni della catena.
+ */
+eGsErr_t cmd_branch_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                         Oid_t *base, int *changed);
+
 #endif /* GS_CMD_COMMON_H */
