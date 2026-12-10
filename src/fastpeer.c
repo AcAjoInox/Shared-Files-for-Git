@@ -1287,6 +1287,20 @@ static void commit_start(FpPeer_t *pp, const FpChain_t *chains, const char *mess
     str_free(&text);
 }
 
+/* B-62: il commit nel peer e' fallito (un suo hook). La base scritta da
+ * commit_start e' solo nel working tree del suo .gitshared: va in staging
+ * con i file, che restore ha gia' messo li', cosi' chi rinuncia
+ * ripristinando i file in staging non lascia la base avanzata (B-59). Il
+ * .gitshared del peer non aveva altre modifiche (fp_status_finish). */
+static void stage_gitshared(const FpPeer_t *pp)
+{
+    const char *args[] = { "-C", NULL, "-c", "core.safecrlf=false",
+                           "update-index", "--add", "--", ".gitshared", NULL };
+
+    args[1] = str_cstr(&pp->root);
+    (void)git_run(args, PROC_CLEAN_ENV, NULL);
+}
+
 /* Le righe per l'utente, nell'ordine dei file. */
 static void report(FpPeer_t *pp)
 {
@@ -1310,6 +1324,7 @@ void fp_apply(GitBatch_t *rd, FpPeer_t *peers, size_t n, FpChain_t *chains,
               const char *message)
 {
     Str_t gitout = STR_INIT;
+    size_t applied;
     size_t k;
 
     /* Ogni fase per tutti i peer veloci: i processi di una fase partono
@@ -1330,8 +1345,13 @@ void fp_apply(GitBatch_t *rd, FpPeer_t *peers, size_t n, FpChain_t *chains,
     }
     for (k = 0U; k < n; k++) {
         if (peers[k].kind == FPP_FAST) {
+            applied = count_kind(&peers[k], FP_APPLY);
             if (phase_check(&peers[k], MSG_UPD_PEER_COMMIT_FAILED, &gitout)) {
                 set_kind(&peers[k], FP_APPLY, FP_DONE);
+            } else if (applied > 0U) {
+                stage_gitshared(&peers[k]);
+            } else {
+                /* niente applicato: niente da mettere in staging */
             }
             report(&peers[k]);
         }

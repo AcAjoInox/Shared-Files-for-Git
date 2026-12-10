@@ -289,6 +289,29 @@ expect_err "merge: .gitshared in conflitto, come uscirne" \
 git merge --abort
 git branch -q -D ramo1
 
+# --- B-62: update -c con il commit rifiutato da un hook --------------------------------
+# La base va in staging con il file: chi rinuncia ripristinando i file in
+# staging non lascia la base avanzata, e publish non annulla A (B-59).
+applica B
+pubblica A quattordici
+cd "$TRASH/B" || exit 1
+printf '#!/bin/sh\nexit 1\n' >.git/hooks/pre-commit
+chmod +x .git/hooks/pre-commit
+T14=$(tip A)
+BH=$(base_head B)
+run git shared update -c
+expect_rc "hook che rifiuta: codice 1" 1
+expect_err "hook che rifiuta: come confermare e come rinunciare" \
+	"commit failed: f.h and .gitshared are staged: commit them together, or give up with 'git restore -s HEAD -SW -- f.h .gitshared'"
+expect_eq "hook che rifiuta: base in staging" "$(base_index B)" "$T14"
+expect_eq "hook che rifiuta: base di HEAD invariata" "$(base_head B)" "$BH"
+git restore -s HEAD -SW -- f.h .gitshared
+expect_eq "rinuncia: nessuna modifica" "$(git status --porcelain)" ""
+expect_eq "rinuncia: da applicare" "$(stato B)" to-apply
+rm -f .git/hooks/pre-commit
+applica B
+expect_eq "senza hook: allineato" "$(stato B)" aligned
+
 # --- versione di soli metadati (push del creatore): la base la attraversa -------------
 # Repo a parte: il creatore cambia cio' che verify controlla.
 make_repo E

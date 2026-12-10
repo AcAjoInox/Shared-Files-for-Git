@@ -256,6 +256,9 @@ static const char *const msg_en[] = {
     [MSG_ERR_PENDING] = "cannot complete a pending operation",
     [MSG_ERR_COMMIT] =
         "commit failed: .gitshared is staged, commit it by hand",
+    [MSG_ERR_UPD_COMMIT] =
+        "commit failed: %s and .gitshared are staged: commit them together, "
+        "or give up with 'git restore -s HEAD -SW -- %s .gitshared'",
     [MSG_ERR_CHAIN] = "cannot update the version chain of '%s'",
     [MSG_ERR_SRC_NOT_REPO] = "'%s' is not inside a git repository",
     [MSG_ERR_SRC_NOT_SHARED] =
@@ -652,7 +655,8 @@ static const char *const msg_en[] = {
     [MSG_UPD_PEER_WRITE_FAILED] =
         "%s: cannot apply the new version: run 'git shared update' there",
     [MSG_UPD_PEER_COMMIT_FAILED] =
-        "%s: new version applied, the commit failed: commit it there",
+        "%s: new version applied, the commit failed: commit it there "
+        "together with .gitshared",
     [MSG_UPD_PEERS_NONE] = "No local peers to update.",
 
     [MSG_STATUS_NONE] = "No shared files in this repository.",

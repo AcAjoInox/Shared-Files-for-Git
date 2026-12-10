@@ -59,6 +59,7 @@ typedef enum {
     MSG_ERR_RANDOM,
     MSG_ERR_PENDING,
     MSG_ERR_COMMIT,
+    MSG_ERR_UPD_COMMIT,      /* file applicati, file applicati (B-62) */
     MSG_ERR_CHAIN,           /* nome */
     MSG_ERR_SRC_NOT_REPO,    /* path */
     MSG_ERR_SRC_NOT_SHARED,  /* path */

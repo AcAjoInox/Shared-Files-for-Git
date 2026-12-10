@@ -718,6 +718,31 @@ static int write_bases(const Repo_t *r, GitBatch_t *b, const unsigned char *sel,
     return ok;
 }
 
+/*
+ * B-62: il commit dedicato e' fallito (un hook dell'utente, una firma che
+ * non si fa). La base l'avrebbe portata il commit --only, quindi e' solo
+ * nel working tree: si mette in staging con i file, come senza -c, perche'
+ * chi rinuncia ripristinando i file in staging non lasci la base avanzata
+ * (B-59). Il messaggio dice come confermare e come rinunciare.
+ */
+static void commit_failed(const Repo_t *r, const Str_t *applied, int based)
+{
+    Str_t files = STR_INIT;
+    const char *p;
+
+    if ((based != 0) && (cmd_stage(r, ".gitshared") != GS_OK)) {
+        msg_error(MSG_ERR_WRITE_GITSHARED);
+    }
+    for (p = str_znext(applied, NULL); p != NULL; p = str_znext(applied, p)) {
+        if (files.len > 0U) {
+            str_addch(&files, ' ');
+        }
+        str_add(&files, p);
+    }
+    msg_error(MSG_ERR_UPD_COMMIT, str_cstr(&files), str_cstr(&files));
+    str_free(&files);
+}
+
 int cmd_update_run(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
                    CmdOpts_t *o, int rc, int *batch_ok)
 {
@@ -764,7 +789,7 @@ int cmd_update_run(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
         if (cmd_commit(r, o->message, &paths) == GS_OK) {
             committed = 1;
         } else {
-            msg_error(MSG_ERR_COMMIT);
+            commit_failed(r, &touched.applied, based);
             rc = GS_EXIT_ERROR;
         }
     }

@@ -170,11 +170,13 @@ chmod +x "$TRASH/E/.git/hooks/pre-commit"
 publish_a a6
 run git shared update --peers
 expect_rc "pre-commit: codice 1" 1
-expect_out "pre-commit: commit fallito" "../E: p.h: new version applied, the commit failed: commit it there"
+expect_out "pre-commit: commit fallito" "../E: p.h: new version applied, the commit failed: commit it there together with .gitshared"
 expect_out "pre-commit: l'uscita dell'hook" "../E: no"
 expect_eq "pre-commit: file applicato" "$(line1 E)" "a6"
 run git -C "$TRASH/E" shared status
 expect_out "pre-commit: da committare" "applied, to commit"
+expect_eq "pre-commit: .gitshared in staging con il file (B-62)" \
+	"$(git -C "$TRASH/E" diff --cached --name-only | sort | tr "\\n" " ")" ".gitshared p.h "
 rm -f "$TRASH/E/.git/hooks/pre-commit"
 git -C "$TRASH/E" commit -q -m "E: a6"
 
