@@ -408,6 +408,8 @@ no anomalies
 
 Without options `git shared maps` shows both parts (`--all` is the default); `--local` and `--remote` ask for one. If no file has a creator yet, the remote part is only a note at the end that says so.
 
+When the repositories do not all have the same latest version of a file, a `VERSIONS` section follows the table: for each such file, the versions, who has each one, and how it compares with the version of this repository (`2 behind`, `1 ahead`, `diverged`), with the repositories that wrote the difference. Two lines close each file: how much history every repository has, and the version that contains all the others, if there is one. The answer comes from the coordinates each version carries (see `git shared compare`): the history of the other repositories is not read.
+
 It changes nothing, here or in the other repositories: it only reads, with `git shared status --porcelain --no-receive` and `git shared log --porcelain --no-receive` in each of them, and never uses the network. The readers of a remote file stay invisible: only the editors that became heirs or sovereigns appear.
 
 `maps` is a separate program, `git-shared-maps`, installed next to `git-shared`: when `git-shared` has no such command, `git shared <name>` runs `git-shared-<name>` from the `PATH`, as git does with `git-<name>`. The core does not know about it. Its page: `git shared maps --help`.

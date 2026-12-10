@@ -406,6 +406,8 @@ no anomalies
 
 Senza opzioni `git shared maps` mostra sia la mappa locale che remota (opzione `--all` di default); `--local` e `--remote` ne chiedono una. Se nessun file ha ancora un creatore, la parte remota è solamente una nota finale che ricorda che il creatore non esiste ancora.
 
+Quando le repo non hanno tutte la stessa ultima versione di un file, dopo la tabella c'è la sezione `VERSIONS`: per ognuno di questi file le versioni, chi ha ciascuna, e come sta rispetto alla versione di questa repo (`2 behind`, `1 ahead`, `diverged`), con le repo che hanno scritto la differenza. Due righe chiudono ogni file: quanta storia hanno tutte le repo, e la versione che contiene tutte le altre, se c'è. La risposta viene dalle coordinate che ogni versione porta (vedi `git shared compare`): la storia delle altre repo non viene letta.
+
 Non cambia nulla, né qui né nelle altre repo: legge soltanto, con `git shared status --porcelain --no-receive` e `git shared log --porcelain --no-receive` in ognuna, e non usa mai la rete. I lettori di un file remoto restano invisibili: compaiono solo gli editori diventati eredi o sovrani.
 
 `maps` è un programma a parte, `git-shared-maps`, installato accanto a `git-shared`: se `git-shared` non ha un comando, `git shared <nome>` lancia `git-shared-<nome>` dal `PATH`, come fa git con `git-<nome>`. Il core non lo conosce. La sua pagina: `git shared maps --help`.

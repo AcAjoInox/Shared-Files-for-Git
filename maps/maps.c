@@ -6,7 +6,8 @@
  * (frontiera.md, "Git shared maps"). Non ricava stati: in ogni repo lancia
  * "git-shared status --porcelain -z --peers --no-receive" e legge le
  * righe (porc.h). --no-receive: guardare la mappa non cambia nessuna
- * repo (niente fetch, niente attese completate).
+ * repo (niente fetch, niente attese completate). --vectors: il vettore
+ * dell'ultima versione di ogni file (D-145), per la sezione VERSIONS.
  *
  * Ambiti (D-127): --all, il predefinito, e' --local piu' --remote;
  * --remote da solo guarda solo la repo corrente (remote.h). Se nessun
@@ -28,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "err.h"
 #include "help_text.h"
@@ -39,6 +41,7 @@
 #include "str.h"
 #include "sys.h"
 #include "term.h"
+#include "vec.h"
 
 /* Repo al piu' nella mappa: 32 peer per file (REQ-NF-011) per qualche
  * file bastano a riempirla. */
@@ -49,6 +52,8 @@
 #define MAPS_TIP_SHORT 7U
 /* Livelli di ".." oltre i quali si mostra il path assoluto. */
 #define MAPS_MAX_UP 3U
+/* Assi detti per nome in una riga di VERSIONS; gli altri si contano. */
+#define MAPS_AXES_SHOWN 4U
 
 #ifdef _WIN32
 #define EXE_SUFFIX ".exe"
@@ -304,7 +309,7 @@ static eGsErr_t start_status(const char *exe, const char *dir, unsigned flags,
                              Proc_t *p)
 {
     const char *args[] = { exe, "status", "--porcelain", "-z", "--peers",
-                           "--no-receive", NULL };
+                           "--no-receive", "--vectors", NULL };
     eGsErr_t err = GS_ERR_SYS;
 
     if ((dir == NULL) || (sys_chdir(dir) == 0)) {
@@ -614,6 +619,264 @@ static void print_matrix(const Map_t *m, const Col_t *cols, size_t ncols)
     str_free(&tip);
     free(sw);
     free(w);
+}
+
+/* ------------------------------------------------------------------------
+ * Versioni (D-145): le versioni diverse di un file tra le repo della mappa,
+ * confrontate dai vettori che status --vectors ha dato.
+ * ------------------------------------------------------------------------ */
+
+/* Una versione di un file, e le repo che l'hanno come ultima. */
+typedef struct {
+    const char *tip;     /* oid completo */
+    const MapVec_t *vec; /* il suo vettore; n = 0 se non e' arrivato */
+    Str_t repos;         /* le etichette, separate da ", " */
+    size_t nrepos;
+} Ver_t;
+
+/* Le versioni diverse del file id, nell'ordine in cui le repo compaiono;
+ * *ref = quella di questa repo, o la prima se questa repo non ha il file. */
+static Ver_t *versions_of(const Map_t *m, const char *id, size_t *n, size_t *ref)
+{
+    Ver_t *v = NULL;
+    const PorcFile_t *f;
+    size_t i;
+    size_t k;
+
+    *n = 0U;
+    *ref = 0U;
+    for (i = 0U; i < m->n; i++) {
+        f = (m->v[i].ok && !m->v[i].dup) ? porc_find(&m->v[i].porc, id) : NULL;
+        if ((f == NULL) || (f->tip[0] == '\0')) {
+            continue;
+        }
+        for (k = 0U; (k < *n) && (strcmp(v[k].tip, f->tip) != 0); k++) {
+            /* cerca */
+        }
+        if (k == *n) {
+            v = xrealloc(v, (*n + 1U) * sizeof *v);
+            v[k].tip = f->tip;
+            v[k].vec = &f->vec;
+            str_init(&v[k].repos);
+            v[k].nrepos = 0U;
+            (*n)++;
+        }
+        if (v[k].nrepos > 0U) {
+            str_add(&v[k].repos, ", ");
+        }
+        str_add(&v[k].repos, str_cstr(&m->v[i].label));
+        v[k].nrepos++;
+        if (i == 0U) {
+            *ref = k;
+        }
+    }
+    return v;
+}
+
+static void versions_free(Ver_t *v, size_t n)
+{
+    size_t k;
+
+    for (k = 0U; k < n; k++) {
+        str_free(&v[k].repos);
+    }
+    free(v);
+}
+
+/* "<quante> <autore> (<asse>), ...": le versioni di more, asse per asse.
+ * L'autore e' scritto da un'altra repo: solo caratteri sicuri (S-07). */
+static void axes_text(const MapVec_t *more, Str_t *out)
+{
+    size_t i;
+
+    for (i = 0U; (i < more->n) && (i < MAPS_AXES_SHOWN); i++) {
+        str_addf(out, "%s%lu ", (i > 0U) ? ", " : "", more->v[i].n);
+        if (more->v[i].author[0] != '\0') {
+            str_add_printable(out, more->v[i].author);
+            str_addch(out, ' ');
+        }
+        str_addf(out, "(%.*s)", (int)MAPS_TIP_SHORT, more->v[i].axis);
+    }
+    if (more->n > MAPS_AXES_SHOWN) {
+        str_addf(out, ", +%u more", (unsigned)(more->n - MAPS_AXES_SHOWN));
+    }
+}
+
+/*
+ * Come sta la versione v rispetto a quella di riferimento: in word la
+ * parola che decide il colore, in out il testo. "ahead": versioni che v ha
+ * e il riferimento no; "behind": il contrario. *forked = 1 se le due sono
+ * versioni diverse con le stesse coordinate.
+ */
+static void version_text(const Ver_t *v, const Ver_t *ref, const char **word,
+                         Str_t *out, int *forked)
+{
+    MapVec_t more = MAPVEC_INIT;
+    MapVec_t less = MAPVEC_INIT;
+    unsigned long ahead;
+    unsigned long behind;
+
+    str_reset(out);
+    *forked = 0;
+    if (v == ref) {
+        *word = "same";
+        str_add(out, "reference");
+    } else if ((v->vec->n == 0U) || (ref->vec->n == 0U)) {
+        *word = "?";
+        str_add(out, "?");
+    } else {
+        ahead = mv_ahead(v->vec, ref->vec, &more);
+        behind = mv_ahead(ref->vec, v->vec, &less);
+        if ((ahead == 0UL) && (behind == 0UL)) {
+            *word = "diverged";
+            *forked = 1;
+            str_add(out, "the same coordinates, another version");
+        } else {
+            *word = ((ahead > 0UL) && (behind > 0UL)) ? "diverged"
+                    : (ahead > 0UL)                   ? "ahead"
+                                                      : "behind";
+            if ((ahead > 0UL) && (behind > 0UL)) {
+                str_add(out, "diverged, ");
+            }
+            if (ahead > 0UL) {
+                str_addf(out, "%lu ahead: ", ahead);
+                axes_text(&more, out);
+            }
+            if (behind > 0UL) {
+                str_addf(out, "%s%lu behind: ", (ahead > 0UL) ? "; " : "", behind);
+                axes_text(&less, out);
+            }
+        }
+    }
+    mv_free(&more);
+    mv_free(&less);
+}
+
+/* Le due righe sotto le versioni di un file: la storia che hanno tutte, e
+ * la versione che contiene tutte le altre, se c'e'. Solo se tutti i
+ * vettori sono arrivati. */
+static void versions_foot(const Ver_t *v, size_t n)
+{
+    MapVec_t meet = MAPVEC_INIT;
+    char date[32];
+    time_t t;
+    struct tm *tm;
+    unsigned long common;
+    unsigned long until = 0UL;
+    size_t i;
+    size_t k;
+    size_t top = n; /* la versione che contiene le altre */
+    int all = 1;
+
+    for (k = 0U; k < n; k++) {
+        if (v[k].vec->n == 0U) {
+            return;
+        }
+    }
+    mv_join(&meet, v[0].vec);
+    for (k = 1U; k < n; k++) {
+        mv_meet(&meet, v[k].vec);
+    }
+    common = mv_total(&meet);
+    for (i = 0U; i < meet.n; i++) {
+        until = (meet.v[i].at > until) ? meet.v[i].at : until;
+    }
+    t = (time_t)until;
+    tm = localtime(&t);
+    if ((tm == NULL) || (strftime(date, sizeof date, "%Y-%m-%d", tm) == 0U)) {
+        (void)snprintf(date, sizeof date, "?");
+    }
+    printf("    common to all: %lu version%s, until %s (declared date)\n", common,
+           (common == 1UL) ? "" : "s", date);
+    for (k = 0U; (k < n) && (top == n); k++) {
+        all = 1;
+        for (i = 0U; (i < n) && (all != 0); i++) {
+            eMvRel_t rel = mv_cmp(v[k].vec, v[i].vec);
+
+            all = (i == k) || (rel == MV_AFTER);
+        }
+        if (all != 0) {
+            top = k;
+        }
+    }
+    if (top < n) {
+        printf("    contains all the others: %.*s (%s)\n", (int)MAPS_TIP_SHORT,
+               v[top].tip, str_cstr(&v[top].repos));
+    } else {
+        puts("    no version contains all the others");
+    }
+    mv_free(&meet);
+}
+
+/*
+ * La sezione VERSIONS: per ogni file che tra le repo della mappa ha piu' di
+ * una versione, le versioni, chi le ha e come stanno rispetto a quella di
+ * questa repo. Nessuna sezione se ogni file ha una versione sola.
+ */
+static void print_versions(const Map_t *m, const Col_t *cols, size_t ncols)
+{
+    Str_t text = STR_INIT;
+    Ver_t *v;
+    const char *word;
+    size_t n;
+    size_t ref;
+    size_t c;
+    size_t k;
+    size_t lw;
+    size_t nrepos;
+    size_t files = 0U;
+    int forked;
+    int pass;
+
+    /* due giri: prima si contano i file, per il titolo */
+    for (pass = 0; pass < 2; pass++) {
+        if ((pass == 1) && (files > 0U)) {
+            out_section("VERSIONS", "%u file%s with more than one version",
+                        (unsigned)files, (files == 1U) ? "" : "s");
+        }
+        for (c = 0U; c < ncols; c++) {
+            v = versions_of(m, cols[c].id, &n, &ref);
+            if (n > 1U) {
+                if (pass == 0) {
+                    files++;
+                } else {
+                    lw = 0U;
+                    nrepos = 0U;
+                    for (k = 0U; k < n; k++) {
+                        lw = (out_width(str_cstr(&v[k].repos)) > lw)
+                                 ? out_width(str_cstr(&v[k].repos)) : lw;
+                        nrepos += v[k].nrepos;
+                    }
+                    putchar('\n');
+                    term_put(TC_BOLD, str_cstr(&cols[c].head));
+                    printf("  %u versions in %u repositories\n", (unsigned)n,
+                           (unsigned)nrepos);
+                    for (k = 0U; k < n; k++) {
+                        version_text(&v[k], &v[ref], &word, &text, &forked);
+                        (void)fputs("    ", stdout);
+                        printf("%s%.*s%s  ", tc(TC_DIM), (int)MAPS_TIP_SHORT, v[k].tip,
+                               tc(TC_RESET));
+                        out_cell(TC_RESET, str_cstr(&v[k].repos), lw);
+                        (void)fputs("  ", stdout);
+                        out_cell((k == ref) ? TC_RESET : term_state_color(word),
+                                 str_cstr(&text), 0U);
+                        putchar('\n');
+                        if (forked != 0) {
+                            out_anomaly(str_cstr(&cols[c].head),
+                                        "%.*s and %.*s have the same coordinates in "
+                                        "two different versions: a copied repository, "
+                                        "or a forged version vector",
+                                        (int)MAPS_TIP_SHORT, v[k].tip,
+                                        (int)MAPS_TIP_SHORT, v[ref].tip);
+                        }
+                    }
+                    versions_foot(v, n);
+                }
+            }
+            versions_free(v, n);
+        }
+    }
+    str_free(&text);
 }
 
 /* ------------------------------------------------------------------------
@@ -967,6 +1230,7 @@ int main(int argc, char **argv)
                     (ncols == 1U) ? "" : "s", str_cstr(&m.v[0].porc.top));
         putchar('\n');
         print_matrix(&m, cols, ncols);
+        print_versions(&m, cols, ncols);
         print_anomalies(&m, cols, ncols);
         rc = unread ? GS_EXIT_ERROR : GS_EXIT_OK;
     }

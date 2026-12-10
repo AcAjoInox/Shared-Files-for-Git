@@ -77,6 +77,7 @@ static void file_free(PorcFile_t *f)
     str_free(&f->strangers);
     str_free(&f->to_merge);
     str_free(&f->pending_on);
+    mv_free(&f->vec);
 }
 
 /* Il file con quell'ID; con create = 1 lo aggiunge se manca. */
@@ -206,6 +207,18 @@ static void parse_rec(PorcRepo_t *r, const char *rec)
                  : kw_is(&x, "descent")   ? &f->desc_heir
                                           : &f->desc_parent,
                  rest);
+    } else if (kw_is(&x, "vector")) {
+        /* <asse> <contatore> <data> <autore>: nell'ordine del vettore */
+        Str_t axis = STR_INIT;
+        Str_t n = STR_INIT;
+
+        rest = first_field(x.rest, &axis);
+        rest = first_field(rest, &n);
+        rest = first_field(rest, &field);
+        (void)mv_add(&f->vec, str_cstr(&axis), strtoul(str_cstr(&n), NULL, 10),
+                     strtoul(str_cstr(&field), NULL, 10), rest);
+        str_free(&axis);
+        str_free(&n);
     } else {
         /* riga che la mappa non usa, o sconosciuta: si ignora */
     }

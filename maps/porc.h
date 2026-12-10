@@ -13,6 +13,7 @@
 #include <stddef.h>
 
 #include "str.h"
+#include "vec.h"
 
 /* ID di un file shared: 32 cifre esadecimali (D-008). */
 #define PORC_ID_LEN 32U
@@ -45,6 +46,8 @@ typedef struct {
     Str_t sovereigns; /* righe sovereign, dal piu' vecchio */
     Str_t desc_heir;  /* righe descent: l'erede della coppia k */
     Str_t desc_parent; /* righe descent-parent: il padre, stesso ordine */
+    MapVec_t vec;     /* righe vector (status --vectors, D-145): il vettore
+                       * di tip; vuoto se non c'e' */
 } PorcFile_t;
 
 /* Una repo: intestazione e file. */

@@ -12,13 +12,15 @@ DESCRIPTION
     that share files with this one, and the remote one, the authority of
     each file shared through a remote. Without options, both. Each part
     is a section, LOCAL and REMOTE, and what looks wrong is collected at
-    the end, in the ANOMALIES section.
+    the end, in the ANOMALIES section. Between the two, VERSIONS
+    compares the versions of a file that the repositories of the local
+    part do not all have.
 
     maps changes nothing, in this repository or in the others: it does
     not receive the announced versions and does not complete the
     pending commands, so what it shows is how each repository is now.
     It never uses the network. It reads what 'git shared status
-    --porcelain --no-receive' and 'git shared log --porcelain
+    --porcelain --no-receive --vectors' and 'git shared log --porcelain
     --no-receive' say in each repository.
 
     maps is a separate program, git-shared-maps, installed next to
@@ -57,6 +59,40 @@ LOCAL PART
     change of authority   a remote change of authority to accept or
                           reject (git shared crown)
     invalid entry         an entry of .gitshared that cannot be read
+
+VERSIONS
+    When the repositories of the local part do not all have the same
+    latest version of a file, the VERSIONS section follows the table:
+    for each such file, one line per version, with the repositories
+    that have it and how it compares with the version of this
+    repository (marked "reference"; the first repository that has the
+    file, if this one does not).
+
+    <n> ahead             that version has <n> versions the reference
+                          does not have
+    <n> behind            the reference has <n> versions that one does
+                          not have
+    diverged              both: each has versions the other does not
+
+    After the count, which repositories wrote those versions: how many,
+    the author of the first version of the file written there, and in
+    brackets the short name of that version; at most four, then
+    "+<n> more". Authors are declared, not checked.
+
+    Two lines close each file: "common to all", how many versions every
+    repository of the map has, and the declared date of the latest of
+    them (below that point nothing is missing anywhere); and the
+    version that contains all the others, the one to take to have
+    everything, if there is one.
+
+    The comparison reads only the coordinates each version carries
+    ('git shared compare --help'): the history of the other
+    repositories is not read. "?" means a repository gave no
+    coordinates for its version.
+
+    Its anomaly, in the ANOMALIES section: two different versions with
+    the same coordinates, that is a copied repository or a forged
+    version vector.
 
 REMOTE PART
     For each file with a creator (git shared push --help), what the
@@ -142,4 +178,5 @@ EXIT STATUS
 
 SEE ALSO
     git shared status --help, git shared log --help,
+    git shared compare --help,
     git shared crown --help, git shared prune --help
