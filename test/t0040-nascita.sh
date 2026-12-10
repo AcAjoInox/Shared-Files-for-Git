@@ -98,10 +98,10 @@ git config "shared.$ID.birth" "$B"
 # di famiglia e' all'arrivo, fase 3)
 T=$(git rev-parse "refs/shared/$ID")
 EVIL=$(printf 'https://evil.invalid/x\n' | git hash-object -w --stdin)
-NOC=$(printf '100644 blob %s\tcontent\n' "$(git rev-parse "$T:content")" | git mktree)
+NOC=$(printf '100644 blob %s\tcontent\n' "$(git rev-parse "$T:content")" | vtree "$T")
 V1=$(git commit-tree "$NOC" -p "$T" -m 'shared: p.h')
 WITH=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n' \
-	"$(git rev-parse "$T:content")" "$EVIL" | git mktree)
+	"$(git rev-parse "$T:content")" "$EVIL" | vtree "$V1")
 V2=$(git commit-tree "$WITH" -p "$V1" -m 'shared: p.h')
 git update-ref "refs/shared/$ID" "$V2"
 git config --unset "shared.$ID.birth"

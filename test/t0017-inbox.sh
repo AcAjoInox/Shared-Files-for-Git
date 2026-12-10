@@ -324,6 +324,11 @@ while [ "$k" -le 800 ]; do
 	echo "data <<FINE"
 	printf 'v%s\nq2\nq3\n' "$k"
 	echo "FINE"
+	# il vettore (D-142): un passo alla volta sull'asse della prima versione
+	echo "M 100644 inline vector"
+	echo "data <<FINE"
+	echo "$BASE $((k + 1)) 0"
+	echo "FINE"
 	echo
 	k=$((k + 1))
 done | git fast-import --quiet --force

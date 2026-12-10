@@ -286,6 +286,46 @@ sid() {
 	printf '%s%s' "$2" "$_sid_b"
 }
 
+# vtree [-g <git>] [<genitore> ...]: come "git mktree" sulle voci lette
+# dallo stdin, piu' la voce "vector" (D-142) di una versione nuova con quei
+# genitori: il massimo per asse dei loro vettori e un asse nuovo
+# ("big-bang 1 0"), come farebbe una repo che scrive per la prima volta.
+# Per le versioni costruite a mano con il plumbing. -g: il comando git da
+# usare (una funzione del test, per un'altra repo).
+vtree() {
+	_vg=git
+	if [ "$1" = -g ]; then
+		_vg=$2
+		shift 2
+	fi
+	{
+		cat
+		printf '100644 blob %s\tvector\n' "$(
+			{
+				for _vp in "$@"; do
+					"$_vg" cat-file blob "$_vp:vector" 2>/dev/null |
+						sed "s/^big-bang /$("$_vg" rev-parse "$_vp") /"
+				done
+			} | awk '
+				!($1 in n) { order[++k] = $1 }
+				!($1 in n) || ($2 + 0) > n[$1] || (($2 + 0) == n[$1] && ($3 + 0) > at[$1]) {
+					n[$1] = $2 + 0
+					at[$1] = $3 + 0
+				}
+				END {
+					for (i = 1; i <= k; i++) print order[i], n[order[i]], at[order[i]]
+					print "big-bang 1 0"
+				}' | "$_vg" hash-object -w --stdin
+		)"
+	} | "$_vg" mktree
+}
+
+# vretree <genitore>: il tree di una versione nuova con le stesse voci del
+# genitore e il vettore che le spetta (vtree).
+vretree() {
+	git ls-tree "$1" | grep -v "$(printf '\tvector')\$" | vtree "$1"
+}
+
 # done_testing: piano TAP; codice di uscita 1 se un test e' fallito
 done_testing() {
 	echo "1..$n_test"

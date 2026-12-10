@@ -318,7 +318,8 @@ static size_t chain_add(FpChain_t *c, const Oid_t *oid)
     return c->n++;
 }
 
-/* Tree di una versione: solo voci blob 100644 note, "content" obbligatoria.
+/* Tree di una versione: solo voci blob 100644 note, "content" e "vector"
+ * obbligatorie.
  * Con una voce sconosciuta la catena la legge il figlio. */
 static int read_version_tree(GitBatch_t *rd, FpNode_t *v, Str_t *t)
 {
@@ -346,7 +347,7 @@ static int read_version_tree(GitBatch_t *rd, FpNode_t *v, Str_t *t)
             *slot = oid;
         }
     }
-    return ok && (v->content.len > 0U);
+    return ok && (v->content.len > 0U) && (v->vector.len > 0U); /* D-142 */
 }
 
 void fp_chain_load(GitBatch_t *rd, FpChain_t *c)

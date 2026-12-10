@@ -101,12 +101,16 @@ typedef struct {
     Oid_t unsigned_v; /* una versione ricevuta non firmata da una chiave
                        * ammessa (D-133): non candidata; len = 0 se nessuna */
     Str_t unsigned_from; /* da dove */
+    Oid_t vector_v;  /* una versione ricevuta il cui vettore, o quello di una
+                      * versione che porta con se', non vale (D-142): non
+                      * candidata; len = 0 se nessuna */
+    Str_t vector_from; /* da dove */
 } Received_t;
 
 #define RECEIVED_INIT { OIDLIST_INIT, STR_INIT, STR_INIT, STR_INIT, STR_INIT, \
                         STR_INIT, 0, { 0U, { 0U } }, NULL, 0U, 0, 0, STR_INIT, \
                         { 0U, { 0U } }, { 0U, { 0U } }, STR_INIT, { 0U, { 0U } }, \
-                        STR_INIT }
+                        STR_INIT, { 0U, { 0U } }, STR_INIT }
 
 void received_free(Received_t *rv);
 

@@ -198,7 +198,7 @@ URL_F=$(git remote get-url origin)
 T=$(tip F "$IDS")
 BLOB=$(printf '%s\n' "$URL_F" | git hash-object -w --stdin)
 TREE=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n' \
-	"$(git rev-parse "$T:content")" "$BLOB" | git mktree)
+	"$(git rev-parse "$T:content")" "$BLOB" | vtree "$T")
 R=$(GIT_COMMITTER_DATE='2001-01-01T00:00:00' git commit-tree "$TREE" -p "$T" -m "shared: s.h")
 git push -q "$URL_F" "$R:refs/shared/$IDS"
 run git shared push origin s.h
@@ -224,7 +224,7 @@ T=$(tip G "$IDU")
 BLOB=$(printf '%s\n' "$URL_G" | git hash-object -w --stdin)
 OTHER=$(printf 'altro\n' | git hash-object -w --stdin)
 TREE=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n' \
-	"$OTHER" "$BLOB" | git mktree)
+	"$OTHER" "$BLOB" | vtree "$T")
 R=$(git commit-tree "$TREE" -p "$T" -m "shared: u.h")
 git push -q "$URL_G" "$R:refs/shared/$IDU"
 run git shared push origin u.h

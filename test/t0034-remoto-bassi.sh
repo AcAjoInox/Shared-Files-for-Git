@@ -39,7 +39,7 @@ mkver() {
 			printf '100644 blob %s\tcreator\n' "$2"
 			[ "$3" = - ] || printf '100644 blob %s\tsovereigns\n' "$3"
 			[ "$4" = - ] || printf '100644 blob %s\theirs\n' "$4"
-		} | git mktree
+		} | vtree "$1"
 	)
 	git commit-tree "$_tree" -p "$1" -m "${5:-shared: p.h}"
 }
@@ -132,7 +132,7 @@ esac
 # --- S-07: nome del file e autore senza controlli per il terminale ----------------
 ESC=$(printf '\033')
 cd "$TRASH/A" || exit 1
-VN=$(git commit-tree "$(git rev-parse "$V2^{tree}")" -p "$V2" -m "shared: e${ESC}[31mvil.h")
+VN=$(git commit-tree "$(vretree "$V2")" -p "$V2" -m "shared: e${ESC}[31mvil.h")
 git push -q "$TRASH/srv/N.git" "$VN:refs/shared/$ID"
 make_repo L1
 cd "$TRASH/L1" || exit 1
@@ -157,7 +157,7 @@ expect_rc "S-07, S-08: nome ripulito senza <dest>: codice 1" 1
 expect_err "S-07, S-08: chiede la destinazione" "is not a plain file name"
 
 cd "$TRASH/R" || exit 1
-VA=$(GIT_AUTHOR_NAME="Ev${ESC}]0;titolo${ESC}il" git commit-tree "$(git rev-parse "$T0^{tree}")" \
+VA=$(GIT_AUTHOR_NAME="Ev${ESC}]0;titolo${ESC}il" git commit-tree "$(vretree "$T0")" \
 	-p "$T0" -m "shared: p.h")
 setseen "$VA"
 run git shared log p.h
@@ -171,7 +171,7 @@ setseen "$T0"
 
 # --- S-08: senza <dest>, solo un nome di file semplice ----------------------------
 cd "$TRASH/A" || exit 1
-VG=$(git commit-tree "$(git rev-parse "$V2^{tree}")" -p "$V2" -m "shared: .github/workflows/ci.yml")
+VG=$(git commit-tree "$(vretree "$V2")" -p "$V2" -m "shared: .github/workflows/ci.yml")
 git push -q "$TRASH/srv/N2.git" "$VG:refs/shared/$ID"
 make_repo L2
 cd "$TRASH/L2" || exit 1
@@ -346,7 +346,7 @@ git shared set -c q.h >/dev/null
 IDQ=$(shared_id q.h)
 TQ=$(git rev-parse "refs/shared/$IDQ")
 TREE=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n' \
-	"$(git rev-parse "$TQ:content")" "$(blob "ssh://gs.invalid/q.git")" | git mktree)
+	"$(git rev-parse "$TQ:content")" "$(blob "ssh://gs.invalid/q.git")" | vtree "$TQ")
 git update-ref "refs/shared/$IDQ" "$(git commit-tree "$TREE" -p "$TQ" -m 'shared: q.h')"
 # Il comando che git lancia si legge dal trace (Git for Windows mette la
 # sua ssh davanti nel PATH: un finto "ssh" nel PATH non basterebbe).

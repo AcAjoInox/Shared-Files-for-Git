@@ -484,6 +484,26 @@ static void print_alien(const SharedEntry_t *e, const Received_t *rv)
     putchar('\n');
 }
 
+/* Una versione ricevuta con un vettore che non vale (D-142). Non
+ * candidata. */
+static void print_bad_vector(const SharedEntry_t *e, const Received_t *rv)
+{
+    char hex[OID_HEX_SIZE];
+
+    if (rv->vector_v.len == 0U) {
+        return;
+    }
+    oid_to_hex(&rv->vector_v, hex);
+    if (s_porc != 0) {
+        cmd_porc(s_eol, "bad-vector", e->id, "%s %s", hex, str_cstr(&rv->vector_from));
+        return;
+    }
+    hex[10] = '\0'; /* abbreviato, come nei messaggi */
+    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+    printf(msg(MSG_STATUS_BAD_VECTOR), hex, str_cstr(&rv->vector_from));
+    putchar('\n');
+}
+
 /* Una versione ricevuta non firmata da una chiave ammessa (D-133). Non
  * candidata. */
 static void print_unsigned(const SharedEntry_t *e, const Received_t *rv)
@@ -937,6 +957,7 @@ int cmd_status(int argc, char **argv)
             print_birth_note(e, &batch);
             if (received) {
                 print_alien(e, &rv);
+                print_bad_vector(e, &rv);
                 print_unsigned(e, &rv);
             }
             /* Cambi di autorita' da decidere (D-111): una riga, non uno

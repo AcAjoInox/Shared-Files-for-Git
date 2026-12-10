@@ -32,7 +32,10 @@
  *
  * Il blob e' scritto da altri: dato non fidato (D-107). Una voce che non
  * rispetta la forma, con piu' di GS_AXIS_MAX assi o con un asse due volte
- * non vale: GS_ERR_FORMAT.
+ * non vale: GS_ERR_FORMAT. La voce e' obbligatoria: una versione senza non
+ * vale, e una versione ricevuta entra solo se il suo vettore segue la
+ * regola sui genitori (vec_check). Cosi' ogni vettore nella catena locale
+ * e' verificato, e un confronto tra due vettori vale quanto il grafo.
  */
 #ifndef GS_VECTOR_H
 #define GS_VECTOR_H
@@ -91,12 +94,26 @@ void vec_join(Vec_t *dst, const Vec_t *src);
 /*
  * Vettore di una versione nuova con i genitori dati (NULL se mancano):
  * scrive il blob della voce (un processo, hash-object) e ne da' l'oid.
- * L'asse e' quello ricordato per id, o uno nuovo. Dopo commit-tree va
+ * L'asse e' quello ricordato per id, o uno nuovo. Un genitore senza la
+ * voce, o con una voce che non vale: GS_ERR_FORMAT. Dopo commit-tree va
  * chiamata vec_created con la versione nata.
  */
 eGsErr_t vec_new(GitBatch_t *b, const char *id, const Oid_t *p1, const Oid_t *p2,
                  Oid_t *blob);
 void vec_created(const Oid_t *version);
+
+/*
+ * Controllo all'ingresso: 1 se ogni versione di c che la repo non ha
+ * ancora verificato porta la voce e segue la regola sui suoi genitori
+ * (un solo asse avanza di 1, o nasce con la versione; gli altri sono il
+ * massimo dei genitori, nello stesso ordine e con le stesse date).
+ * t: una versione gia' della catena, da cui la visita non scende (NULL o
+ * vuota: tutta la storia di c, per una catena appena scaricata). Per
+ * induzione le versioni sotto t sono gia' verificate.
+ * Domande al cat-file e letture dal lettore aperto; un processo
+ * (rev-list) solo se c non sta poco sopra t. Al piu' GS_SCAN_MAX versioni.
+ */
+int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c);
 
 /*
  * La versione v e' entrata nella catena di id, o e' uscita dalla repo

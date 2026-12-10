@@ -246,7 +246,7 @@ unlock A
 # N ha una versione che qui non c'e': il suo contenuto si perde, e l'avviso
 # lo dice.
 cd "$TRASH/B" || exit 1
-X=$(git commit-tree -p "$T0" -m 'shared: p.h' "$(git rev-parse "$T0^{tree}")")
+X=$(git commit-tree -p "$T0" -m 'shared: p.h' "$(vretree "$T0")")
 git push -q "$TRASH/srv/N.git" "$X:refs/shared/$ID" 2>/dev/null
 cd "$TRASH/A" || exit 1
 git remote add nuovo "$TRASH/srv/N.git"
@@ -337,7 +337,7 @@ P=$(cg rev-parse "refs/shared/$ID")
 BAD=$(printf -- '--upload-pack=x\n' | cg hash-object -w --stdin)
 TREE=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n100644 blob %s\tsovereigns\n' \
 	"$(cg rev-parse "$P:content")" "$(cg rev-parse "$P:creator")" "$BAD" |
-	cg mktree)
+	vtree -g cg "$P")
 V=$(cg commit-tree "$TREE" -p "$P" -m "shared: p.h")
 cg update-ref "refs/shared/$ID" "$V"
 run git shared pull

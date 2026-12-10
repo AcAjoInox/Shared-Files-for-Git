@@ -12,12 +12,22 @@
 tip() {
 	git -C "$TRASH/$1" rev-parse -q --verify "refs/shared/$ID"
 }
+# gd: git nella repo $GD, per vtree
+gd() {
+	git -C "$GD" "$@"
+}
 # forged <dir repo> <genitore|-> <contenuto>: una versione con creator = $A
 forged() {
+	GD=$1
 	_c=$(printf '%s\n' "$3" | git -C "$1" hash-object -w --stdin)
 	_cr=$(printf '%s\n' "$A" | git -C "$1" hash-object -w --stdin)
-	_t=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n' "$_c" "$_cr" |
-		git -C "$1" mktree)
+	if [ "$2" = - ]; then
+		_t=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n' "$_c" "$_cr" |
+			vtree -g gd)
+	else
+		_t=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n' "$_c" "$_cr" |
+			vtree -g gd "$2")
+	fi
 	if [ "$2" = - ]; then
 		git -C "$1" commit-tree "$_t" -m 'shared: p.h'
 	else
@@ -84,8 +94,9 @@ expect_out "catena rifatta, porcelain: alien" "alien $ID $V0"
 
 # --- ricezione: una seconda nascita sopra T ------------------------------------------
 git -C "$TRASH/X" fetch -q "$TRASH/R" "refs/shared/$ID:refs/r"
+GD="$TRASH/X"
 NOC=$(printf '100644 blob %s\tcontent\n' "$(git -C "$TRASH/X" rev-parse "refs/r:content")" |
-	git -C "$TRASH/X" mktree)
+	vtree -g gd "$TR")
 V1=$(git -C "$TRASH/X" commit-tree "$NOC" -p "$TR" -m 'shared: p.h')
 V2=$(forged "$TRASH/X" "$V1" "evil2")
 git -C "$TRASH/X" push -q -f "$A" "$V2:refs/shared/$ID" 2>/dev/null

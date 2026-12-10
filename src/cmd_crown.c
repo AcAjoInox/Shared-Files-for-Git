@@ -523,6 +523,10 @@ static int remote_side(Crown_t *c, const char *url, Oid_t *u, Auth_t *au)
         msg_error(MSG_ERR_CROWN_OTHER_CREATOR, str_cstr(&c->e->path), url,
                   str_cstr(&au->creator));
         res = -1;
+    } else if (!vec_check(c->b, &c->t, u)) {
+        /* D-142: i vettori delle versioni che T non ha */
+        msg_error(MSG_ERR_BAD_VECTOR, url, c->e->id);
+        res = -1;
     } else if (!same_family(c, u)) {
         /* Stesso creatore scritto, un'altra nascita (D-130): una copia con
          * il creatore scritto a mano, o un URL riusato. */

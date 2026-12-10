@@ -48,6 +48,7 @@ void received_free(Received_t *rv)
     str_free(&rv->authority);
     str_free(&rv->heir_gone);
     str_free(&rv->alien_from);
+    str_free(&rv->vector_from);
     str_free(&rv->unsigned_from);
     changes_free(rv);
 }
@@ -885,6 +886,16 @@ static void alien_note(Received_t *rv, const Oid_t *v, const char *from)
     }
 }
 
+/* La prima versione con un vettore che non vale, per status (D-142). */
+static void vector_note(Received_t *rv, const Oid_t *v, const char *from)
+{
+    if (rv->vector_v.len == 0U) {
+        rv->vector_v = *v;
+        str_reset(&rv->vector_from);
+        str_add(&rv->vector_from, from);
+    }
+}
+
 /*
  * Toglie dalle candidate le versioni che cambiano l'autorita' senza una
  * decisione (held, con la versione dove fermarsi al loro posto) e quelle
@@ -1085,8 +1096,14 @@ static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
         nl = (nl != NULL) ? nl : (h + strlen(h));
         /* D-130: solo le versioni davvero nuove (che nessun'altra contiene)
          * si controllano; T e' della famiglia per ipotesi. */
-        if (oid_from_hex(&in, h, (size_t)(nl - h)) &&
-            (oid_eq(&in, t) || family_ok(d, &in))) {
+        if (!oid_from_hex(&in, h, (size_t)(nl - h))) {
+            in.len = 0U; /* riga non valida */
+        } else if (!oid_eq(&in, t) && !vec_check(d->b, t, &in)) {
+            /* D-142: il vettore di ogni versione nuova si verifica sui
+             * genitori prima che T possa arrivarci o unirla */
+            oidlist_add(dropped, &in);
+            vector_note(rv, &in, source_of(&in, tips, ins));
+        } else if (oid_eq(&in, t) || family_ok(d, &in)) {
             oidlist_add(&tops, &in);
         } else if (in.len > 0U) {
             oidlist_add(dropped, &in);
@@ -1286,6 +1303,10 @@ eGsErr_t receive_restore_chain(const SharedEntry_t *e, GitBatch_t *b, Oid_t *t)
             }
         }
     }
+    if ((found != 0) && !vec_check(b, NULL, &tip)) {
+        msg_error(MSG_ERR_BAD_VECTOR, str_cstr(&src), e->id); /* D-142 */
+        found = 0;
+    }
     if (found != 0) {
         chain_ref(&ref, e->id);
         err = git_update_ref(str_cstr(&ref), &tip, NULL, "git shared: chain restored");
@@ -1410,6 +1431,8 @@ static void received_reset(Received_t *rv)
     rv->heir_gone_v.len = 0U;
     rv->alien_v.len = 0U;
     str_reset(&rv->alien_from);
+    rv->vector_v.len = 0U;
+    str_reset(&rv->vector_from);
     rv->unsigned_v.len = 0U;
     str_reset(&rv->unsigned_from);
     changes_free(rv);

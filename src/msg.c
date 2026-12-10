@@ -475,6 +475,11 @@ static const char *const msg_en[] = {
     [MSG_STATUS_ALIEN] =
         "version %s from %s is not the same file (another birth): not "
         "taken",
+    [MSG_STATUS_BAD_VECTOR] =
+        "version %s from %s has an invalid version vector: not taken",
+    [MSG_ERR_BAD_VECTOR] =
+        "%s: the chain of %s has a version with an invalid version vector: "
+        "not taken",
     [MSG_ERR_LINK_NEED_BIRTH] =
         "%s: give the signed ID <uuid><birth>, as 'git shared status' "
         "shows it in a repository that has the file",

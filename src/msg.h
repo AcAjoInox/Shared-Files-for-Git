@@ -166,6 +166,8 @@ typedef enum {
     MSG_PUSH_BIRTH_COMMIT_MSG, /* file (D-130) */
     MSG_STATUS_BIRTH_UNCOMMITTED, /* niente (D-130) */
     MSG_STATUS_ALIEN,        /* versione, da dove (D-130) */
+    MSG_STATUS_BAD_VECTOR,   /* versione, da dove (D-142) */
+    MSG_ERR_BAD_VECTOR,      /* url o repo, uuid (D-142) */
     MSG_STATUS_BIRTH_CHANGED, /* nascita della catena, di .gitshared (D-130) */
     MSG_ERR_LINK_NEED_BIRTH, /* argomento (D-130) */
     MSG_ERR_LINK_BAD_BIRTH,  /* argomento (D-130) */

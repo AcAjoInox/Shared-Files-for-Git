@@ -9,7 +9,7 @@
 # version <contenuto> [<genitore>]: commit di versione con quel contenuto
 version() {
 	b=$(printf '%s\n' "$1" | git hash-object -w --stdin)
-	t=$(printf '100644 blob %s\tcontent\n' "$b" | git mktree)
+	t=$(printf '100644 blob %s\tcontent\n' "$b" | vtree $2)
 	if [ -n "$2" ]; then
 		git commit-tree "$t" -p "$2" -m "shared: f.h"
 	else

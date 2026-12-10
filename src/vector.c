@@ -386,19 +386,22 @@ eGsErr_t vec_new(GitBatch_t *b, const char *id, const Oid_t *p1, const Oid_t *p2
     Oid_t axis;
     unsigned long last = 0UL;
     int founding = 0;
+    int has = 0;
     eGsErr_t err = GS_OK;
 
     blob->len = 0U;
     s_pending.valid = 0;
     if ((p1 != NULL) && (p1->len > 0U)) {
-        err = vec_of(b, p1, &v, NULL);
+        err = vec_of(b, p1, &v, &has);
+        err = ((err == GS_OK) && (has == 0)) ? GS_ERR_FORMAT : err;
     }
     if ((err == GS_OK) && (p2 != NULL) && (p2->len > 0U)) {
-        err = vec_of(b, p2, &v2, NULL);
+        err = vec_of(b, p2, &v2, &has);
+        err = ((err == GS_OK) && (has == 0)) ? GS_ERR_FORMAT : err;
         vec_join(&v, &v2);
     }
     if (err != GS_OK) {
-        goto exit;
+        goto exit; /* la voce e' obbligatoria */
     }
     /* Il proprio asse continua solo se i genitori hanno tutte le versioni
      * che la repo ricorda di averci scritto: altrimenti qualcuna e' andata
@@ -434,6 +437,163 @@ exit:
     vec_free(&v2);
     vec_free(&v);
     return err;
+}
+
+/* ---- controllo all'ingresso ---------------------------------------------- */
+
+/* Versioni gia' verificate da questo processo. */
+static OidList_t s_checked = OIDLIST_INIT;
+
+/* Quante versioni la visita legge prima di chiedere a git quali sono
+ * quelle nuove rispetto a t. */
+#define VEC_WALK_NEAR 16U
+
+/* 1 se got, il vettore della versione v, e' quello dei genitori (exp, gia'
+ * unito) con un passo solo: un asse avanza di 1, o nasce con v. */
+static int step_ok(const Vec_t *got, const Vec_t *exp, const Oid_t *v)
+{
+    size_t i;
+    size_t steps = 0U;
+
+    if ((got->n != exp->n) && (got->n != (exp->n + 1U))) {
+        return 0;
+    }
+    for (i = 0U; i < exp->n; i++) {
+        if (!oid_eq(&got->v[i].axis, &exp->v[i].axis)) {
+            return 0;
+        }
+        if (got->v[i].n == exp->v[i].n) {
+            if (got->v[i].at != exp->v[i].at) {
+                return 0;
+            }
+        } else if ((got->v[i].n == (exp->v[i].n + 1UL)) && (got->n == exp->n)) {
+            steps++;
+        } else {
+            return 0;
+        }
+    }
+    if (got->n == exp->n) {
+        return steps == 1U;
+    }
+    /* l'asse nato con v: in fondo, col suo nome, da 1 */
+    return oid_eq(&got->v[exp->n].axis, v) && (got->v[exp->n].n == 1UL);
+}
+
+/* Genitore k-esimo (1 o 2) di v; len 0 se non c'e'. 0 se git non risponde. */
+static int parent_of(GitBatch_t *b, const Oid_t *v, unsigned k, Oid_t *out)
+{
+    char hex[OID_HEX_SIZE];
+    char name[OID_HEX_SIZE + 8U];
+    eGitObj_t type;
+
+    oid_to_hex(v, hex);
+    (void)snprintf(name, sizeof name, "%s^%u", hex, k);
+    type = git_batch_query(b, name, out);
+    if (type != GIT_OBJ_COMMIT) {
+        out->len = 0U;
+    }
+    return type != GIT_OBJ_ERROR;
+}
+
+/* Le versioni di c che t non contiene: un processo. 0 se non riesce o sono
+ * troppe. */
+static int new_versions(const Oid_t *t, const Oid_t *c, OidList_t *out)
+{
+    const char *args[] = { "rev-list", NULL, NULL, "--not", NULL, NULL };
+    char hc[OID_HEX_SIZE];
+    char ht[OID_HEX_SIZE];
+    char max[32];
+    Str_t txt = STR_INIT;
+    const char *line;
+    const char *nl;
+    Oid_t v;
+    int ok;
+
+    oid_to_hex(c, hc);
+    oid_to_hex(t, ht);
+    (void)snprintf(max, sizeof max, "--max-count=%u", GS_SCAN_MAX + 1U);
+    args[1] = max;
+    args[2] = hc;
+    args[4] = ht;
+    ok = (git_run(args, 0U, &txt) == GS_OK);
+    for (line = str_cstr(&txt); ok && (*line != '\0');
+         line = (*nl == '\n') ? (nl + 1) : nl) {
+        nl = strchr(line, '\n');
+        nl = (nl != NULL) ? nl : (line + strlen(line));
+        ok = oid_from_hex(&v, line, (size_t)(nl - line)) && (out->n < GS_SCAN_MAX);
+        if (ok) {
+            oidlist_add(out, &v);
+        }
+    }
+    str_free(&txt);
+    return ok;
+}
+
+int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c)
+{
+    const int with_t = (t != NULL) && (t->len > 0U);
+    OidList_t stack = OIDLIST_INIT;
+    OidList_t done = OIDLIST_INIT; /* verificate in questa visita */
+    OidList_t news = OIDLIST_INIT; /* le sole da guardare, se chieste a git */
+    Vec_t got = VEC_INIT;
+    Vec_t exp = VEC_INIT;
+    Vec_t exp2 = VEC_INIT;
+    Oid_t v;
+    Oid_t p[2];
+    unsigned k;
+    size_t i;
+    int limited = 0;
+    int has = 0;
+    int ok = 1;
+
+    oidlist_add(&stack, c);
+    while (ok && (stack.n > 0U)) {
+        v = stack.v[--stack.n];
+        if ((with_t && oid_eq(&v, t)) || oidlist_has(&s_checked, &v) ||
+            oidlist_has(&done, &v) || ((limited != 0) && !oidlist_has(&news, &v))) {
+            continue; /* gia' della catena, o gia' verificata */
+        }
+        if (done.n >= GS_SCAN_MAX) {
+            ok = 0; /* storia troppo lunga (REQ-NF-011) */
+            break;
+        }
+        /* lontano da t: quali versioni sono davvero nuove lo dice git */
+        if (with_t && (limited == 0) && (done.n >= VEC_WALK_NEAR)) {
+            ok = new_versions(t, c, &news);
+            limited = 1;
+            if (!ok || !oidlist_has(&news, &v)) {
+                continue;
+            }
+        }
+        ok = parent_of(b, &v, 1U, &p[0]) && parent_of(b, &v, 2U, &p[1]) &&
+             (vec_of(b, &v, &got, &has) == GS_OK) && (has != 0);
+        exp.n = 0U;
+        for (k = 0U; ok && (k < 2U); k++) {
+            if (p[k].len > 0U) {
+                ok = (vec_of(b, &p[k], &exp2, &has) == GS_OK) && (has != 0);
+                vec_join(&exp, &exp2);
+            }
+        }
+        ok = ok && step_ok(&got, &exp, &v);
+        if (ok) {
+            oidlist_add(&done, &v);
+            for (k = 0U; k < 2U; k++) {
+                if (p[k].len > 0U) {
+                    oidlist_add(&stack, &p[k]);
+                }
+            }
+        }
+    }
+    for (i = 0U; ok && (i < done.n); i++) {
+        oidlist_add(&s_checked, &done.v[i]);
+    }
+    vec_free(&exp2);
+    vec_free(&exp);
+    vec_free(&got);
+    oidlist_free(&news);
+    oidlist_free(&done);
+    oidlist_free(&stack);
+    return ok;
 }
 
 void vec_created(const Oid_t *version)

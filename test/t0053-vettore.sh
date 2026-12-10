@@ -190,11 +190,108 @@ done
 
 # una voce valida scritta a mano si continua
 git update-ref "refs/shared/$(shared_id f.h)" "$K1"
-git update-ref "refs/shared/$(shared_id f.h)" "$(vbad "$K1 1 5\n")"
+git update-ref "refs/shared/$(shared_id f.h)" "$(vbad "$K1 2 5\n")"
 lines f.h a b c d K
 git commit -q -a -m "f.h: K" 2>/dev/null
 run git shared publish
 expect_rc "voce valida a mano: publish riesce" 0
-expect_eq "voce valida a mano: l'asse continua" "$(axes)" "$K1=2 "
+expect_eq "voce valida a mano: asse nuovo, la memoria non la conosce" "$(axes)" \
+	"$K1=2 big-bang=1 "
+
+# --- controllo all'ingresso: una versione ricevuta da un peer (D-142) -------------
+pair M N
+IDM=$(shared_id f.h)
+cd "$TRASH/M" || exit 1
+TM=$(tip)
+
+# hand <voce|-|ok> <contenuto>: in M, una versione sopra TM con quel
+# contenuto; la voce data, nessuna voce (-), o una voce giusta (ok)
+hand() {
+	_b=$(printf '%s\n' "$2" | git -C "$TRASH/M" hash-object -w --stdin)
+	case "$1" in
+	-) _t=$(printf '100644 blob %s\tcontent\n' "$_b" | git -C "$TRASH/M" mktree) ;;
+	ok) _t=$(printf '100644 blob %s\tcontent\n' "$_b" | vtree -g gm "$TM") ;;
+	*)
+		_v=$(printf "$1" | git -C "$TRASH/M" hash-object -w --stdin)
+		_t=$(printf '100644 blob %s\tcontent\n100644 blob %s\tvector\n' "$_b" "$_v" |
+			git -C "$TRASH/M" mktree)
+		;;
+	esac
+	git -C "$TRASH/M" commit-tree "$_t" -p "$TM" -m "shared: f.h"
+}
+gm() {
+	git -C "$TRASH/M" "$@"
+}
+# announce <versione>: M ha quella versione come T e N ne ha l'avviso
+announce() {
+	git -C "$TRASH/M" update-ref "refs/shared/$IDM" "$1"
+	mkdir -p "$TRASH/N/.git/shared/inbox/$IDM"
+	printf '%s\n' "$TRASH/M" >"$TRASH/N/.git/shared/inbox/$IDM/$1"
+}
+
+cd "$TRASH/N" || exit 1
+n=0
+for bad in \
+	- \
+	"$TM 1 5\n" \
+	"$TM 3 5\n" \
+	"$TM 2 5\nbig-bang 1 5\n" \
+	"big-bang 1 5\n" \
+	"big-bang 1 5\n$TM 1 5\n" \
+	"$TM 2 5\n$TM 1 5\n" \
+	"0000000000000000000000000000000000000001 1 5\n"; do
+	n=$((n + 1))
+	VB=$(hand "$bad" "x$n")
+	announce "$VB"
+	run git shared status
+	expect_eq "ingresso $n: T non avanza" "$(tip)" "$TM"
+	expect_out "ingresso $n: status lo dice" \
+		"has an invalid version vector: not taken"
+	announce "$VB" # il primo status ha tolto l'avviso della versione scartata
+	run git shared status --porcelain
+	expect_out "ingresso $n: porcelain" "bad-vector $IDM $VB"
+	rm -f "$TRASH/N/.git/shared/inbox/$IDM/$VB"
+done
+
+# la data di un asse fermo non si tocca
+DM=$(git cat-file blob "$TM:vector" | awk '{ print $3 }')
+VB=$(hand "$TM 1 $((DM + 1))\nbig-bang 1 5\n" xd)
+announce "$VB"
+run git shared status
+expect_eq "ingresso: data di un asse fermo cambiata, T non avanza" "$(tip)" "$TM"
+rm -f "$TRASH/N/.git/shared/inbox/$IDM/$VB"
+
+# una versione non valida sotto una valida: non passa nemmeno quella sopra
+VB=$(hand "$TM 3 5\n" xs)
+git -C "$TRASH/M" update-ref "refs/shared/$IDM" "$VB"
+TM_OLD=$TM
+TM=$VB
+VG=$(hand ok xs2)
+TM=$TM_OLD
+announce "$VG"
+run git shared status
+expect_eq "ingresso: valida sopra una non valida, T non avanza" "$(tip)" "$TM"
+expect_out "ingresso: valida sopra una non valida, status lo dice" \
+	"has an invalid version vector"
+rm -f "$TRASH/N/.git/shared/inbox/$IDM/$VG"
+
+# link da una catena con un vettore che non vale
+make_repo L
+cd "$TRASH/L" || exit 1
+put o.txt o
+git -C "$TRASH/M" update-ref "refs/shared/$IDM" "$(hand "$TM 3 5\n" xl)"
+run git shared link -c ../M/f.h
+expect_rc "link da una catena non valida: errore" 1
+expect_err "link da una catena non valida: lo dice" "invalid version vector"
+expect_fail "link da una catena non valida: nessuna catena" \
+	git rev-parse -q --verify "refs/shared/$IDM"
+
+# una versione fatta a mano con il vettore giusto entra
+cd "$TRASH/N" || exit 1
+VG=$(hand ok xg)
+announce "$VG"
+run git shared status
+expect_eq "ingresso: vettore giusto, T avanza" "$(tip)" "$VG"
+expect_no_out "ingresso: vettore giusto, nessuna nota" "invalid version vector"
 
 done_testing

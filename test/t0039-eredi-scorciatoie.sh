@@ -98,7 +98,7 @@ TIP=$(git rev-parse "refs/shared/$ID")
 CB=$(git rev-parse "$TIP:creator")
 HB=$(git cat-file blob "$TIP:heirs" | grep -v -F "$B" | git hash-object -w --stdin)
 TREE=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n100644 blob %s\theirs\n' \
-	"$(git rev-parse "$TIP:content")" "$CB" "$HB" | git mktree)
+	"$(git rev-parse "$TIP:content")" "$CB" "$HB" | vtree "$TIP")
 V=$(git commit-tree "$TREE" -p "$TIP" -m 'shared: p.h')
 git push -q "$A" "$V:refs/shared/$ID" 2>/dev/null
 expect_eq "la versione che toglie B e' sul creatore" "$(srv_tip luca/A)" "$V"

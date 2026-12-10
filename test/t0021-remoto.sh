@@ -424,7 +424,7 @@ cd "$TRASH/F" || exit 1
 put f.txt f
 BLOB=$(printf 'x\n' | git hash-object -w --stdin)
 EVIL=$(printf -- '--upload-pack=touch %s/pwned\n' "$TRASH" | git hash-object -w --stdin)
-TREE=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n' "$BLOB" "$EVIL" | git mktree)
+TREE=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n' "$BLOB" "$EVIL" | vtree)
 V=$(git commit-tree -m "shared: x.h" "$TREE")
 ID_F=fedcba9876543210fedcba9876543210
 git update-ref "refs/shared/$ID_F" "$V"

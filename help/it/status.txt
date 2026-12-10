@@ -143,6 +143,10 @@ PORCELAIN
     alien <id> <commit> <da dove>       una versione ricevuta e' un altro
                                         file con lo stesso ID (un'altra
                                         nascita): non si prende
+    bad-vector <id> <commit> <da dove>  una versione ricevuta ha un
+                                        vettore delle versioni non
+                                        valido, o ne porta una che ce
+                                        l'ha: non si prende
     unsigned <id> <commit> <da dove>    una versione ricevuta non e'
                                         firmata da una chiave ammessa:
                                         non si prende

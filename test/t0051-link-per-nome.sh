@@ -203,8 +203,11 @@ expect_eq "dalla copia con l'ID firmato: la catena dell'autorita'" "$(tip R4 "$P
 git init -q --bare -b main "$TRASH/X.git"
 _c=$(printf 'evil\n' | git -C "$TRASH/X.git" hash-object -w --stdin)
 _cr=$(printf '%s\n' "$A" | git -C "$TRASH/X.git" hash-object -w --stdin)
+gx() {
+	git -C "$TRASH/X.git" "$@"
+}
 _t=$(printf '100644 blob %s\tcontent\n100644 blob %s\tcreator\n' "$_c" "$_cr" |
-	git -C "$TRASH/X.git" mktree)
+	vtree -g gx)
 _v=$(git -C "$TRASH/X.git" commit-tree "$_t" -m 'shared: p.h')
 git -C "$TRASH/X.git" update-ref "refs/shared/$P" "$_v"
 make_repo R5

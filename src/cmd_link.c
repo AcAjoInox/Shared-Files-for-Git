@@ -273,6 +273,14 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
         (void)git_delete_refs(&creator);
         goto exit;
     }
+    /* D-142: ogni vettore della catena scaricata, dalla prima versione. */
+    if (!vec_check(b, NULL, &tip)) {
+        msg_error(MSG_ERR_BAD_VECTOR, url, id);
+        str_reset(&creator);
+        str_addz(&creator, str_cstr(&ref));
+        (void)git_delete_refs(&creator);
+        goto exit;
+    }
     /* Da una copia (D-111): chi governa il file, perche' il file seguira'
      * l'autorita' scritta nella catena, non l'URL dato. */
     if ((auth_target(b, &tip, &creator, &sovereign) == GS_OK) && (creator.len > 0U) &&
@@ -288,6 +296,13 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
             if ((remote_fetch(str_cstr(&creator), id, str_cstr(&ref)) != GS_OK) ||
                 (git_batch_query(b, str_cstr(&ref), &tip) != GIT_OBJ_COMMIT)) {
                 msg_error(MSG_ERR_LINK_COPY_NO_AUTH, url, str_cstr(&creator));
+                str_reset(&out);
+                str_addz(&out, str_cstr(&ref));
+                (void)git_delete_refs(&out);
+                goto exit;
+            }
+            if (!vec_check(b, NULL, &tip)) { /* D-142 */
+                msg_error(MSG_ERR_BAD_VECTOR, str_cstr(&creator), id);
                 str_reset(&out);
                 str_addz(&out, str_cstr(&ref));
                 (void)git_delete_refs(&out);
@@ -441,6 +456,10 @@ static int named_source(Repo_t *r, GitBatch_t *b, const char *arg,
      * quella scritta dall'utente (D-130). */
     if (!chain_family(b, &hit->tip, &hit->birth)) {
         msg_error(MSG_ERR_NOT_FAMILY, url, hit->id);
+        goto exit;
+    }
+    if (!vec_check(b, NULL, &hit->tip)) { /* D-142 */
+        msg_error(MSG_ERR_BAD_VECTOR, url, hit->id);
         goto exit;
     }
     if (!signed_from_birth(r, b, &hit->tip, &hit->birth, url, hit->id)) { /* D-133 */
@@ -1016,6 +1035,18 @@ int cmd_link(int argc, char **argv)
     if ((fetched == 0U) || (git_batch_blob(&batch, str_cstr(&text), &blob) == 0)) {
         msg_error(MSG_ERR_SRC_NO_VERSIONS, argv[first], str_cstr(&src.top));
         goto exit;
+    }
+    if (!remote) {
+        /* D-142: i vettori della catena del peer, dalla prima versione
+         * (in remoto li ha gia' controllati remote_source) */
+        Oid_t peer_tip;
+
+        peers_incoming_ref(&text, str_cstr(&id), 0U);
+        if ((git_batch_query(&batch, str_cstr(&text), &peer_tip) != GIT_OBJ_COMMIT) ||
+            !vec_check(&batch, NULL, &peer_tip)) {
+            msg_error(MSG_ERR_BAD_VECTOR, str_cstr(&src.top), str_cstr(&id));
+            goto exit;
+        }
     }
     if (!remote && write && source_differs(&src, &blob)) {
         msg_warning(MSG_WARN_LINK_SOURCE_DIFFERS, argv[first]); /* B-44 */
