@@ -36,12 +36,18 @@ jobs:
 
       - name: Bash con $EPOCHREALTIME
         # Gli script prendono i tempi da $EPOCHREALTIME (bash 5). Su macOS
-        # /bin/bash e' la 3.2: se il bash nel PATH non lo ha, si installa.
+        # /bin/bash e' la 3.2: se il bash nel PATH non lo ha, si installa
+        # e la sua cartella va in testa al PATH dei passi dopo. hash -r:
+        # questa shell ricorda ancora /bin/bash, trovato dal primo controllo.
         shell: bash
         run: |
           if ! bash -c '[ -n "$EPOCHREALTIME" ]'; then
             brew install bash
+            echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+            export PATH="$(brew --prefix)/bin:$PATH"
+            hash -r
           fi
+          command -v bash
           bash -c '[ -n "$EPOCHREALTIME" ]' || { echo "::error::serve bash 5"; exit 1; }
 
       - name: Versioni degli strumenti
