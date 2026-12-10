@@ -444,6 +444,24 @@ Towards GitHub add the network: a command that uses it took 2 to 7 seconds in ou
 
 The measurements are scripts in `test/prestazioni/`: `sh test/prestazioni/run.sh` runs them all, and each figure comes with the number of git processes the command starts. The GitHub workflow `prestazioni`, started by hand from the Actions tab, runs the same scripts on Linux and macOS. There it checks only the processes, against the limits written in `test/prestazioni/processi.sh`: they do not depend on the load of the machine, so one process more is a regression. The times it shows are only a hint: GitHub's runners are shared virtual machines, and their times move far more than 25–30% from one run to the next. The tables above are measured by hand, on Windows.
 
+### Linux and macOS
+
+One run of the workflow (December 2026, git 2.56.1; Linux on x86_64, macOS on arm64), next to the Windows figures above. Every command starts the same number of git processes on the three systems; what changes is the price of a process: about 1.5 ms on Linux, 3–6 ms on macOS, 20–26 ms on Windows.
+
+| Command | Scenario | git processes | Windows | Linux | macOS |
+|---|---|---:|---:|---:|---:|
+| `git shared status` | 1 shared file, aligned | 4 | 82 ms | 6 ms | 23 ms |
+| `git shared status` | 20 shared files | 4 | 130 ms | 28 ms | 39 ms |
+| `git shared status` | receives 20 files from a peer | 6 | 398 ms | 92 ms | 111 ms |
+| `git shared publish` | to 32 peers | 8 | 171 ms | 18 ms | 68 ms |
+| `git shared update -c` | one new version from a peer | 11 | 223 ms | 25 ms | 64 ms |
+| `git shared update -c` | with a clean merge | 17 | 343 ms | 37 ms | 115 ms |
+| `git shared update --peers` | 32 peers to update | 101 | 902 ms | 126 ms | 327 ms |
+| `git shared push` | one version, repository on the same disk | 18 | 463 ms | 31 ms | 195 ms |
+| `git shared pull -c` | one version, repository on the same disk | 25 | 517 ms | 48 ms | 205 ms |
+
+On Windows the time is mostly the processes, so cutting them is what helps there. Where processes are cheap, the work inside git shared shows: receiving 20 files takes 92 ms on Linux with only 6 processes, spent mostly in the questions it asks one by one to `git cat-file`.
+
 ## Limits of Shared Files for Git
 
 - At most 32 local peers per file.
