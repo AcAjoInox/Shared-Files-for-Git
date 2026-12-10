@@ -25,7 +25,7 @@ expect_eq "pulita: la versione nuova discende da T" "$(tip ^)" "$T_A"
 expect_fail "pulita: un solo genitore" git rev-parse -q --verify "refs/shared/$(shared_id f.h)^2"
 expect_fail "pulita: nessuna unione registrata" has_marker
 git commit -q -m "merge f.h"
-expect_eq "pulita: allineato dopo il commit" "$(state)" "    state  aligned"
+expect_eq "pulita: da pubblicare dopo il commit (U-01)" "$(state)" "    state  to publish"
 run git shared publish
 expect_rc "pulita: publish accettato" 0
 expect_out "pulita: inviata" "1 of 1 peers notified"
@@ -49,7 +49,7 @@ run git shared update -c
 expect_rc "update -c: codice 0" 0
 expect_err "update -c: unione precedente abbandonata" "abandoned"
 expect_out "update -c: unita e committata" "f.h: merged and committed"
-expect_eq "update -c: allineato" "$(state)" "    state  aligned"
+expect_eq "update -c: da pubblicare (U-01)" "$(state)" "    state  to publish"
 expect_eq "update -c: contenuto" "$(git show HEAD:f.h | tr '\n' ' ')" "A1 b C2 d E-b2 "
 git shared publish >/dev/null
 git -C ../A shared update -c >/dev/null 2>&1
@@ -88,7 +88,7 @@ expect_fail "risolto: unione tolta" has_marker
 expect_eq "risolto: versione figlia di T" "$(tip ^)" "$T_C"
 expect_eq "risolto: da committare" "$(state)" "    state  applied, to commit"
 git commit -q -m "risolto"
-expect_eq "risolto: allineato" "$(state)" "    state  aligned"
+expect_eq "risolto: da pubblicare (U-01)" "$(state)" "    state  to publish"
 run git shared publish
 expect_out "risolto: inviata" "1 of 1 peers notified"
 
@@ -121,7 +121,7 @@ expect_rc "B-17: codice 0" 0
 expect_eq "B-17: unita anche la versione arrivata dopo" \
 	"$(git show HEAD:f.h | tr '\n' ' ')" "A-c b C-cd2 d e "
 expect_eq "B-17: figlia della T nuova" "$(tip ^)" "$T_C2"
-expect_eq "B-17: allineato" "$(state)" "    state  aligned"
+expect_eq "B-17: da pubblicare (U-01)" "$(state)" "    state  to publish"
 git shared publish >/dev/null
 git -C ../C shared update -c >/dev/null 2>&1
 

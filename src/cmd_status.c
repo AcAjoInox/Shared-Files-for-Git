@@ -1,6 +1,11 @@
 /*
  * cmd_status.c - "git shared status" (REQ-F-012).
  *
+ * "Da pubblicare" vale anche per un file allineato la cui T e' un'unione
+ * o una versione ricevuta che a un peer manca (U-01, receive.h): senza,
+ * dopo il commit di un'unione status direbbe "allineato" e i peer
+ * resterebbero indietro.
+ *
  * Processi git nel caso comune (file allineato), su qualunque numero di
  * file: tre in parallelo (radice, branch, config locale), poi .gitshared
  * e un solo cat-file per tutte le domande. La storia di un file si legge
@@ -902,6 +907,15 @@ int cmd_status(int argc, char **argv)
             }
             if (bstate != BIRTH_KNOWN) {
                 birth.len = 0U;
+            }
+            /* U-01: allineato, ma T e' un'unione o una versione ricevuta
+             * che a un peer manca: resta da pubblicare. Solo qui: per gli
+             * altri comandi il file e' allineato (publish annuncia T senza
+             * creare una versione). */
+            if ((st == STATE_ALIGNED) && (suspended == 0) &&
+                ((received && (rv.to_announce != 0)) ||
+                 receive_is_to_announce(e, &si.tip))) {
+                st = STATE_TO_PUBLISH;
             }
             if (s_porc != 0) {
                 porc_entry(&repo, e, &batch, st, suspended,

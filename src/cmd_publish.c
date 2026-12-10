@@ -41,6 +41,7 @@ int cmd_publish(int argc, char **argv)
     size_t i;
     int first;
     int opened = 0;
+    int pub;
     int rc = GS_EXIT_USAGE;
 
     first = cmd_parse(argc, argv, 0U, MSG_USAGE_PUBLISH, &o);
@@ -96,9 +97,15 @@ int cmd_publish(int argc, char **argv)
             rc = GS_EXIT_ERROR;
         } else if ((st == STATE_TO_PUBLISH) || (st == STATE_ALIGNED)) {
             tip = si.tip;
-            if (cmd_publish_entry(&repo, e, &batch,
-                                  (st == STATE_TO_PUBLISH) ? &si : NULL,
-                                  &tip) != GS_EXIT_OK) {
+            pub = cmd_publish_entry(&repo, e, &batch,
+                                    (st == STATE_TO_PUBLISH) ? &si : NULL, &tip);
+            /* U-01: il segno scritto dalla ricezione qui sopra, che la
+             * voce letta prima non ha */
+            if ((pub == GS_EXIT_OK) && (rv.to_announce != 0) &&
+                (e->to_announce[0] == '\0')) {
+                receive_announced(e);
+            }
+            if (pub != GS_EXIT_OK) {
                 rc = GS_EXIT_ERROR;
             } else if (cmd_ratify_pending(&repo, e, &batch, &tip) != GS_EXIT_OK) {
                 /* D-133: le chiavi degli eredi in attesa, se chi pubblica

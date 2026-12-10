@@ -1118,11 +1118,13 @@ int cmd_publish_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     Oid_t t = *tip;
     AuthBlobs_t auth;
     int rc = GS_EXIT_OK;
+    int failed = 0; /* la versione non e' nata: niente e' stato annunciato */
 
     if (create != NULL) {
         if (new_version(e, b, create, &t) != GS_OK) {
             msg_error(MSG_ERR_PUBLISH, label);
             rc = GS_EXIT_ERROR;
+            failed = 1;
             goto exit;
         }
         *tip = t;
@@ -1170,6 +1172,11 @@ int cmd_publish_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     }
 
 exit:
+    /* U-01: annunciata (un peer che non risponde lo dice l'avviso), o non
+     * piu' T: il segno "da annunciare" ha finito */
+    if ((failed == 0) && (e->to_announce[0] != '\0')) {
+        receive_announced(e);
+    }
     str_free(&todo);
     str_free(&push);
     return rc;

@@ -170,7 +170,7 @@ Ogni comando ha la sua pagina: `git shared <comando> --help`. Le stesse pagine s
 | allineato | Hai l'ultima versione | Niente |
 | da applicare | C'è una versione più recente | `git shared update` |
 | da committare | Hai applicato con `update`, manca il commit | `git commit` |
-| da pubblicare | Hai una modifica che i peer non hanno | `git shared publish` |
+| da pubblicare | Hai una modifica, o una versione unita, che i peer non hanno | `git shared publish` |
 | divergente | Tu e un peer avete modificato il file separatamente | `git shared update` |
 | unione in corso | `update` ha trovato un conflitto | Correggi, `git add`, `git shared update`; oppure `git shared update --ours` / `--theirs` |
 | in attesa di commit | `set`, `link`, `unlink` o `mv` non ancora committato | `git commit` o `git restore` |

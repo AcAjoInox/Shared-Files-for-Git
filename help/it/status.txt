@@ -16,7 +16,9 @@ DESCRIZIONE
     aligned               hai l'ultima versione: niente da fare
     new version to apply  un peer ne ha pubblicata una nuova: update
     applied, to commit    update l'ha applicata: commit
-    to publish            l'hai modificato sull'ultima versione: publish
+    to publish            l'hai modificato sull'ultima versione, oppure
+                          l'ultima e' un'unione, o una versione presa dal
+                          remoto, che a un peer manca: publish
     diverged              l'hai modificato su una versione vecchia, o due
                           peer hanno pubblicato senza vedersi: update,
                           che unisce

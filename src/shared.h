@@ -65,6 +65,12 @@ typedef struct {
                                               * chiave: l'ultima versione
                                               * valida sotto quella, se e'
                                               * nuova; "" se non c'e' */
+    char to_announce[GS_OID_HEX_MAX + 1U]; /* .git/config
+                                            * shared.<id>.toAnnounce: una
+                                            * versione arrivata in T senza
+                                            * avviso ai peer (U-01); vale
+                                            * solo se e' ancora T; "" se
+                                            * nessuna */
     unsigned in_gitshared : 1U; /* sezione in .gitshared (working tree) */
     unsigned in_config : 1U;    /* sezione [shared "<id>"] in .git/config */
     unsigned valid : 1U;        /* id, nascita e path ben formati */

@@ -89,6 +89,8 @@ typedef struct {
                             * rifiutati (rejected = 1) (D-111) */
     size_t nchanges;
     int advanced;    /* 1 se T e' avanzata */
+    int to_announce; /* 1 se T e' avanzata su una versione che a un peer
+                      * manca: da annunciare con publish (U-01) */
     Str_t heir_gone; /* un erede di T che una versione ricevuta toglie o
                       * sostituisce: versione non candidata (D-134); ""
                       * se nessuna */
@@ -102,7 +104,7 @@ typedef struct {
 } Received_t;
 
 #define RECEIVED_INIT { OIDLIST_INIT, STR_INIT, STR_INIT, STR_INIT, STR_INIT, \
-                        STR_INIT, 0, { 0U, { 0U } }, NULL, 0U, 0, STR_INIT, \
+                        STR_INIT, 0, { 0U, { 0U } }, NULL, 0U, 0, 0, STR_INIT, \
                         { 0U, { 0U } }, { 0U, { 0U } }, STR_INIT, { 0U, { 0U } }, \
                         STR_INIT }
 
@@ -159,6 +161,24 @@ eGsErr_t receive_pending_auth(const Repo_t *r, const SharedEntry_t *e,
  */
 eGsErr_t receive_peek(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
                       Received_t *rv);
+
+/*
+ * Da annunciare (U-01). T puo' cambiare senza che i peer lo sappiano:
+ * un'unione di update nasce in T, una versione arriva dalla rete (pull) o
+ * da un peer che non conosce gli altri. Dopo il commit il file e'
+ * allineato, e solo publish porta la versione ai peer: lo ricorda
+ * shared.<id>.toAnnounce = <T>, che vale finche' T e' quella.
+ *
+ * receive_to_announce: la scrive se la voce ha un peer senza t (ne' come
+ * ultima versione, ne' come avviso); 1 se l'ha scritta. Solo file, piu' un
+ * processo se scrive.
+ * receive_is_to_announce: 1 se quella scritta e' t e a un peer manca
+ * ancora. Nessun processo.
+ * receive_announced: la toglie (publish).
+ */
+int receive_to_announce(const SharedEntry_t *e, const Oid_t *t);
+int receive_is_to_announce(const SharedEntry_t *e, const Oid_t *t);
+void receive_announced(const SharedEntry_t *e);
 
 /* Quanti cambi di autorita' aspettano una decisione (rejected = 0). */
 size_t receive_pending_changes(const Received_t *rv);

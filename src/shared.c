@@ -567,6 +567,11 @@ static void parse_local_rec(Repo_t *r, const char *rec)
                 !shared_birth_is_zero(k.value)) {
                 memcpy(e->birth_seen, k.value, strlen(k.value) + 1U);
             }
+        } else if (field_is(&k, "toannounce")) {
+            /* U-01: un valore malformato vale come nessuna */
+            if (birth_is_valid(k.value, strlen(k.value))) {
+                memcpy(e->to_announce, k.value, strlen(k.value) + 1U);
+            }
         } else if (field_is(&k, "unsigned")) {
             /* D-133: un valore malformato vale come nessuna */
             parse_unsigned(e, k.value);

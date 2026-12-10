@@ -286,4 +286,48 @@ git shared unlink -c p.h >/dev/null 2>&1
 expect_fail "unlink: ref nuova tolta" git rev-parse -q --verify "refs/shared-authority/$ID"
 expect_fail "unlink: ref vecchia tolta" git rev-parse -q --verify "refs/shared-creator/$ID"
 
+# --- U-13: dopo un push rifiutato status non consiglia piu' push --------------------
+# Il rifiuto dice che l'autorita' e' piu' avanti: push scarica la sua
+# versione, e status dice di unire invece di "ahead: run push".
+git init -q --bare -b main "$TRASH/srv/H.git"
+make_repo H
+cd "$TRASH/H" || exit 1
+git remote add origin "$TRASH/srv/H.git"
+printf 'l1\nl2\nl3\n' >r.h
+git add r.h
+git commit -q -m r.h
+git shared set -c r.h >/dev/null
+IDR=$(shared_id r.h)
+git shared push origin r.h >/dev/null 2>&1
+SRV_H=$(git remote get-url origin)
+make_repo I
+cd "$TRASH/I" || exit 1
+put o.txt o
+git shared link -c "$SRV_H" "$(sid "$SRV_H" "$IDR")" >/dev/null 2>&1
+cd "$TRASH/H" || exit 1
+printf 'H1\nl2\nl3\n' >r.h
+git commit -q -a -m H1
+git shared publish >/dev/null 2>&1
+git shared push >/dev/null 2>&1
+cd "$TRASH/I" || exit 1
+printf 'l1\nl2\nI3\n' >r.h
+git commit -q -a -m I3
+git shared publish >/dev/null 2>&1
+run git shared status
+expect_out "U-13: prima del push: ahead" "(ahead: run 'git shared push'"
+run git shared push
+expect_rc "U-13: push rifiutato: codice 1" 1
+expect_err "U-13: push rifiutato: consiglia pull" "has a newer version: run 'git shared pull'"
+expect_eq "U-13: la versione dell'autorita' e' stata vista" "$(seen I "$IDR")" "$(srv_tip H "$IDR")"
+run git shared status
+expect_no_out "U-13: status non consiglia piu' push" "(ahead: run 'git shared push'"
+expect_out "U-13: status dice di unire" "(diverged: run 'git shared update', then 'git shared push'"
+run git shared status --porcelain
+expect_out "U-13: porcelain: diverged" "authority $IDR diverged "
+run git shared update -c
+expect_rc "U-13: update unisce senza rete" 0
+run git shared push
+expect_rc "U-13: push dell'unione: codice 0" 0
+expect_out "U-13: push dell'unione: passa" "r.h: pushed to the creator $SRV_H"
+
 done_testing

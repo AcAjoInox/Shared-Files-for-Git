@@ -253,4 +253,66 @@ done
 impacchetta
 stati newer "piu avanti" --no-receive
 
+# --- U-01: un'unione committata resta da pubblicare ----------------------------------------------
+# L'unione nasce in T con update: dopo il commit il file e' allineato, ma
+# nessun peer ha la versione unita. Status lo dice finche' publish non la
+# annuncia, o finche' i peer non l'hanno presa da soli.
+U=$TRASH/u
+mkdir "$U"
+make_repo u/A
+cd "$U/A" || exit 1
+printf 'l1\nl2\nl3\n' >q.h
+git add q.h
+git commit -q -m q.h
+git shared set -c q.h >/dev/null
+IDU=$(shared_id q.h)
+for R in B C; do
+	make_repo "u/$R"
+	cd "$U/$R" || exit 1
+	put o.txt o
+	git shared link -c ../A/q.h >/dev/null
+done
+# unione <riga 1> <riga 3>: A cambia la prima riga e pubblica, B cambia la
+# terza, unisce con update e committa
+unione() {
+	cd "$U/A" || exit 1
+	filtra q.h sed "1s/.*/$1/"
+	git commit -q -a -m "$1"
+	git shared publish >/dev/null 2>&1
+	cd "$U/B" || exit 1
+	filtra q.h sed "3s/.*/$2/"
+	git commit -q -a -m "$2"
+	git shared update >/dev/null 2>&1
+	git commit -q -a -m unione
+}
+unione A1 B3
+expect_eq "U-01: l'unione ha le due righe" "$(tr '\n' ' ' <q.h)" "A1 l2 B3 "
+expect_eq "U-01: il segno e' la versione unita" \
+	"$(git config "shared.$IDU.toAnnounce")" "$(git rev-parse "refs/shared/$IDU")"
+run git shared status
+expect_out "U-01: unione committata: da pubblicare" "    state  to publish"
+run git shared status --porcelain
+expect_out "U-01: porcelain: to-publish" "file $IDU to-publish active q.h"
+run git shared publish
+expect_rc "U-01: publish: codice 0" 0
+expect_out "U-01: publish annuncia l'unione" "q.h: 2 of 2 peers notified"
+expect_no_out "U-01: publish non crea un'altra versione" "new version created"
+expect_eq "U-01: publish toglie il segno" "$(git config "shared.$IDU.toAnnounce")" ""
+run git shared status
+expect_out "U-01: dopo publish: allineato" "    state  aligned"
+for R in A C; do
+	(cd "$U/$R" && git shared update -c) >/dev/null 2>&1
+done
+# I peer prendono l'unione da soli (update --scan): niente da annunciare,
+# anche se il segno c'e' ancora.
+unione A1b B3b
+run git shared status
+expect_out "U-01: seconda unione: da pubblicare" "    state  to publish"
+for R in A C; do
+	(cd "$U/$R" && git shared update --scan -c) >/dev/null 2>&1
+done
+cd "$U/B" || exit 1
+run git shared status
+expect_out "U-01: i peer l'hanno gia' presa: allineato" "    state  aligned"
+
 done_testing

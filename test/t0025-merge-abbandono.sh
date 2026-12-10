@@ -118,7 +118,7 @@ expect_eq "amend: divergente" "$(state)" "    state  diverged"
 run git shared update
 expect_rc "amend: codice 0" 0
 expect_out "amend: niente da committare" "f.h: merged, nothing to commit"
-expect_eq "amend: allineato" "$(state)" "    state  aligned"
+expect_eq "amend: da pubblicare (U-01)" "$(state)" "    state  to publish"
 run git shared publish
 expect_rc "amend: publish accettato" 0
 

@@ -212,6 +212,9 @@ static eStep_t merge_step(const Repo_t *r, const SharedEntry_t *e,
             goto exit;
         }
         *tip = v;
+        /* U-01: nessun peer ha l'unione; dopo il commit il file e'
+         * allineato, e status deve ancora dire di pubblicare */
+        (void)receive_to_announce(e, &v);
     }
     drop_marker(e, b);
     step = STEP_DONE;

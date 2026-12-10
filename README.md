@@ -173,7 +173,7 @@ Each command has its own page: `git shared <command> --help`. The same pages are
 | aligned | You have the latest version | Nothing |
 | new version to apply | There is a newer version | `git shared update` |
 | applied, to commit | You applied it with `update`, the commit is missing | `git commit` |
-| to publish | You have a change the peers don't have | `git shared publish` |
+| to publish | You have a change, or a merged version, the peers don't have | `git shared publish` |
 | diverged | You and a peer changed the file separately | `git shared update` |
 | merge in progress | `update` found a conflict | Fix it, `git add`, `git shared update`; or `git shared update --ours` / `--theirs` |
 | pending commit | `set`, `link`, `unlink` or `mv` not committed yet | `git commit` or `git restore` |

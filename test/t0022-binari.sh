@@ -96,7 +96,7 @@ expect_fail "--ours: unione tolta" has_marker
 expect_eq "--ours: versione figlia di T" "$(tip ^)" "$T_A"
 git show "$(tip):content" >"$TRASH/.v"
 expect_ok "--ours: la versione ha il contenuto nostro" same "$TRASH/.v" b2
-expect_eq "--ours: allineato" "$(state)" "    state  aligned"
+expect_eq "--ours: da pubblicare (U-01)" "$(state)" "    state  to publish"
 run git shared publish
 expect_out "--ours: inviata" "1 of 1 peers notified"
 cd "$TRASH/A" || exit 1
@@ -186,8 +186,8 @@ expect_rc "testo --ours: codice 0" 0
 expect_eq "testo --ours: file nostro, senza marker" "$(tr '\n' ' ' <f.h)" "a D c "
 expect_eq "testo --ours: versione figlia di T" \
 	"$(git rev-parse "refs/shared/$(shared_id f.h)^")" "$T_C"
-expect_eq "testo --ours: allineato" "$(git shared status 2>/dev/null | grep state)" \
-	"    state  aligned"
+expect_eq "testo --ours: da pubblicare (U-01)" "$(git shared status 2>/dev/null | grep state)" \
+	"    state  to publish"
 
 # Risoluzione gia' in staging: --theirs non la scavalca.
 cd "$TRASH/C" || exit 1

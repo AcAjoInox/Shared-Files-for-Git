@@ -1272,10 +1272,72 @@ static void note_new_heir(const SharedEntry_t *e, Decide_t *d, const Oid_t *t)
     auth_free(&na);
 }
 
+/* 1 se a un peer manca t: non e' la sua ultima versione e non ne ha
+ * l'avviso (U-01). Solo dai file: un peer che si legge solo con git vale
+ * come senza. */
+static int peer_lacks(const SharedEntry_t *e, const Oid_t *t)
+{
+    size_t n = str_zcount(&e->peers);
+    Oid_t *tips = xmalloc(((n > 0U) ? n : 1U) * sizeof *tips);
+    const char *p;
+    size_t k;
+    int lacks = 0;
+
+    peers_tips_read(e->id, &e->peers, tips);
+    for (k = 0U, p = str_znext(&e->peers, NULL); (p != NULL) && (lacks == 0);
+         k++, p = str_znext(&e->peers, p)) {
+        lacks = !((tips[k].len > 0U) && oid_eq(&tips[k], t)) &&
+                !inbox_has(p, e->id, t);
+    }
+    free(tips);
+    return lacks;
+}
+
+int receive_to_announce(const SharedEntry_t *e, const Oid_t *t)
+{
+    const char *args[] = { "config", NULL, NULL, NULL };
+    char hex[OID_HEX_SIZE];
+    Str_t key = STR_INIT;
+    int done = 0;
+
+    if ((e->peers.len > 0U) && peer_lacks(e, t)) {
+        oid_to_hex(t, hex);
+        str_addf(&key, "shared.%s.toAnnounce", e->id);
+        args[1] = str_cstr(&key);
+        args[2] = hex;
+        done = (git_run(args, 0U, NULL) == GS_OK);
+    }
+    str_free(&key);
+    return done;
+}
+
+int receive_is_to_announce(const SharedEntry_t *e, const Oid_t *t)
+{
+    char hex[OID_HEX_SIZE];
+
+    if ((e->to_announce[0] == '\0') || (e->peers.len == 0U) || (t->len == 0U)) {
+        return 0;
+    }
+    oid_to_hex(t, hex);
+    return (strcmp(hex, e->to_announce) == 0) && peer_lacks(e, t);
+}
+
+void receive_announced(const SharedEntry_t *e)
+{
+    const char *args[] = { "config", "--unset-all", NULL, NULL };
+    Str_t key = STR_INIT;
+
+    str_addf(&key, "shared.%s.toAnnounce", e->id);
+    args[2] = str_cstr(&key);
+    (void)git_run(args, PROC_STDERR_NULL, NULL);
+    str_free(&key);
+}
+
 /* Azzera rv per una nuova ricezione. */
 static void received_reset(Received_t *rv)
 {
     rv->advanced = 0;
+    rv->to_announce = 0;
     rv->heads.n = 0U;
     rv->auth_tip.len = 0U;
     rv->sovereign = 0;
@@ -1423,6 +1485,9 @@ eGsErr_t receive_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     if (rv->advanced) {
         set_authority(e, b, &t, &seen, rv);
         note_new_heir(e, &d, &t);
+        /* U-01: arrivata dalla rete, o da un peer che non conosce gli
+         * altri: a chi manca la porta publish */
+        rv->to_announce = receive_to_announce(e, &t);
     }
 
 cleanup:

@@ -475,6 +475,32 @@ static void say_unpublished(eMsgId_t id, const char *label, int nothing_else, in
     }
 }
 
+/*
+ * U-13: l'autorita' ha rifiutato perche' e' piu' avanti. La sua versione
+ * si scarica subito, come farebbe status --remote: l'ultima versione vista
+ * e' quella vera, e status smette di dire "ahead: run push" per dire di
+ * unire. Le firme si verificano come in ogni comando di rete (D-133).
+ * Riapre il cat-file, che deve vedere le versioni nuove: 0 se non si
+ * riapre. urls cambia: chi chiama non lo usa piu'.
+ */
+static int fetch_newer(Repo_t *r, GitBatch_t *b, const unsigned char *newer,
+                       Str_t *urls)
+{
+    unsigned char *res = xmalloc((r->n > 0U) ? r->n : 1U);
+    int ok;
+
+    cmd_fetch_creators(r, b, newer, res, urls, NULL);
+    git_batch_close(b);
+    ok = (git_batch_open(b) == GS_OK);
+    if (ok) {
+        cmd_verify_fetched(r, b, res, urls);
+    } else {
+        msg_fatal(MSG_ERR_PROC, "git cat-file");
+    }
+    free(res);
+    return ok;
+}
+
 /* Iscrizioni in corso (D-114), per voce: la versione d'iscrizione e' in
  * tips[i], T in orig[i]. */
 typedef struct {
@@ -491,11 +517,12 @@ typedef struct {
  * qualcuna. sov[i]: l'autorita' e' un sovrano (per i messaggi). Le
  * iscrizioni (en) finiscono qui: tips[i] torna T se non sono passate.
  * unpub[i]: il commit non pubblicato da segnalare (U-19), MSG_COUNT se no.
+ * newer[i] = 1 se l'autorita' ha rifiutato perche' e' piu' avanti (U-13).
  */
 static int push_creators(const Repo_t *r, GitBatch_t *b, const unsigned char *sel,
                          const Str_t *urls, const unsigned char *sov,
                          Oid_t *tips, const Oid_t *seen, const Enroll_t *en,
-                         const eMsgId_t *unpub)
+                         const eMsgId_t *unpub, unsigned char *newer)
 {
     size_t n = r->n;
     Oid_t *v = xmalloc(((n > 0U) ? n : 1U) * sizeof *v);
@@ -565,6 +592,7 @@ static int push_creators(const Repo_t *r, GitBatch_t *b, const unsigned char *se
                      * che qui mancano: lo si dice, senza errore */
                     msg_warning(MSG_WARN_CREATOR_NEWER, label, auth_role(sov[x]), url);
                     say_unpublished(unpub[x], label, 1, &rc);
+                    newer[x] = 1U;
                     continue;
                 }
                 if (oid_eq(&seen[x], &en->orig[x])) {
@@ -605,6 +633,7 @@ static int push_creators(const Repo_t *r, GitBatch_t *b, const unsigned char *se
                 } else {
                     msg_error(MSG_ERR_CREATOR_NEWER, label, auth_role(sov[x]), url);
                 }
+                newer[x] = 1U;
                 rc = GS_EXIT_ERROR;
                 break;
             default:
@@ -640,6 +669,7 @@ int cmd_push(int argc, char **argv)
     Oid_t *tips = NULL;    /* T di ogni voce */
     Oid_t *seen = NULL;    /* ultima versione vista del creatore */
     eMsgId_t *unpub = NULL; /* commit non pubblicato (U-19), MSG_COUNT se no */
+    unsigned char *newer = NULL; /* rifiutato: l'autorita' e' piu' avanti (U-13) */
     Enroll_t en = { NULL, NULL, NULL, NULL, "" };
     Str_t ref = STR_INIT;
     const SharedEntry_t *e;
@@ -655,6 +685,7 @@ int cmd_push(int argc, char **argv)
     int first;
     int any = 0;
     int opened = 0;
+    int batch_ok = 0;
     int rc = GS_EXIT_USAGE;
 
     first = cmd_parse(argc, argv, CMD_OPT_SIGN, MSG_USAGE_PUSH, &o);
@@ -685,6 +716,7 @@ int cmd_push(int argc, char **argv)
         goto exit;
     }
     opened = 1;
+    batch_ok = 1;
     if ((remote == NULL) && (o.dashdash == 0U) && (npos == 1) &&
         (remote_url(str_cstr(&repo.top), pos[0], &own) == GS_OK)) {
         remote = pos[0]; /* un remote con quel nome: non e' un path */
@@ -707,6 +739,8 @@ int cmd_push(int argc, char **argv)
     tips = xmalloc(((n > 0U) ? n : 1U) * sizeof *tips);
     seen = xmalloc(((n > 0U) ? n : 1U) * sizeof *seen);
     unpub = xmalloc(((n > 0U) ? n : 1U) * sizeof *unpub);
+    newer = xmalloc((n > 0U) ? n : 1U);
+    memset(newer, 0, (n > 0U) ? n : 1U);
     en.on = xmalloc((n > 0U) ? n : 1U);
     en.orig = xmalloc(((n > 0U) ? n : 1U) * sizeof *en.orig);
     en.ab = xmalloc(((n > 0U) ? n : 1U) * sizeof *en.ab);
@@ -799,11 +833,16 @@ int cmd_push(int argc, char **argv)
     }
     /* Prima l'autorita', poi la copia: con la versione che e' rimasta
      * (un'iscrizione rifiutata non va nemmeno nella copia, D-114). */
-    if (push_creators(&repo, &batch, sel, urls, sov, tips, seen, &en, unpub) !=
-        GS_EXIT_OK) {
+    if (push_creators(&repo, &batch, sel, urls, sov, tips, seen, &en, unpub,
+                      newer) != GS_EXIT_OK) {
         rc = GS_EXIT_ERROR;
     }
     push_copies(&repo, sel, urls, tips, &own);
+    /* U-13: per ultimo, urls non serve piu' */
+    if ((memchr(newer, 1, n) != NULL) && !fetch_newer(&repo, &batch, newer, urls)) {
+        batch_ok = 0;
+        rc = GS_EXIT_FATAL;
+    }
 
 exit:
     if (urls != NULL) {
@@ -815,6 +854,7 @@ exit:
     free(en.ab);
     free(en.orig);
     free(en.on);
+    free(newer);
     free(unpub);
     free(seen);
     free(tips);
@@ -822,7 +862,9 @@ exit:
     free(urls);
     free(sel);
     if (opened != 0) {
-        git_batch_close(&batch);
+        if (batch_ok != 0) {
+            git_batch_close(&batch);
+        }
         repo_close(&repo);
     }
     str_free(&ref);

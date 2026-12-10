@@ -52,7 +52,9 @@ DESCRIPTION
     aligned               you have the latest version: nothing to do
     new version to apply  a peer published a newer one: update
     applied, to commit    update applied it: commit
-    to publish            you changed it on the latest version: publish
+    to publish            you changed it on the latest version, or the
+                          latest one is a merge, or a version taken from
+                          the remote, that a peer does not have: publish
     diverged              you changed it on an older version, or two
                           peers published without seeing each other:
                           update, which merges

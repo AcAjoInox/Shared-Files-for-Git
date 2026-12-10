@@ -139,7 +139,7 @@ expect_eq "B-49: primo genitore la T di partenza" "$(tip ^1)" "$T_R"
 expect_eq "B-49: secondo genitore la versione del peer" "$(tip ^2)" "$T_Q"
 expect_eq "B-49: contenuto della risoluzione" "$(git show HEAD:f.h | tr '\n' ' ')" \
 	"QR1 b c d e "
-expect_eq "B-49: allineato" "$(state)" "    state  aligned"
+expect_eq "B-49: da pubblicare (U-01)" "$(state)" "    state  to publish"
 run git shared publish
 expect_out "B-49: inviata" "1 of 1 peers notified"
 cd "$TRASH/Q" || exit 1
