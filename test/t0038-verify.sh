@@ -12,12 +12,20 @@
 # Gli eredi (D-114) cambierebbero le versioni: qui non servono.
 git config --global shared.heir false
 
-# ci <nome> [<opzioni di clone>]: clone della repo bare srv/C.git (o di
-# quella data con SRV=) in $TRASH/ci-<nome>, e ci si entra
+# ci <nome> [<opzioni di clone>]: clone della repo bare srv/C.git in
+# $TRASH/ci-<nome>, e ci si entra
 ci() {
-	_n=$1
-	shift
-	git clone -q "$@" "${SRV:-$SRV_C}" "$TRASH/ci-$_n" 2>/dev/null
+	ci_da "$SRV_C" "$@"
+}
+
+# ci_da <url> <nome> [<opzioni di clone>]: come ci, da un'altra repo.
+# Non "SRV=<url> ci ...": con /bin/sh di macOS (bash 3.2 in modo POSIX)
+# un'assegnazione davanti a una funzione resta anche dopo la chiamata.
+ci_da() {
+	_u=$1
+	_n=$2
+	shift 2
+	git clone -q "$@" "$_u" "$TRASH/ci-$_n" 2>/dev/null
 	cd "$TRASH/ci-$_n" || exit 1
 }
 
@@ -96,7 +104,7 @@ run git shared verify --strict
 expect_rc "allineato, --strict: codice 0" 0
 
 # La repo del creatore: origin e' gia' l'autorita'.
-SRV=$SRV_A ci creatore
+ci_da "$SRV_A" creatore
 run git shared verify
 expect_rc "clone del creatore: codice 0" 0
 expect_out "clone del creatore: allineato" "p.h: ok, the latest version"
@@ -207,7 +215,7 @@ git shared link -c "$SRV_A" "$(sid "$SRV_A" "$ID")" p.h >/dev/null 2>&1
 git push -q origin main 2>/dev/null
 SRV_D=$(git remote get-url origin)
 
-SRV=$SRV_D ci senza-copia
+ci_da "$SRV_D" senza-copia
 run git shared verify
 expect_rc "senza copia: codice 0" 0
 expect_err "senza copia: avviso" \
