@@ -20,6 +20,52 @@
 
 static int url_is_path(const char *u);
 
+/* s = p. */
+static void str_set(Str_t *s, const char *p)
+{
+    str_reset(s);
+    str_add(s, p);
+}
+
+/* 1 se gli n byte di s sono la parola w. */
+static int span_is(const char *s, size_t n, const char *w)
+{
+    return (strlen(w) == n) && (strncmp(s, w, n) == 0);
+}
+
+/* Come span_is, senza distinzione di maiuscole; w e' in minuscolo. */
+static int word_is(const char *s, size_t n, const char *w)
+{
+    size_t k = 0U;
+    int same = (strlen(w) == n);
+
+    while (same && (k < n)) {
+        same = (tolower((unsigned char)s[k]) == (unsigned char)w[k]);
+        k++;
+    }
+    return same;
+}
+
+/*
+ * Le righe di un testo, una per chiamata: la riga che comincia in *pos va
+ * in line e len ('\n' escluso) e *pos passa alla successiva. 0 alla fine
+ * del testo.
+ */
+static int line_next(const char **pos, const char **line, size_t *len)
+{
+    int more = (**pos != '\0');
+
+    if (more) {
+        *line = *pos;
+        *len = strcspn(*pos, "\n");
+        *pos += *len;
+        if (**pos == '\n') {
+            (*pos)++;
+        }
+    }
+    return more;
+}
+
 /*
  * Un URL che arriva dalla catena e' scritto da altri: non deve poter
  * diventare un'opzione di git ("--upload-pack=<comando>") ne' spezzare le
@@ -35,24 +81,33 @@ int remote_url_ok(const char *url)
     size_t n = strlen(url);
     size_t k;
     size_t len;
-    int path = -1;
+    int ascii_only;
+    int ok = 0;
 
     if ((n == 0U) || (n > GS_PATH_MAX) || (url[0] == '-')) {
-        return 0;
+        goto exit;
     }
+    ascii_only = !url_is_path(url);
     for (k = 0U; k < n; k += len) {
         len = str_char_printable(url + k);
-        if (len == 0U) {
-            return 0;
-        }
-        if ((len > 1U) && (path < 0)) {
-            path = url_is_path(url);
-        }
-        if ((len > 1U) && (path == 0)) {
-            return 0;
+        if ((len == 0U) || ((len > 1U) && ascii_only)) {
+            goto exit;
         }
     }
-    return 1;
+    ok = 1;
+
+exit:
+    return ok;
+}
+
+/* 1 se la variabile d'ambiente c'e' e non e' vuota. */
+static int env_set(const char *name)
+{
+    char *v = sys_getenv(name);
+    int set = (v != NULL) && (v[0] != '\0');
+
+    free(v);
+    return set;
 }
 
 /*
@@ -72,30 +127,18 @@ static void no_prompt(void)
     static const char *const args[] = { "config", "core.sshCommand", NULL };
     static int done = 0;
     Str_t out = STR_INIT;
-    char *v;
-    int own = 0;
 
-    if (done != 0) {
-        return;
+    if (done == 0) {
+        done = 1;
+        (void)sys_setenv("GIT_TERMINAL_PROMPT", "0");
+        (void)sys_setenv("GCM_INTERACTIVE", "never");
+        if (!env_set("GIT_SSH_COMMAND") && !env_set("GIT_SSH") &&
+            ((git_run(args, PROC_STDERR_NULL, &out) != GS_OK) || (out.len == 0U))) {
+            (void)sys_setenv("GIT_SSH_COMMAND",
+                             "ssh -o BatchMode=yes -o ConnectTimeout=15");
+        }
+        str_free(&out);
     }
-    done = 1;
-    (void)sys_setenv("GIT_TERMINAL_PROMPT", "0");
-    (void)sys_setenv("GCM_INTERACTIVE", "never");
-    v = sys_getenv("GIT_SSH_COMMAND");
-    own = (v != NULL) && (v[0] != '\0');
-    free(v);
-    v = sys_getenv("GIT_SSH");
-    own = own || ((v != NULL) && (v[0] != '\0'));
-    free(v);
-    if ((own == 0) && (git_run(args, PROC_STDERR_NULL, &out) == GS_OK) &&
-        (out.len > 0U)) {
-        own = 1;
-    }
-    if (own == 0) {
-        (void)sys_setenv("GIT_SSH_COMMAND",
-                         "ssh -o BatchMode=yes -o ConnectTimeout=15");
-    }
-    str_free(&out);
 }
 
 /*
@@ -123,9 +166,35 @@ static size_t add_net_opts(const char **args)
     return NET_OPTS_N;
 }
 
+/*
+ * Testa di un fetch di catene: le opzioni di rete, poi un fetch che non
+ * tocca tag, FETCH_HEAD, gc e sottomoduli. Ritorna quanti argomenti ha
+ * scritto; in un vettore di FETCH_ARGS_N ne restano quattro, NULL compreso.
+ */
+#define FETCH_ARGS_N (NET_OPTS_N + 10U)
+static size_t add_fetch_args(const char **args)
+{
+    static const char *const fetch[] = { "fetch", "-q", "--no-tags",
+                                         "--no-write-fetch-head", "--no-auto-gc",
+                                         "--no-recurse-submodules" };
+    size_t na = add_net_opts(args);
+    size_t k;
+
+    for (k = 0U; k < (sizeof fetch / sizeof fetch[0]); k++) {
+        args[na++] = fetch[k];
+    }
+    return na;
+}
+
 static int is_sep(char c)
 {
     return (c == '/') || (c == '\\');
+}
+
+/* 1 se s contiene un separatore di path. */
+static int has_sep(const char *s)
+{
+    return s[strcspn(s, "/\\")] != '\0';
 }
 
 /* Lettera di unita' Windows in testa: "C:" seguito da un separatore o
@@ -144,20 +213,16 @@ static int is_drive(const char *u)
 static int url_is_path(const char *u)
 {
     const char *colon = strchr(u, ':');
-    const char *c;
 
-    if (strstr(u, "://") != NULL) {
-        return 0;
-    }
-    if ((colon == NULL) || is_drive(u)) {
-        return 1;
-    }
-    for (c = u; c < colon; c++) {
-        if (is_sep(*c)) {
-            return 1;
-        }
-    }
-    return 0;
+    return (strstr(u, "://") == NULL) &&
+           ((colon == NULL) || is_drive(u) ||
+            (strcspn(u, "/\\") < (size_t)(colon - u)));
+}
+
+/* 1 se l'URL e' un path locale relativo. */
+static int url_is_rel_path(const char *u)
+{
+    return url_is_path(u) && !path_is_absolute(u);
 }
 
 /* base + rel con "." e ".." risolti, mantenendo i separatori iniziali di
@@ -182,6 +247,38 @@ static int join_abs(const char *base, const char *rel, Str_t *out)
     return ok;
 }
 
+/* Un path locale relativo in url diventa assoluto a partire da base; ogni
+ * altro URL resta com'e'. 0 se il path non si puo' risolvere. */
+static int url_make_abs(const char *base, Str_t *url)
+{
+    Str_t abs = STR_INIT;
+    int ok = 1;
+
+    if (url_is_rel_path(str_cstr(url))) {
+        ok = join_abs(base, str_cstr(url), &abs);
+        if (ok) {
+            str_set(url, str_cstr(&abs));
+        }
+    }
+    str_free(&abs);
+    return ok;
+}
+
+/* L'ultima '@' tra from ed end (escluso), o NULL. L'ultima: una password
+ * puo' contenere '@'. */
+static const char *last_at(const char *from, const char *end)
+{
+    const char *at = NULL;
+    const char *c;
+
+    for (c = from; c < end; c++) {
+        if (*c == '@') {
+            at = c;
+        }
+    }
+    return at;
+}
+
 /*
  * URL senza credenziali (S-01): in "schema://utente:password@host/..." si
  * toglie tutto lo userinfo, che per http(s) e' spesso un token; per ssh si
@@ -191,48 +288,28 @@ static int join_abs(const char *base, const char *rel, Str_t *out)
  */
 static int url_public(const char *u, Str_t *out)
 {
-    static const char *const ssh[] = { "ssh", "git+ssh", "ssh+git" };
     const char *sep = strstr(u, "://");
-    const char *auth;
-    const char *end;
-    const char *at = NULL;
-    const char *colon;
-    const char *p;
-    size_t slen;
-    size_t k;
-    int is_ssh = 0;
+    const char *auth = (sep != NULL) ? (sep + 3) : u;
+    const char *at = (sep != NULL) ? last_at(auth, auth + strcspn(auth, "/?#")) : NULL;
+    const char *cut;
+    size_t slen = (sep != NULL) ? (size_t)(sep - u) : 0U;
+    int removed = 0;
 
     str_reset(out);
-    if (sep == NULL) {
-        str_add(out, u);
-        return 0;
-    }
-    auth = sep + 3;
-    end = auth + strcspn(auth, "/?#");
-    for (p = auth; p < end; p++) {
-        if (*p == '@') {
-            at = p; /* l'ultima: una password puo' contenere '@' */
-        }
-    }
     if (at == NULL) {
         str_add(out, u);
-        return 0;
-    }
-    slen = (size_t)(sep - u);
-    for (k = 0U; k < (sizeof ssh / sizeof ssh[0]); k++) {
-        if ((strlen(ssh[k]) == slen) && (strncmp(u, ssh[k], slen) == 0)) {
-            is_ssh = 1;
-        }
-    }
-    str_addn(out, u, (size_t)(auth - u));
-    if (is_ssh != 0) {
-        colon = memchr(auth, ':', (size_t)(at - auth));
-        str_addn(out, auth, (size_t)(((colon != NULL) ? colon : at) - auth));
+    } else if (span_is(u, slen, "ssh") || span_is(u, slen, "git+ssh") ||
+               span_is(u, slen, "ssh+git")) {
+        cut = memchr(auth, ':', (size_t)(at - auth));
+        removed = (cut != NULL);
+        str_addn(out, u, (size_t)(((cut != NULL) ? cut : at) - u));
         str_add(out, at);
-        return colon != NULL;
+    } else {
+        str_addn(out, u, (size_t)(auth - u));
+        str_add(out, at + 1);
+        removed = 1;
     }
-    str_add(out, at + 1);
-    return 1;
+    return removed;
 }
 
 /* Credenziali tolte dall'URL di un remote: un avviso per remote e per
@@ -253,111 +330,113 @@ static int config_url(const char *name, Str_t *url)
 {
     const char *args[] = { "config", "--get-all", NULL, NULL };
     Str_t key = STR_INIT;
-    const char *nl;
-    int ok;
 
     str_reset(url);
     str_addf(&key, "remote.%s.url", name);
     args[2] = str_cstr(&key);
-    ok = (git_run(args, PROC_STDERR_NULL, url) == GS_OK) && (url->len > 0U);
-    nl = ok ? strchr(str_cstr(url), '\n') : NULL;
-    if (nl != NULL) {
-        str_setlen(url, (size_t)(nl - url->buf));
+    if ((git_run(args, PROC_STDERR_NULL, url) == GS_OK) && (url->len > 0U)) {
+        str_setlen(url, strcspn(url->buf, "\n"));
+    } else {
+        str_reset(url);
     }
     str_free(&key);
-    return ok && (url->len > 0U);
+    return url->len > 0U;
 }
 
 eGsErr_t remote_url(const char *top, const char *name, Str_t *url)
 {
     const char *args[] = { "remote", "get-url", "--", name, NULL };
-    Str_t abs = STR_INIT;
-    Str_t raw = STR_INIT;
+    Str_t tmp = STR_INIT;
     eGsErr_t err;
 
     str_reset(url);
     err = git_run(args, PROC_STDERR_NULL, url);
+    if (err != GS_OK) {
+        goto exit;
+    }
     /* AB-02: get-url espande url.<base>.insteadOf, una preferenza locale
      * (ssh al posto di https, un mirror interno) che nella catena varrebbe
      * per tutti. Si tiene l'URL configurato se e' completo (schema://, o un
      * path); un'abbreviazione (gh:luca/A) resta espansa. */
-    if ((err == GS_OK) && config_url(name, &raw) &&
-        ((strstr(str_cstr(&raw), "://") != NULL) || url_is_path(str_cstr(&raw)))) {
-        str_reset(url);
-        str_add(url, str_cstr(&raw));
+    if (config_url(name, &tmp) &&
+        ((strstr(str_cstr(&tmp), "://") != NULL) || url_is_path(str_cstr(&tmp)))) {
+        str_set(url, str_cstr(&tmp));
     }
-    if ((err == GS_OK) && url_public(str_cstr(url), &raw)) {
+    if (url_public(str_cstr(url), &tmp)) {
         warn_credentials(name);
-        str_reset(url);
-        str_add(url, str_cstr(&raw));
+        str_set(url, str_cstr(&tmp));
     }
-    str_free(&raw);
-    if ((err == GS_OK) && url_is_path(str_cstr(url)) &&
-        !path_is_absolute(str_cstr(url))) {
-        /* P-08: git risolve un path relativo dalla radice della repo */
-        if (join_abs(top, str_cstr(url), &abs)) {
-            str_reset(url);
-            str_add(url, str_cstr(&abs));
-        } else {
-            err = GS_ERR_FORMAT;
-        }
-    }
-    if ((err == GS_OK) && !remote_url_ok(str_cstr(url))) {
+    /* P-08: git risolve un path relativo dalla radice della repo */
+    if (!url_make_abs(top, url) || !remote_url_ok(str_cstr(url))) {
         err = GS_ERR_FORMAT;
     }
+
+exit:
     if (err != GS_OK) {
         str_reset(url);
     }
-    str_free(&abs);
+    str_free(&tmp);
     return err;
 }
 
 eGsErr_t remote_arg_url(const char *top, const char *cwd, const char *arg,
                         Str_t *url)
 {
-    Str_t abs = STR_INIT;
+    Str_t pub = STR_INIT;
     eGsErr_t err = GS_OK;
 
     if (remote_url(top, arg, url) == GS_OK) {
-        return GS_OK; /* un remote con quel nome */
+        goto exit; /* un remote con quel nome */
     }
-    str_reset(url);
-    if (url_is_path(arg) && (strchr(arg, '/') == NULL) && (strchr(arg, '\\') == NULL)) {
-        err = GS_ERR_FORMAT; /* una parola: un remote che non c'e' ("./x" per
-                              * una cartella) */
-    } else if (url_is_path(arg) && !path_is_absolute(arg)) {
-        if (join_abs(cwd, arg, &abs)) {
-            str_add(url, str_cstr(&abs));
-        } else {
-            err = GS_ERR_FORMAT;
-        }
-    } else if (url_public(arg, &abs)) {
+    err = GS_ERR_FORMAT;
+    if (url_is_path(arg) && !has_sep(arg)) {
+        goto exit; /* una parola: un remote che non c'e' ("./x" per una
+                    * cartella) */
+    }
+    if (url_public(arg, &pub)) {
         /* scritto dall'utente con le credenziali: nella catena no (S-01) */
         msg_warning(MSG_WARN_URL_ARG_CREDENTIALS);
-        str_add(url, str_cstr(&abs));
-    } else {
-        str_add(url, arg);
     }
-    if ((err == GS_OK) && !remote_url_ok(str_cstr(url))) {
-        err = GS_ERR_FORMAT;
+    str_set(url, str_cstr(&pub));
+    if (url_make_abs(cwd, url) && remote_url_ok(str_cstr(url))) {
+        err = GS_OK;
     }
+
+exit:
     if (err != GS_OK) {
         str_reset(url);
     }
-    str_free(&abs);
+    str_free(&pub);
     return err;
 }
 
-/* Toglie da key i "/" finali e, se strip_git, un ".git" finale. */
-static void trim_tail(Str_t *key, int strip_git)
+/* Toglie da key i "/" finali. */
+static void trim_slashes(Str_t *key)
 {
     while ((key->len > 1U) && (key->buf[key->len - 1U] == '/')) {
         str_setlen(key, key->len - 1U);
     }
+}
+
+/* Toglie da key i "/" finali e, se strip_git, un ".git" finale con i "/"
+ * che lo precedono. */
+static void trim_tail(Str_t *key, int strip_git)
+{
+    trim_slashes(key);
     if (strip_git && (key->len > 4U) &&
         (strcmp(key->buf + key->len - 4U, ".git") == 0)) {
         str_setlen(key, key->len - 4U);
-        trim_tail(key, 0);
+        trim_slashes(key);
+    }
+}
+
+/* Aggiunge a key gli n byte di s in minuscolo. */
+static void add_lower(Str_t *key, const char *s, size_t n)
+{
+    size_t k;
+
+    for (k = 0U; k < n; k++) {
+        str_addch(key, (char)tolower((unsigned char)s[k]));
     }
 }
 
@@ -366,12 +445,12 @@ static void trim_tail(Str_t *key, int strip_git)
 static void add_path(Str_t *key, const char *p, int lower)
 {
     for (; *p != '\0'; p++) {
-        if (is_sep(*p)) {
-            if ((key->len == 0U) || (key->buf[key->len - 1U] != '/')) {
-                str_addch(key, '/');
-            }
-        } else {
+        if (!is_sep(*p)) {
             str_addch(key, lower ? (char)tolower((unsigned char)*p) : *p);
+        } else if ((key->len == 0U) || (key->buf[key->len - 1U] != '/')) {
+            str_addch(key, '/');
+        } else {
+            /* un separatore doppio */
         }
     }
 }
@@ -391,56 +470,63 @@ typedef struct {
     const char *path; /* URL: dal '/' dopo l'host; scp: dopo il ':' */
 } UrlParts_t;
 
+/* Forma scp: dove finisce [utente@]host, cioe' al primo ':' fuori dalle []
+ * di un indirizzo IPv6, o alla fine di s. */
+static const char *scp_host_end(const char *s)
+{
+    int bracket = 0;
+
+    while ((*s != '\0') && ((*s != ':') || (bracket != 0))) {
+        if (*s == '[') {
+            bracket = 1;
+        } else if (*s == ']') {
+            bracket = 0;
+        } else {
+            /* parte dell'host */
+        }
+        s++;
+    }
+    return s;
+}
+
 static void url_parts(const char *u, UrlParts_t *p)
 {
     const char *sep = strstr(u, "://");
     const char *auth = (sep != NULL) ? (sep + 3) : u;
-    const char *end = NULL;
-    const char *at = NULL;
+    const char *end; /* fine di [utente@]host[:porta] */
+    const char *at;
     const char *h;
     const char *hend;
-    const char *c;
-    int bracket = 0;
 
     memset(p, 0, sizeof *p);
     p->scheme = u;
-    p->scheme_len = (sep != NULL) ? (size_t)(sep - u) : 0U;
     if (sep != NULL) {
+        p->scheme_len = (size_t)(sep - u);
         end = auth + strcspn(auth, "/");
+        p->path = end;
     } else {
-        /* scp: l'host finisce al primo ':' fuori dalle [] di IPv6 */
-        for (c = auth; (*c != '\0') && (end == NULL); c++) {
-            if (*c == '[') {
-                bracket = 1;
-            } else if (*c == ']') {
-                bracket = 0;
-            } else if ((*c == ':') && (bracket == 0)) {
-                end = c;
-            } else {
-                /* parte dell'host */
-            }
-        }
-        end = (end != NULL) ? end : (auth + strlen(auth));
+        end = scp_host_end(auth);
+        p->path = (*end == ':') ? (end + 1) : end;
     }
-    for (c = auth; c < end; c++) {
-        if (*c == '@') {
-            at = c; /* l'ultima */
-        }
-    }
-    h = (at != NULL) ? (at + 1) : auth;
+    at = last_at(auth, end);
+    h = auth;
     if (at != NULL) {
         p->user = auth;
         p->user_len = (size_t)(at - auth);
+        h = at + 1;
     }
-    /* B-SA1: la porta si cerca dopo la ']' di un indirizzo IPv6 */
-    hend = NULL;
-    if (*h == '[') {
-        hend = memchr(h, ']', (size_t)(end - h));
-        hend = (hend != NULL) ? (hend + 1) : NULL;
+    /* L'host finisce dopo la ']' di un indirizzo IPv6 (B-SA1: la porta si
+     * cerca dopo), altrimenti al ':' della porta, che la forma scp non ha. */
+    hend = (*h == '[') ? memchr(h, ']', (size_t)(end - h)) : NULL;
+    if (hend != NULL) {
+        hend++;
+    } else if (sep != NULL) {
+        hend = memchr(h, ':', (size_t)(end - h));
+    } else {
+        /* scp: tutto host */
     }
     if (hend == NULL) {
-        hend = (sep != NULL) ? memchr(h, ':', (size_t)(end - h)) : NULL;
-        hend = (hend != NULL) ? hend : end;
+        hend = end;
     }
     p->host = h;
     p->host_len = (size_t)(hend - h);
@@ -448,23 +534,6 @@ static void url_parts(const char *u, UrlParts_t *p)
         p->port = hend + 1;
         p->port_len = (size_t)(end - (hend + 1));
     }
-    p->path = (sep != NULL) ? end : ((*end == ':') ? (end + 1) : end);
-}
-
-/* 1 se n byte di s sono uguali a w, senza distinzione di maiuscole. */
-static int word_is(const char *s, size_t n, const char *w)
-{
-    size_t k;
-
-    if (strlen(w) != n) {
-        return 0;
-    }
-    for (k = 0U; k < n; k++) {
-        if (tolower((unsigned char)s[k]) != (unsigned char)w[k]) {
-            return 0;
-        }
-    }
-    return 1;
 }
 
 /*
@@ -478,28 +547,20 @@ static int host_known(const UrlParts_t *p)
                                          "gitlab.com", "bitbucket.org",
                                          "codeberg.org" };
     size_t k;
+    int is_known = 0;
 
-    for (k = 0U; k < (sizeof known / sizeof known[0]); k++) {
-        if (word_is(p->host, p->host_len, known[k])) {
-            return 1;
-        }
+    for (k = 0U; (k < (sizeof known / sizeof known[0])) && !is_known; k++) {
+        is_known = word_is(p->host, p->host_len, known[k]);
     }
-    return 0;
+    return is_known;
 }
 
-/* Classe del trasporto per la forma stretta: scp e git+ssh sono ssh. */
-static void add_scheme(Str_t *key, const UrlParts_t *p)
+/* 1 se il trasporto e' ssh: anche la forma scp, git+ssh e ssh+git. */
+static int scheme_is_ssh(const UrlParts_t *p)
 {
-    size_t k;
-
-    if ((p->scheme_len == 0U) || word_is(p->scheme, p->scheme_len, "git+ssh") ||
-        word_is(p->scheme, p->scheme_len, "ssh+git")) {
-        str_add(key, "ssh");
-        return;
-    }
-    for (k = 0U; k < p->scheme_len; k++) {
-        str_addch(key, (char)tolower((unsigned char)p->scheme[k]));
-    }
+    return (p->scheme_len == 0U) || word_is(p->scheme, p->scheme_len, "ssh") ||
+           word_is(p->scheme, p->scheme_len, "git+ssh") ||
+           word_is(p->scheme, p->scheme_len, "ssh+git");
 }
 
 /* 1 se la porta e' quella di default del trasporto (o non c'e'). */
@@ -511,38 +572,72 @@ static int port_default(const UrlParts_t *p)
     } def[] = { { "ssh", "22" }, { "git+ssh", "22" }, { "ssh+git", "22" },
                 { "https", "443" }, { "http", "80" }, { "git", "9418" } };
     size_t k;
+    int is_def = (p->port_len == 0U);
 
-    if (p->port_len == 0U) {
-        return 1;
+    for (k = 0U; (k < (sizeof def / sizeof def[0])) && !is_def; k++) {
+        is_def = word_is(p->scheme, p->scheme_len, def[k].scheme) &&
+                 span_is(p->port, p->port_len, def[k].port);
     }
-    for (k = 0U; k < (sizeof def / sizeof def[0]); k++) {
-        if (word_is(p->scheme, p->scheme_len, def[k].scheme) &&
-            (strlen(def[k].port) == p->port_len) &&
-            (strncmp(p->port, def[k].port, p->port_len) == 0)) {
-            return 1;
-        }
-    }
-    return 0;
+    return is_def;
 }
 
+/* Forma stretta di un URL di rete su un hosting non noto, dopo "net:". */
+static void add_strict(Str_t *key, const UrlParts_t *p)
+{
+    int ssh = scheme_is_ssh(p);
+
+    if (ssh) {
+        str_add(key, "ssh");
+    } else {
+        add_lower(key, p->scheme, p->scheme_len);
+    }
+    str_add(key, "://");
+    if (ssh && (p->user_len > 0U)) {
+        str_addn(key, p->user, p->user_len);
+        str_addch(key, '@');
+    }
+    add_lower(key, p->host, p->host_len);
+    if (!port_default(p)) {
+        str_addch(key, ':');
+        str_addn(key, p->port, p->port_len);
+    }
+    str_addch(key, '/');
+    if ((p->scheme_len == 0U) && (p->path[0] != '/') && (p->path[0] != '\0')) {
+        str_add(key, "~/"); /* scp: relativo alla home */
+    }
+    add_path(key, p->path, 0);
+    trim_tail(key, 0);
+}
+
+/* Path locali: su Windows il file system non distingue le maiuscole. */
+#ifdef _WIN32
+#define PATH_LOWER 1
+#else
+#define PATH_LOWER 0
+#endif
+
+/* Le forme normali di un URL. */
+typedef enum {
+    KEY_WIDE,   /* remote_same */
+    KEY_STRICT, /* remote_same_strict */
+    KEY_HOUSE   /* remote_same_house */
+} eKey_t;
+
 /*
- * Forma normale di un URL. Larga (strict = 0, remote_same): host senza
- * utente ne' porta, path in minuscolo e senza ".git". Stretta (strict = 1,
- * remote_same_strict): per gli hosting noti come la larga; per gli altri
- * restano il trasporto, l'utente di ssh, una porta che non e' quella di
- * default, maiuscole e ".git" del path, e un path scp relativo resta
- * relativo alla home ("/~/"). I path locali sono uguali nelle due forme.
+ * Forma normale di un URL. Larga: host senza utente ne' porta, path in
+ * minuscolo e senza ".git". Stretta: per gli hosting noti come la larga;
+ * per gli altri restano il trasporto, l'utente di ssh, una porta che non
+ * e' quella di default, maiuscole e ".git" del path, e un path scp
+ * relativo resta relativo alla home ("/~/"). Casata: la larga senza
+ * l'ultimo componente del path. I path locali sono uguali nella larga e
+ * nella stretta.
  */
-static void url_key(const char *u, Str_t *key, int strict)
+static void url_key(const char *u, Str_t *key, eKey_t kind)
 {
     UrlParts_t p;
-    size_t k;
-    int lower_path = 0;
+    const char *slash;
 
     str_reset(key);
-#ifdef _WIN32
-    lower_path = 1; /* file system senza distinzione di maiuscole */
-#endif
     if (strncmp(u, "file://", 7U) == 0) {
         u += 7;
         if ((u[0] == '/') && is_drive(u + 1)) {
@@ -551,50 +646,34 @@ static void url_key(const char *u, Str_t *key, int strict)
     }
     if (url_is_path(u)) {
         str_add(key, "path:");
-        add_path(key, u, lower_path);
+        add_path(key, u, PATH_LOWER);
         trim_tail(key, 0);
-        return;
-    }
-    url_parts(u, &p);
-    str_add(key, "net:");
-    if ((strict == 0) || host_known(&p)) {
-        for (k = 0U; k < p.host_len; k++) {
-            str_addch(key, (char)tolower((unsigned char)p.host[k]));
+    } else {
+        url_parts(u, &p);
+        str_add(key, "net:");
+        if ((kind != KEY_STRICT) || host_known(&p)) {
+            add_lower(key, p.host, p.host_len);
+            str_addch(key, '/');
+            add_path(key, p.path, 1);
+            trim_tail(key, 1);
+        } else {
+            add_strict(key, &p);
         }
-        str_addch(key, '/');
-        add_path(key, p.path, 1);
-        trim_tail(key, 1);
-        return;
     }
-    add_scheme(key, &p);
-    str_add(key, "://");
-    if ((p.user_len > 0U) && (strncmp(str_cstr(key) + 4, "ssh:", 4U) == 0)) {
-        str_addn(key, p.user, p.user_len);
-        str_addch(key, '@');
+    slash = (kind == KEY_HOUSE) ? strrchr(str_cstr(key), '/') : NULL;
+    if (slash != NULL) {
+        str_setlen(key, (size_t)(slash - key->buf));
     }
-    for (k = 0U; k < p.host_len; k++) {
-        str_addch(key, (char)tolower((unsigned char)p.host[k]));
-    }
-    if (!port_default(&p)) {
-        str_addch(key, ':');
-        str_addn(key, p.port, p.port_len);
-    }
-    str_addch(key, '/');
-    if ((p.scheme_len == 0U) && (p.path[0] != '/') && (p.path[0] != '\0')) {
-        str_add(key, "~/"); /* scp: relativo alla home */
-    }
-    add_path(key, p.path, 0);
-    trim_tail(key, 0);
 }
 
-static int same_key(const char *a, const char *b, int strict)
+static int same_key(const char *a, const char *b, eKey_t kind)
 {
     Str_t ka = STR_INIT;
     Str_t kb = STR_INIT;
     int same;
 
-    url_key(a, &ka, strict);
-    url_key(b, &kb, strict);
+    url_key(a, &ka, kind);
+    url_key(b, &kb, kind);
     same = str_eq(&ka, str_cstr(&kb));
     str_free(&kb);
     str_free(&ka);
@@ -603,55 +682,95 @@ static int same_key(const char *a, const char *b, int strict)
 
 int remote_same(const char *a, const char *b)
 {
-    return same_key(a, b, 0);
+    return same_key(a, b, KEY_WIDE);
 }
 
 int remote_same_strict(const char *a, const char *b)
 {
-    return same_key(a, b, 1);
-}
-
-/* La casata: la forma normale senza l'ultimo componente del path. */
-static void house_key(const char *u, Str_t *key)
-{
-    const char *slash;
-
-    url_key(u, key, 0);
-    slash = strrchr(str_cstr(key), '/');
-    if (slash != NULL) {
-        str_setlen(key, (size_t)(slash - key->buf));
-    }
+    return same_key(a, b, KEY_STRICT);
 }
 
 int remote_same_house(const char *a, const char *b)
 {
-    Str_t ka = STR_INIT;
-    Str_t kb = STR_INIT;
-    int same;
+    return same_key(a, b, KEY_HOUSE);
+}
 
-    house_key(a, &ka);
-    house_key(b, &kb);
-    same = str_eq(&ka, str_cstr(&kb));
-    str_free(&kb);
-    str_free(&ka);
-    return same;
+/*
+ * Scorre un elenco compatto di coppie nome, URL: la coppia dopo quella di
+ * name e *value (name = NULL: la prima). Ritorna il nome e mette l'URL in
+ * *value; NULL alla fine.
+ */
+static const char *pair_next(const Str_t *pairs, const char *name,
+                             const char **value)
+{
+    const char *next = str_znext(pairs, (name != NULL) ? *value : NULL);
+
+    *value = (next != NULL) ? str_znext(pairs, next) : NULL;
+    return (*value != NULL) ? next : NULL;
 }
 
 /* 1 se l'elenco di coppie nome, URL ha gia' il nome. */
-static int remote_pair_name(const Str_t *pairs, const char *name)
+static int pair_has_name(const Str_t *pairs, const char *name)
 {
-    const char *p;
+    const char *n;
+    const char *value;
+    int found = 0;
 
-    for (p = str_znext(pairs, NULL); p != NULL; p = str_znext(pairs, p)) {
-        if (strcmp(p, name) == 0) {
-            return 1;
-        }
-        p = str_znext(pairs, p); /* l'URL */
-        if (p == NULL) {
-            break;
+    for (n = pair_next(pairs, NULL, &value); (n != NULL) && !found;
+         n = pair_next(pairs, n, &value)) {
+        found = (strcmp(n, name) == 0);
+    }
+    return found;
+}
+
+/* Radice della repo, chiesta a git una volta per processo e solo se serve.
+ * NULL se non si trova. */
+static const char *repo_top(void)
+{
+    static const char *const args[] = { "rev-parse", "--show-toplevel", NULL };
+    static Str_t top = STR_INIT;
+    static int state = 0;
+
+    if (state == 0) {
+        state = (git_run(args, PROC_STDERR_NULL, &top) == GS_OK) ? 1 : -1;
+    }
+    return (state > 0) ? str_cstr(&top) : NULL;
+}
+
+/*
+ * Una riga "remote.<nome>.url <valore>" di git config (il nome puo'
+ * contenere punti): aggiunge la coppia nome, URL a pairs. Di un remote con
+ * piu' URL vale il primo.
+ */
+static void add_remote(Str_t *pairs, const char *line, size_t len)
+{
+    static const char frame[] = "remote..url"; /* "remote." + nome + ".url" */
+    const char *sp = memchr(line, ' ', len);
+    size_t klen = (sp != NULL) ? (size_t)(sp - line) : 0U;
+    Str_t name = STR_INIT;
+    Str_t value = STR_INIT;
+    const char *top;
+
+    if ((klen <= (sizeof frame - 1U)) || ((klen + 1U) >= len)) {
+        goto exit;
+    }
+    str_addn(&name, line + 7, klen - (sizeof frame - 1U));
+    str_addn(&value, sp + 1, len - (klen + 1U));
+    if (pair_has_name(pairs, str_cstr(&name))) {
+        goto exit;
+    }
+    if (url_is_rel_path(str_cstr(&value))) {
+        top = repo_top();
+        if ((top == NULL) || !url_make_abs(top, &value)) {
+            goto exit;
         }
     }
-    return 0;
+    str_addz(pairs, str_cstr(&name));
+    str_addz(pairs, str_cstr(&value));
+
+exit:
+    str_free(&value);
+    str_free(&name);
 }
 
 /*
@@ -663,62 +782,24 @@ static const Str_t *configured_remotes(void)
 {
     static const char *const args[] = { "config", "--get-regexp",
                                         "^remote\\..*\\.url$", NULL };
-    static const char *const top_args[] = { "rev-parse", "--show-toplevel", NULL };
     static Str_t pairs = STR_INIT;
     static int loaded = 0;
-    static const char key_frame[] = "remote..url"; /* "remote." + nome + ".url" */
     Str_t out = STR_INIT;
-    Str_t top = STR_INIT;
-    Str_t name = STR_INIT;
-    Str_t value = STR_INIT;
-    Str_t joined = STR_INIT;
+    const char *pos;
     const char *line;
-    const char *nl;
-    const char *sp;
-    size_t klen;
-    int have_top = 0;
+    size_t len;
 
-    if (loaded != 0) {
-        return &pairs;
-    }
-    loaded = 1;
-    if (git_run(args, PROC_STDERR_NULL, &out) != GS_OK) {
-        str_reset(&out);
-    }
-    /* Righe "remote.<nome>.url <valore>": il nome puo' contenere punti. */
-    for (line = str_cstr(&out); *line != '\0'; line = (*nl == '\n') ? (nl + 1) : nl) {
-        nl = strchr(line, '\n');
-        nl = (nl != NULL) ? nl : (line + strlen(line));
-        sp = memchr(line, ' ', (size_t)(nl - line));
-        klen = (sp != NULL) ? (size_t)(sp - line) : 0U;
-        if ((klen <= (sizeof key_frame - 1U)) || ((sp + 1) >= nl)) {
-            continue;
+    if (loaded == 0) {
+        loaded = 1;
+        if (git_run(args, PROC_STDERR_NULL, &out) != GS_OK) {
+            str_reset(&out);
         }
-        str_reset(&name);
-        str_addn(&name, line + 7, klen - (sizeof key_frame - 1U));
-        str_reset(&value);
-        str_addn(&value, sp + 1, (size_t)(nl - (sp + 1)));
-        if (remote_pair_name(&pairs, str_cstr(&name))) {
-            continue; /* un URL in piu' dello stesso remote: vale il primo */
+        pos = str_cstr(&out);
+        while (line_next(&pos, &line, &len)) {
+            add_remote(&pairs, line, len);
         }
-        if (url_is_path(str_cstr(&value)) && !path_is_absolute(str_cstr(&value))) {
-            if (have_top == 0) {
-                have_top = (git_run(top_args, PROC_STDERR_NULL, &top) == GS_OK) ? 1 : -1;
-            }
-            if ((have_top < 0) || !join_abs(str_cstr(&top), str_cstr(&value), &joined)) {
-                continue;
-            }
-            str_reset(&value);
-            str_add(&value, str_cstr(&joined));
-        }
-        str_addz(&pairs, str_cstr(&name));
-        str_addz(&pairs, str_cstr(&value));
+        str_free(&out);
     }
-    str_free(&joined);
-    str_free(&value);
-    str_free(&name);
-    str_free(&top);
-    str_free(&out);
     return &pairs;
 }
 
@@ -729,8 +810,7 @@ int remote_arg_is_repo(const char *cwd, const char *arg)
 
     if (!url_is_path(arg)) {
         is_repo = 1; /* schema://..., utente@host:path */
-    } else if ((strchr(arg, '/') == NULL) && (strchr(arg, '\\') == NULL) &&
-               (arg[0] != '-') && config_url(arg, &tmp)) {
+    } else if (!has_sep(arg) && (arg[0] != '-') && config_url(arg, &tmp)) {
         is_repo = 1; /* il nome di un remote */
     } else if (path_is_absolute(arg)) {
         is_repo = sys_is_dir(arg);
@@ -752,19 +832,17 @@ int remote_arg_is_repo(const char *cwd, const char *arg)
 static const char *transport(const char *url)
 {
     const Str_t *pairs = configured_remotes();
+    const char *via = url;
     const char *name;
     const char *value;
 
-    for (name = str_znext(pairs, NULL); name != NULL; name = str_znext(pairs, value)) {
-        value = str_znext(pairs, name);
-        if (value == NULL) {
-            break;
-        }
+    for (name = pair_next(pairs, NULL, &value); (name != NULL) && (via == url);
+         name = pair_next(pairs, name, &value)) {
         if ((name[0] != '-') && remote_same(value, url)) {
-            return name;
+            via = name;
         }
     }
-    return url;
+    return via;
 }
 
 eGsErr_t remote_creator_url(GitBatch_t *b, const Oid_t *version, Str_t *url)
@@ -790,10 +868,10 @@ eGsErr_t remote_url_blob(const char *url, Oid_t *blob)
     Str_t out = STR_INIT;
     Proc_t p;
     int code = 0;
-    eGsErr_t err;
+    eGsErr_t err = GS_ERR_FORMAT;
 
     if (!remote_url_ok(url)) {
-        return GS_ERR_FORMAT;
+        goto exit;
     }
     err = git_start(&p, args, PROC_STDIN_PIPE);
     if (err != GS_OK) {
@@ -824,21 +902,15 @@ exit:
  */
 static int fetch_specs(const char *url, const Str_t *ids, const uint8_t *sel)
 {
-    const char *args[NET_OPTS_N + 10U];
+    const char *args[FETCH_ARGS_N];
     Str_t out = STR_INIT;
     Proc_t p;
     const char *id;
     size_t k;
-    size_t na = add_net_opts(args);
+    size_t na = add_fetch_args(args);
     int code = -1;
     int ok = 0;
 
-    args[na++] = "fetch";
-    args[na++] = "-q";
-    args[na++] = "--no-tags";
-    args[na++] = "--no-write-fetch-head";
-    args[na++] = "--no-auto-gc";
-    args[na++] = "--no-recurse-submodules";
     args[na++] = "--stdin";
     args[na++] = transport(url);
     args[na] = NULL;
@@ -870,9 +942,10 @@ static int remote_has(const char *url, const Str_t *ids, uint8_t *has)
     static const char prefix[] = "refs/shared/";
     const char *args[NET_OPTS_N + 4U];
     Str_t out = STR_INIT;
+    const char *pos;
     const char *line;
     const char *tab;
-    const char *nl;
+    const char *name;
     const char *id;
     size_t len;
     size_t k;
@@ -891,21 +964,17 @@ static int remote_has(const char *url, const Str_t *ids, uint8_t *has)
     ok = (git_run(args, PROC_STDERR_NULL, &out) == GS_OK);
     /* Righe "<oid>\t<ref>": il pattern di ls-remote confronta la parte
      * finale del nome, quindi si cerca la ref esatta. */
-    for (line = str_cstr(&out); ok && (*line != '\0');
-         line = (*nl == '\n') ? (nl + 1) : nl) {
-        nl = strchr(line, '\n');
-        nl = (nl != NULL) ? nl : (line + strlen(line));
-        tab = memchr(line, '\t', (size_t)(nl - line));
-        if ((tab == NULL) ||
-            (strncmp(tab + 1, prefix, sizeof prefix - 1U) != 0)) {
-            continue;
-        }
-        tab += sizeof prefix; /* il nome dopo refs/shared/ */
-        len = (size_t)(nl - tab);
-        for (k = 0U, id = str_znext(ids, NULL); id != NULL;
-             k++, id = str_znext(ids, id)) {
-            if ((strlen(id) == len) && (strncmp(id, tab, len) == 0)) {
-                has[k] = 1U;
+    pos = str_cstr(&out);
+    while (ok && line_next(&pos, &line, &len)) {
+        tab = memchr(line, '\t', len);
+        if ((tab != NULL) && (strncmp(tab + 1, prefix, sizeof prefix - 1U) == 0)) {
+            name = tab + sizeof prefix; /* il nome dopo refs/shared/ */
+            len -= (size_t)(name - line);
+            for (k = 0U, id = str_znext(ids, NULL); id != NULL;
+                 k++, id = str_znext(ids, id)) {
+                if (span_is(name, len, id)) {
+                    has[k] = 1U;
+                }
             }
         }
     }
@@ -967,6 +1036,44 @@ exit:
     free(has);
 }
 
+/*
+ * Esito di un push dalle righe di push --porcelain, una per ref:
+ * "<flag>\t<da>:<a>\t<esito>", flag "!" se rifiutata. L'esito dice chi
+ * l'ha rifiutata (A-28): "[rejected]" il client, perche' la repo ha una
+ * versione che qui manca; "[remote rejected]" il server (permessi: la
+ * versione resta qui, res non cambia). Nessuna riga: repo irraggiungibile.
+ */
+static void push_results(const char *text, const char *const *idv, size_t n,
+                         uint8_t *res)
+{
+    Str_t row = STR_INIT;
+    Str_t ref = STR_INIT;
+    const char *pos = text;
+    const char *line;
+    size_t len;
+    size_t k;
+
+    while (line_next(&pos, &line, &len)) {
+        str_reset(&row);
+        str_addn(&row, line, len);
+        for (k = 0U; k < n; k++) {
+            str_reset(&ref);
+            str_addf(&ref, ":refs/shared/%s\t", idv[k]);
+            if (strstr(str_cstr(&row), str_cstr(&ref)) == NULL) {
+                /* la riga di un'altra ref */
+            } else if (line[0] != '!') {
+                res[k] = (uint8_t)REMOTE_PUSH_OK;
+            } else if (strstr(str_cstr(&row), "\t[rejected]") != NULL) {
+                res[k] = (uint8_t)REMOTE_PUSH_NEWER;
+            } else {
+                /* [remote rejected] */
+            }
+        }
+    }
+    str_free(&ref);
+    str_free(&row);
+}
+
 /* Un push di n versioni; idv[k] = ID della versione v[k]. */
 static void push_chunk(const char *url, const char *const *idv, const Oid_t *v,
                        size_t n, uint8_t *res)
@@ -979,9 +1086,7 @@ static void push_chunk(const char *url, const char *const *idv, const Oid_t *v,
     Str_t out = STR_INIT;
     char hex[OID_HEX_SIZE];
     const char *s;
-    char *line;
-    char *nl;
-    size_t na = 0U;
+    size_t na;
     size_t k;
     int code = -1;
 
@@ -1007,33 +1112,8 @@ static void push_chunk(const char *url, const char *const *idv, const Oid_t *v,
     }
     args[na] = NULL;
     no_prompt();
-    if (git_capture(args, PROC_STDERR_NULL, &out, &code) != GS_OK) {
-        goto exit;
-    }
-    /* --porcelain: una riga per ref, "<flag>\t<da>:<a>\t<esito>"; "!" se
-     * rifiutata. L'esito dice chi l'ha rifiutata (A-28): "[rejected]" il
-     * client, perche' la repo ha una versione che qui manca; "[remote
-     * rejected]" il server. Nessuna riga: repo irraggiungibile. */
-    for (line = out.buf; (line != NULL) && (*line != '\0');
-         line = (nl != NULL) ? (nl + 1) : NULL) {
-        nl = strchr(line, '\n');
-        if (nl != NULL) {
-            *nl = '\0';
-        }
-        for (k = 0U; k < n; k++) {
-            str_reset(&one);
-            str_addf(&one, ":refs/shared/%s\t", idv[k]);
-            if (strstr(line, str_cstr(&one)) == NULL) {
-                continue;
-            }
-            if (line[0] != '!') {
-                res[k] = (uint8_t)REMOTE_PUSH_OK;
-            } else if (strstr(line, "\t[rejected]") != NULL) {
-                res[k] = (uint8_t)REMOTE_PUSH_NEWER;
-            } else {
-                /* [remote rejected], permessi: la versione resta qui */
-            }
-        }
+    if (git_capture(args, PROC_STDERR_NULL, &out, &code) == GS_OK) {
+        push_results(str_cstr(&out), idv, n, res);
     }
 
 exit:
@@ -1048,19 +1128,19 @@ void remote_push_many(const char *url, const Str_t *ids, const Oid_t *v,
 {
     const char *idv[REMOTE_PUSH_CHUNK];
     const char *id;
-    size_t start = 0U;
-    size_t k = 0U;
+    size_t start = 0U; /* la prima versione del pezzo */
+    size_t n = 0U;     /* quante nel pezzo */
 
     for (id = str_znext(ids, NULL); id != NULL; id = str_znext(ids, id)) {
-        idv[k - start] = id;
-        k++;
-        if ((k - start) == REMOTE_PUSH_CHUNK) {
-            push_chunk(url, idv, &v[start], k - start, &res[start]);
-            start = k;
+        idv[n++] = id;
+        if (n == REMOTE_PUSH_CHUNK) {
+            push_chunk(url, idv, &v[start], n, &res[start]);
+            start += n;
+            n = 0U;
         }
     }
-    if (k > start) {
-        push_chunk(url, idv, &v[start], k - start, &res[start]);
+    if (n > 0U) {
+        push_chunk(url, idv, &v[start], n, &res[start]);
     }
 }
 
@@ -1094,8 +1174,7 @@ eGsErr_t remote_seen_write(const char *id, const char *url, Str_t *mem_url,
     args[2] = str_cstr(&value);
     err = git_run(args, 0U, NULL);
     if ((err == GS_OK) && (mem_url != NULL)) {
-        str_reset(mem_url);
-        str_add(mem_url, url);
+        str_set(mem_url, url);
     }
     if ((err == GS_OK) && (mem_at != NULL)) {
         *mem_at = at;
@@ -1109,19 +1188,57 @@ int remote_seen_parse(const char *value, Str_t *url, unsigned long *at)
 {
     char *end = NULL;
     unsigned long v;
+    int ok = 0;
 
     str_reset(url);
     *at = 0UL;
     if (!isdigit((unsigned char)value[0])) {
-        return 0;
+        goto exit;
     }
     v = strtoul(value, &end, 10);
-    if ((end == NULL) || (*end != ' ') || !remote_url_ok(end + 1)) {
-        return 0;
+    if ((end != NULL) && (*end == ' ') && remote_url_ok(end + 1)) {
+        str_add(url, end + 1);
+        *at = v;
+        ok = 1;
     }
-    str_add(url, end + 1);
-    *at = v;
-    return 1;
+
+exit:
+    return ok;
+}
+
+/* 1 se il genitore numero n del commit e' want; want = NULL: se non c'e'. */
+static int parent_is(GitBatch_t *b, const Oid_t *commit, int n, const Oid_t *want)
+{
+    char hex[OID_HEX_SIZE];
+    Str_t name = STR_INIT;
+    Oid_t oid;
+    eGitObj_t kind;
+    int is;
+
+    oid_to_hex(commit, hex);
+    str_addf(&name, "%s^%d", hex, n);
+    kind = git_batch_query(b, str_cstr(&name), &oid);
+    if (want == NULL) {
+        is = (kind == GIT_OBJ_MISSING);
+    } else {
+        is = (kind == GIT_OBJ_COMMIT) && oid_eq(&oid, want);
+    }
+    str_free(&name);
+    return is;
+}
+
+/* Il blob "content" di una versione. 1 se c'e'. */
+static int content_blob(GitBatch_t *b, const Oid_t *version, Oid_t *blob)
+{
+    char hex[OID_HEX_SIZE];
+    Str_t name = STR_INIT;
+    int ok;
+
+    oid_to_hex(version, hex);
+    str_addf(&name, "%s:content", hex);
+    ok = git_batch_blob(b, str_cstr(&name), blob);
+    str_free(&name);
+    return ok;
 }
 
 int remote_find_own(GitBatch_t *b, const char *url, const char *id,
@@ -1129,14 +1246,12 @@ int remote_find_own(GitBatch_t *b, const char *url, const char *id,
                     Oid_t *v)
 {
     const char *rp[] = { "rev-parse", "--verify", "-q", NULL, NULL };
-    char hex[OID_HEX_SIZE];
     Str_t tmp = STR_INIT;
     Str_t del = STR_INIT;
-    Str_t name = STR_INIT;
     Str_t out = STR_INIT;
     AuthBlobs_t got;
     Oid_t tip;
-    Oid_t oid;
+    Oid_t theirs;
     Oid_t mine;
     int found = 0;
 
@@ -1150,45 +1265,26 @@ int remote_find_own(GitBatch_t *b, const char *url, const char *id,
         !oid_from_hex(&tip, out.buf, out.len)) {
         goto exit;
     }
-    oid_to_hex(&tip, hex);
     /* i genitori: T, e p2 se c'e' */
-    str_addf(&name, "%s^1", hex);
-    if ((git_batch_query(b, str_cstr(&name), &oid) != GIT_OBJ_COMMIT) ||
-        !oid_eq(&oid, t)) {
-        goto exit;
-    }
-    str_reset(&name);
-    str_addf(&name, "%s^2", hex);
-    if ((p2 == NULL) ? (git_batch_query(b, str_cstr(&name), &oid) != GIT_OBJ_MISSING)
-                     : ((git_batch_query(b, str_cstr(&name), &oid) != GIT_OBJ_COMMIT) ||
-                        !oid_eq(&oid, p2))) {
+    if (!parent_is(b, &tip, 1, t) || !parent_is(b, &tip, 2, p2)) {
         goto exit;
     }
     /* lo stesso contenuto di T */
-    str_reset(&name);
-    str_addf(&name, "%s:content", hex);
-    if (!git_batch_blob(b, str_cstr(&name), &oid)) {
-        goto exit;
-    }
-    oid_to_hex(t, hex);
-    str_reset(&name);
-    str_addf(&name, "%s:content", hex);
-    if (!git_batch_blob(b, str_cstr(&name), &mine) || !oid_eq(&oid, &mine)) {
+    if (!content_blob(b, &tip, &theirs) || !content_blob(b, t, &mine) ||
+        !oid_eq(&theirs, &mine)) {
         goto exit;
     }
     /* le voci creator, sovereigns e heirs che questo push scriverebbe */
     auth_blobs(b, &tip, &got);
-    if ((got.creator.len == 0U) || !auth_blobs_eq_all(&got, auth)) {
-        goto exit;
+    if ((got.creator.len != 0U) && auth_blobs_eq_all(&got, auth)) {
+        *v = tip;
+        found = 1;
     }
-    *v = tip;
-    found = 1;
 
 exit:
     str_addz(&del, str_cstr(&tmp));
     (void)git_delete_refs(&del);
     str_free(&out);
-    str_free(&name);
     str_free(&del);
     str_free(&tmp);
     return found;
@@ -1196,20 +1292,14 @@ exit:
 
 eGsErr_t remote_fetch(const char *url, const char *id, const char *ref)
 {
-    const char *args[NET_OPTS_N + 10U];
+    const char *args[FETCH_ARGS_N];
     Str_t spec = STR_INIT;
-    size_t na = add_net_opts(args);
+    size_t na = add_fetch_args(args);
     eGsErr_t err = GS_ERR_GIT;
 
     if (remote_url_ok(url)) {
         no_prompt();
         str_addf(&spec, "+refs/shared/%s:%s", id, ref);
-        args[na++] = "fetch";
-        args[na++] = "-q";
-        args[na++] = "--no-tags";
-        args[na++] = "--no-write-fetch-head";
-        args[na++] = "--no-auto-gc";
-        args[na++] = "--no-recurse-submodules";
         args[na++] = transport(url);
         args[na++] = str_cstr(&spec);
         args[na] = NULL;
