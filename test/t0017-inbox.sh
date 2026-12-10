@@ -292,4 +292,53 @@ expect_out "ripiego: tutti raggiunti" "p.h: 2 of 2 peers notified"
 expect_eq "ripiego: H ha ricevuto con il push" "$(tip H)" "$(tip A)"
 expect_ok "ripiego: B ha l'avviso" test -f "$(inbox B)/$(tip A)"
 
+# --- un peer rimasto molto indietro: 800 versioni annunciate ---------------------------
+# La ricezione confronta T con tutte le candidate (merge-base
+# --independent). 800 oid non stanno nella riga di comando di Windows
+# (32767 caratteri): con un comando solo il peer non riceveva piu', da 797
+# versioni in poi. Le versioni si scrivono con fast-import e gli avvisi a
+# mano, nella forma di publish: 800 publish costerebbero minuti.
+make_repo P
+cd "$TRASH/P" || exit 1
+printf 'q1\nq2\nq3\n' >q.h
+git add q.h
+git commit -q -m q.h
+git shared set -c q.h >/dev/null
+ID=$(shared_id q.h)
+make_repo Q
+cd "$TRASH/Q" || exit 1
+put o.txt o
+git shared link -c ../P/q.h >/dev/null
+TOP_P=$(top P)
+cd "$TRASH/P" || exit 1
+BASE=$(tip P)
+k=1
+while [ "$k" -le 800 ]; do
+	echo "commit refs/shared/$ID"
+	echo "committer Test Committer <committer@example.com> $((1700000000 + k)) +0000"
+	echo "data <<FINE"
+	echo "shared: q.h"
+	echo "FINE"
+	[ "$k" -ne 1 ] || echo "from $BASE"
+	echo "M 100644 inline content"
+	echo "data <<FINE"
+	printf 'v%s\nq2\nq3\n' "$k"
+	echo "FINE"
+	echo
+	k=$((k + 1))
+done | git fast-import --quiet --force
+INQ=$(inbox Q)
+mkdir -p "$INQ"
+for v in $(git rev-list "$BASE..refs/shared/$ID"); do
+	printf '%s\n' "$TOP_P" >"$INQ/$v"
+done
+expect_eq "molto indietro: 800 avvisi" "$(notices Q)" 800
+cd "$TRASH/Q" || exit 1
+run git shared update -c
+expect_rc "molto indietro: update riceve" 0
+expect_out "molto indietro: versione applicata" "q.h: new version applied and committed."
+expect_eq "molto indietro: T di Q e' quella di P" "$(tip Q)" "$(tip P)"
+expect_eq "molto indietro: nessun avviso resta" "$(notices Q)" 0
+expect_eq "molto indietro: il file e' l'ultima versione" "$(head -n 1 q.h)" "v800"
+
 done_testing
