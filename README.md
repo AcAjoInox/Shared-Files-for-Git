@@ -413,54 +413,46 @@ It changes nothing, here or in the other repositories: it only reads, with `git 
 
 ## Performance
 
-Measured on Windows 11 with git 2.56.1, where starting a process costs the most: `git --version` alone takes about 30 ms. Each figure is the median of 7 runs, the best one recorded so far (December 2026), on a machine with nothing else running; from one run to the next the times move by 25–30%.
-
-| Command | Scenario | Time |
-|---|---|---|
-| `git shared status` | 1 shared file, aligned | 82 ms |
-| `git shared status` | 20 shared files | 130 ms |
-| `git shared status` | a file shared with 32 peers | 89 ms |
-| `git shared status --peers` | 32 peers | 96 ms |
-| `git shared status` | repository with 100,000 commits | 95–140 ms |
-| `git shared publish` | to 32 peers | 171 ms |
-| `git shared update -c` | one new version from a peer | 223 ms |
-| `git shared update -c` | with a clean merge | 343 ms |
-| `git shared update --peers` | 32 peers to update | 902 ms |
-| `git shared update --peers` | 32 peers already aligned | 143 ms |
-
-`status` does not read the history of the project, so it does not slow down as the repository grows.
-
-Remote (beta), measured against a repository on the same disk: it is the work of git shared, without the network.
-
-| Command | Time |
-|---|---|
-| `git shared status` (file with a creator, no network) | 122 ms |
-| `git shared status --remote` | 233 ms |
-| `git shared push` (one version) | 463 ms |
-| `git shared pull -c` (one version) | 517 ms |
-| `git shared link -c <url> <id>` | 692 ms |
-
-Towards GitHub add the network: a command that uses it took 2 to 7 seconds in our trials, as a `git fetch` or `git push` does. Only `push`, `pull`, `status --remote`, `link <url>`, `ls` and `crown` use the network; everything else stays local. Not measured yet: files with signatures.
-
-The measurements are scripts in `test/prestazioni/`: `sh test/prestazioni/run.sh` runs them all, and each figure comes with the number of git processes the command starts. The GitHub workflow `prestazioni`, started by hand from the Actions tab, runs the same scripts on Linux and macOS. There it checks only the processes, against the limits written in `test/prestazioni/processi.sh`: they do not depend on the load of the machine, so one process more is a regression. The times it shows are only a hint: GitHub's runners are shared virtual machines, and their times move far more than 25–30% from one run to the next. The tables above are measured by hand, on Windows.
-
-### Linux and macOS
-
-One run of the workflow (December 2026, git 2.56.1; Linux on x86_64, macOS on arm64), next to the Windows figures above. Every command starts the same number of git processes on the three systems; what changes is the price of a process: about 1.5 ms on Linux, 3–6 ms on macOS, 20–26 ms on Windows.
+The same commands on the three systems, with git 2.56.1 (December 2026). Every command starts the same number of git processes on Windows, Linux and macOS: the column *git processes* counts them.
 
 | Command | Scenario | git processes | Windows | Linux | macOS |
 |---|---|---:|---:|---:|---:|
 | `git shared status` | 1 shared file, aligned | 4 | 82 ms | 6 ms | 23 ms |
 | `git shared status` | 20 shared files | 4 | 130 ms | 28 ms | 39 ms |
 | `git shared status` | receives 20 files from a peer | 6 | 398 ms | 92 ms | 111 ms |
+| `git shared status` | a file shared with 32 peers | 4 | 89 ms | – | – |
+| `git shared status --peers` | 32 peers | 4 | 96 ms | – | – |
+| `git shared status` | repository with 100,000 commits | 5 | 95–140 ms | – | – |
 | `git shared publish` | to 32 peers | 8 | 171 ms | 18 ms | 68 ms |
 | `git shared update -c` | one new version from a peer | 11 | 223 ms | 25 ms | 64 ms |
 | `git shared update -c` | with a clean merge | 17 | 343 ms | 37 ms | 115 ms |
+| `git shared link -c` | to a small group | 35 | 666 ms | 61 ms | 197 ms |
 | `git shared update --peers` | 32 peers to update | 101 | 902 ms | 126 ms | 327 ms |
-| `git shared push` | one version, repository on the same disk | 18 | 463 ms | 31 ms | 195 ms |
-| `git shared pull -c` | one version, repository on the same disk | 25 | 517 ms | 48 ms | 205 ms |
+| `git shared update --peers` | 32 peers already aligned | 5 | 143 ms | – | – |
+| **Remote (beta)** | | | | | |
+| `git shared status` | file with a creator, no network | 8 | 122 ms | – | – |
+| `git shared status --remote` | | 12 | 233 ms | – | – |
+| `git shared push` | one version | 18 | 463 ms | 31 ms | 195 ms |
+| `git shared pull -c` | one version | 25 | 517 ms | 48 ms | 205 ms |
+| `git shared link -c <url> <id>` | | 34 | 692 ms | – | – |
 
-On Windows the time is mostly the processes, so cutting them is what helps there. Where processes are cheap, the work inside git shared shows: receiving 20 files takes 92 ms on Linux with only 6 processes, spent mostly in the questions it asks one by one to `git cat-file`.
+How they were measured:
+
+- **Windows**: Windows 11, by hand, on a machine with nothing else running. Each figure is the median of 7 runs, the best one recorded so far; from one run to the next the times move by 25–30%.
+- **Linux and macOS**: one run of the GitHub workflow `prestazioni` (Linux on x86_64, macOS on arm64). GitHub's runners are shared virtual machines, so these times are only a hint. A dash means a figure not reported here yet.
+- **Remote**: against a repository on the same disk, so it is the work of git shared without the network. Towards GitHub add the network: a command that uses it took 2 to 7 seconds in our trials, as a `git fetch` or `git push` does. Only `push`, `pull`, `status --remote`, `link <url>`, `ls` and `crown` use the network; everything else stays local.
+
+`status` does not read the history of the project, so it does not slow down as the repository grows.
+
+### Why Windows is slower
+
+git shared does its work through git, and git runs as separate processes: from 4 for a `status` up to about 100 for `update --peers` on 32 peers. On Linux and macOS starting a process is cheap. Git was born on Linux: on Windows it runs through a compatibility layer that emulates what Linux offers (MinGW and MSYS2), and Windows has nothing like Linux's `fork`, so every process is created from scratch and the emulation is set up again each time. The result is a price per git process of about 20–26 ms on Windows, against 1.5 ms on Linux and 3–6 ms on macOS; `git --version` alone takes about 30 ms on Windows and 1 ms on Linux.
+
+So on Windows the time is mostly the processes, and cutting them is what helps there. Where processes are cheap, the work inside git shared shows: receiving 20 files takes 92 ms on Linux with only 6 processes, spent mostly in the questions it asks one by one to `git cat-file`. Not measured yet: files with signatures.
+
+### Measuring it yourself
+
+The measurements are scripts in `test/prestazioni/`: `sh test/prestazioni/run.sh` runs them all, and each figure comes with the number of git processes the command starts. The workflow `prestazioni`, started by hand from the Actions tab, runs the same scripts on Linux and macOS. There it checks only the processes, against the limits written in `test/prestazioni/processi.sh`: they do not depend on the load of the machine, so one process more is a regression.
 
 ## Limits of Shared Files for Git
 
