@@ -842,6 +842,9 @@ eGsErr_t repo_open(Repo_t *r)
         err = parse_locate(&out, code, &r->top, &r->prefix, &r->objfmt,
                            &r->hooks, &r->git_dir);
     }
+    if (err == GS_OK) {
+        vec_set_git_dir(str_cstr(&r->git_dir)); /* memoria degli assi (D-142) */
+    }
     /* .gitshared mentre gli altri due processi finiscono. */
     if (err == GS_OK) {
         str_addf(&file, "%s/.gitshared", str_cstr(&r->top));
@@ -1053,7 +1056,7 @@ static eGsErr_t complete_set(const Repo_t *r, SharedEntry_t *e,
     if (err == GS_OK) {
         chain_ref(&ref, e->id);
         if (git_batch_query(b, str_cstr(&ref), &tip) != GIT_OBJ_COMMIT) {
-            err = chain_create_first(e->id, blob, str_cstr(&committed->name));
+            err = chain_create_first(b, e->id, blob, str_cstr(&committed->name));
             if (err != GS_OK) {
                 msg_error(MSG_ERR_CHAIN, str_cstr(&committed->name));
             }

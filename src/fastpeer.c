@@ -15,6 +15,7 @@
 #include "peers.h"
 #include "sha.h"
 #include "sys.h"
+#include "vector.h"
 
 /* Nomi delle voci dell'autorita', nell'ordine di FpNode_t.auth. */
 static const char *const auth_names[FP_AUTH_N] = { "creator", "sovereigns",
@@ -332,6 +333,9 @@ static int read_version_tree(GitBatch_t *rd, FpNode_t *v, Str_t *t)
 
     while (ok && ((r = fp_tree_next(t, &pos, v->tree.len, &mode, &name, &oid)) != 0)) {
         slot = ((r > 0) && (strcmp(name, "content") == 0)) ? &v->content : NULL;
+        if ((r > 0) && (strcmp(name, VEC_NAME) == 0)) {
+            slot = &v->vector;
+        }
         for (k = 0U; (r > 0) && (k < FP_AUTH_N); k++) {
             if (strcmp(name, auth_names[k]) == 0) {
                 slot = &v->auth[k];
@@ -874,7 +878,8 @@ static int copy_versions(GitBatch_t *rd, const FpPeer_t *pp, FpChain_t *c,
             for (k = 0U; ok && (k < FP_AUTH_N); k++) {
                 ok = obj_copy(rd, pp, &v->auth[k], GIT_OBJ_BLOB, &buf);
             }
-            ok = ok && obj_copy(rd, pp, &v->tree, GIT_OBJ_TREE, &buf) &&
+            ok = ok && obj_copy(rd, pp, &v->vector, GIT_OBJ_BLOB, &buf) &&
+                 obj_copy(rd, pp, &v->tree, GIT_OBJ_TREE, &buf) &&
                  obj_copy(rd, pp, &v->commit, GIT_OBJ_COMMIT, &buf);
         }
     }

@@ -1060,8 +1060,8 @@ static eGsErr_t new_version(const SharedEntry_t *e, GitBatch_t *b,
         head.len = 0U;
     }
     auth_blobs(b, &si->tip, &auth);
-    err = chain_commit_from(&si->h, &si->tip, NULL, &auth, str_cstr(&e->name),
-                            &head, &v);
+    err = chain_commit_from(b, e->id, &si->h, &si->tip, NULL, &auth,
+                            str_cstr(&e->name), &head, &v);
 
     if (err == GS_OK) {
         /* Condizionata: se nel frattempo un peer ha cambiato T, non si
@@ -1070,6 +1070,7 @@ static eGsErr_t new_version(const SharedEntry_t *e, GitBatch_t *b,
         err = git_update_ref(str_cstr(&ref), &v, &si->tip, "git shared: publish");
     }
     if (err == GS_OK) {
+        vec_landed(b, e->id, &v);
         *v_out = v;
     }
     str_free(&ref);
@@ -1632,7 +1633,7 @@ int cmd_ratify_pending(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     if (!git_batch_blob(b, str_cstr(&ref), &blob) ||
         (signers_write(&s, &ab.signers) != GS_OK) ||
         (heirs_write(&h, &ab.heirs) != GS_OK) ||
-        (chain_commit(&blob, tip, NULL, &ab, str_cstr(&e->name), &v) != GS_OK)) {
+        (chain_commit(b, e->id, &blob, tip, NULL, &ab, str_cstr(&e->name), &v) != GS_OK)) {
         msg_error(MSG_ERR_PUBLISH, label);
         rc = GS_EXIT_ERROR;
         goto exit;
@@ -1643,6 +1644,7 @@ int cmd_ratify_pending(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
         rc = GS_EXIT_ERROR;
         goto exit;
     }
+    vec_landed(b, e->id, &v);
     *tip = v;
     printf(msg(MSG_SIGNERS_CHANGED), label);
     putchar('\n');

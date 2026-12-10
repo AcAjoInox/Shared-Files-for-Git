@@ -316,7 +316,8 @@ static int follow(Crown_t *c, const char *seen_url, const Oid_t *u, const Auth_t
         str_reset(&ref);
         str_addf(&ref, "%s:content", hex);
         if (!git_batch_blob(c->b, str_cstr(&ref), &blob) ||
-            (chain_commit(&blob, &c->t, NULL, &ub, str_cstr(&c->e->name), &v) != GS_OK)) {
+            (chain_commit(c->b, c->e->id, &blob, &c->t, NULL, &ub, str_cstr(&c->e->name),
+                          &v) != GS_OK)) {
             msg_error(MSG_ERR_PUBLISH, label);
             goto exit;
         }
@@ -325,6 +326,7 @@ static int follow(Crown_t *c, const char *seen_url, const Oid_t *u, const Auth_t
             msg_error(MSG_ERR_CHAIN, str_cstr(&c->e->name));
             goto exit;
         }
+        vec_landed(c->b, c->e->id, &v);
         c->t = v;
         printf(msg(MSG_CROWN_FOLLOWED), label, to);
         putchar('\n');
@@ -447,7 +449,8 @@ static int install(Crown_t *c, const char *url, const Oid_t *u)
     }
     str_addf(&ref, "%s:content", ht);
     if (!git_batch_blob(c->b, str_cstr(&ref), &blob) ||
-        (chain_commit(&blob, &c->t, p2, &nb, str_cstr(&c->e->name), &v) != GS_OK)) {
+        (chain_commit(c->b, c->e->id, &blob, &c->t, p2, &nb, str_cstr(&c->e->name),
+                      &v) != GS_OK)) {
         msg_error(MSG_ERR_PUBLISH, label);
         goto exit;
     }
@@ -467,6 +470,7 @@ static int install(Crown_t *c, const char *url, const Oid_t *u)
         msg_error(MSG_ERR_CROWN_PUSH, label, url);
         goto exit;
     }
+    vec_landed(c->b, c->e->id, &v); /* e' sul remoto: coordinata usata (D-142) */
     chain_ref(&ref, c->e->id);
     if (git_update_ref(str_cstr(&ref), &v, &c->t, "git shared: crown") != GS_OK) {
         msg_error(MSG_ERR_CHAIN, str_cstr(&c->e->name));

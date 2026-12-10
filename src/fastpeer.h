@@ -63,6 +63,7 @@ typedef struct {
     Oid_t tree;
     Oid_t content;         /* blob del file */
     Oid_t auth[FP_AUTH_N]; /* voci dell'autorita' (len 0 se mancano) */
+    Oid_t vector;          /* voce "vector" (D-142; len 0 se manca) */
     size_t parent[2];      /* indici in FpChain_t.v */
     unsigned char np; /* genitori trovati */
     unsigned char mark;

@@ -14,6 +14,7 @@
 #include "err.h"
 #include "git.h"
 #include "str.h"
+#include "vector.h"
 
 /* "refs/shared/<id>" in ref (che viene prima svuotata). */
 void chain_ref(Str_t *ref, const char *id);
@@ -27,20 +28,26 @@ void chain_ref(Str_t *ref, const char *id);
  * Con la voce "signers" (D-133) il commit e' firmato in formato SSH con la
  * chiave di user.signingKey; se la chiave manca nasce non firmato, con un
  * avviso.
+ * La voce "vector" (D-142, vector.h) si calcola qui dai genitori, letti da
+ * b, e dall'asse che la repo ricorda per id. Quando la versione entra
+ * nella catena, o esce dalla repo con un push, chi chiama lo dice con
+ * vec_landed. id = NULL: un commit provvisorio che non e' una versione
+ * della catena (l'unione in conflitto di update), senza vettore.
  */
-eGsErr_t chain_commit(const Oid_t *blob, const Oid_t *parent,
-                      const Oid_t *parent2, const AuthBlobs_t *auth,
-                      const char *name, Oid_t *out);
+eGsErr_t chain_commit(GitBatch_t *b, const char *id, const Oid_t *blob,
+                      const Oid_t *parent, const Oid_t *parent2,
+                      const AuthBlobs_t *auth, const char *name, Oid_t *out);
 
 /* Come chain_commit, con il commit di origine (D-137): la riga
  * "From: <commit>" nel messaggio dice da quale commit della repo che
  * pubblica viene il contenuto. from NULL o vuoto: nessuna riga. */
-eGsErr_t chain_commit_from(const Oid_t *blob, const Oid_t *parent,
-                           const Oid_t *parent2, const AuthBlobs_t *auth,
-                           const char *name, const Oid_t *from, Oid_t *out);
+eGsErr_t chain_commit_from(GitBatch_t *b, const char *id, const Oid_t *blob,
+                           const Oid_t *parent, const Oid_t *parent2,
+                           const AuthBlobs_t *auth, const char *name,
+                           const Oid_t *from, Oid_t *out);
 
 /* Prima versione: chain_commit + ref creata solo se non esiste. */
-eGsErr_t chain_create_first(const char *id, const Oid_t *blob,
+eGsErr_t chain_create_first(GitBatch_t *b, const char *id, const Oid_t *blob,
                             const char *name);
 
 /*

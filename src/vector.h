@@ -1,0 +1,110 @@
+/*
+ * vector.h - il vettore di una versione (D-142, REQ-F-038).
+ *
+ * Il tree di ogni versione ha, accanto a "content", la voce "vector": un
+ * blob con una riga per asse,
+ *
+ *     <asse> SP <contatore> SP <data> LF
+ *
+ * nell'ordine in cui gli assi sono nati (il primo e' di chi ha creato il
+ * file).
+ *   - Un asse e' una repo che scrive quel file. Il suo nome e' l'oid della
+ *     prima versione che la repo ha creato sull'asse; in quella versione,
+ *     che non puo' contenere il proprio oid, al posto del nome c'e'
+ *     VEC_MAGIC con il contatore 1. Chi legge lo risolve con l'oid della
+ *     versione.
+ *   - Il contatore dice quante versioni dell'asse ci sono tra gli antenati,
+ *     la versione compresa.
+ *   - La data e' quella dell'ultima versione dell'asse, in secondi dal
+ *     1970: la dichiara chi scrive, non ordina nulla.
+ *
+ * Regola: il vettore di una versione e' il massimo per componente dei
+ * vettori dei genitori, piu' 1 sull'asse di chi la crea (un asse nuovo
+ * parte da 1).
+ *
+ * L'asse di questa repo si ricorda in <git_dir>/shared-axis/<id>, con
+ * l'ultimo contatore usato e il path della cartella .git. La repo continua
+ * il suo asse solo se il contatore ricordato e' quello dei genitori e il
+ * path e' lo stesso; altrimenti (versioni proprie perse, repo copiata o
+ * spostata, clone) fonda un asse nuovo. Cosi' una coordinata
+ * (asse, contatore) non si riusa mai per un'altra versione, e i contatori
+ * restano senza buchi. Niente di tutto questo va nella versione.
+ *
+ * Il blob e' scritto da altri: dato non fidato (D-107). Una voce che non
+ * rispetta la forma, con piu' di GS_AXIS_MAX assi o con un asse due volte
+ * non vale: GS_ERR_FORMAT.
+ */
+#ifndef GS_VECTOR_H
+#define GS_VECTOR_H
+
+#include <stddef.h>
+
+#include "err.h"
+#include "git.h"
+#include "str.h"
+
+#define VEC_NAME  "vector"   /* nome della voce nel tree */
+#define VEC_MAGIC "big-bang" /* al posto del nome, nella versione che fonda
+                              * l'asse */
+
+typedef struct {
+    Oid_t axis;       /* nome dell'asse */
+    unsigned long n;  /* contatore, >= 1 */
+    unsigned long at; /* data dell'ultimo contributo */
+} VecAxis_t;
+
+typedef struct {
+    VecAxis_t *v; /* nell'ordine di nascita degli assi */
+    size_t n;
+    size_t cap;
+} Vec_t;
+
+#define VEC_INIT { NULL, 0U, 0U }
+
+void vec_free(Vec_t *v);
+
+/* La cartella .git della repo, per la memoria dell'asse: la da' repo_open.
+ * Senza, ogni versione fonda un asse nuovo. */
+void vec_set_git_dir(const char *git_dir);
+
+/*
+ * Legge il testo di una voce. self: la versione che la porta, con cui si
+ * risolve VEC_MAGIC. GS_ERR_FORMAT se non vale; out resta vuoto.
+ */
+eGsErr_t vec_parse(const char *text, size_t len, const Oid_t *self, Vec_t *out);
+
+/*
+ * Vettore della versione v: una domanda al cat-file e una lettura dal
+ * lettore gia' aperto, nessun processo nuovo. Senza la voce: out vuoto e
+ * *has = 0 (has puo' essere NULL). GS_ERR_FORMAT se la voce non vale.
+ */
+eGsErr_t vec_of(GitBatch_t *b, const Oid_t *v, Vec_t *out, int *has);
+
+/* Componente di v sull'asse dato; 0 se l'asse non c'e'. */
+unsigned long vec_get(const Vec_t *v, const Oid_t *axis);
+
+/* dst = massimo per componente di dst e src; gli assi che dst non ha si
+ * aggiungono in fondo, nell'ordine di src. A parita' di contatore vale la
+ * data piu' alta. */
+void vec_join(Vec_t *dst, const Vec_t *src);
+
+/*
+ * Vettore di una versione nuova con i genitori dati (NULL se mancano):
+ * scrive il blob della voce (un processo, hash-object) e ne da' l'oid.
+ * L'asse e' quello ricordato per id, o uno nuovo. Dopo commit-tree va
+ * chiamata vec_created con la versione nata.
+ */
+eGsErr_t vec_new(GitBatch_t *b, const char *id, const Oid_t *p1, const Oid_t *p2,
+                 Oid_t *blob);
+void vec_created(const Oid_t *version);
+
+/*
+ * La versione v e' entrata nella catena di id, o e' uscita dalla repo
+ * (push riuscito): da qui la sua coordinata e' usata, e la memoria
+ * dell'asse avanza. Nessun processo se v e' l'ultima creata da questo
+ * processo; altrimenti (una versione propria ritrovata sul remoto) il suo
+ * vettore si legge da b.
+ */
+void vec_landed(GitBatch_t *b, const char *id, const Oid_t *v);
+
+#endif /* GS_VECTOR_H */

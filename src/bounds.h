@@ -10,6 +10,9 @@
 #define GS_PATH_MAX   4096U /* caratteri di un path o di un URL */
 #define GS_PEER_MAX   32U   /* peer per file shared */
 #define GS_SOVEREIGN_MAX 16U /* sovrani nella voce "sovereigns" (D-111) */
+/* Assi nel vettore di una versione (D-142): un tetto di lettura, il vettore
+ * lo scrivono altri (D-107). */
+#define GS_AXIS_MAX   4096U
 #define GS_ID_HEX_LEN 32U   /* cifre esadecimali dell'ID (128 bit, D-006) */
 #define GS_ID_RAW_LEN 16U   /* byte dell'ID */
 /* Versioni lette al piu' quando si risale una catena ricevuta senza una

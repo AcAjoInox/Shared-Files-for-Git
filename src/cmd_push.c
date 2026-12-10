@@ -155,7 +155,7 @@ static int become_creator(const Repo_t *r, const SharedEntry_t *e,
     }
     if (!git_batch_blob(b, str_cstr(&ref), &blob) ||
         (remote_url_blob(str_cstr(url), &auth.creator) != GS_OK) ||
-        (chain_commit(&blob, t, NULL, &auth, str_cstr(&e->name), &v) != GS_OK)) {
+        (chain_commit(b, e->id, &blob, t, NULL, &auth, str_cstr(&e->name), &v) != GS_OK)) {
         msg_error(MSG_ERR_PUBLISH, label);
         goto exit;
     }
@@ -175,6 +175,8 @@ static int become_creator(const Repo_t *r, const SharedEntry_t *e,
         msg_error(MSG_ERR_CREATOR_PUSH, label, str_cstr(url));
         goto exit;
     }
+    /* La versione e' sul remoto: la sua coordinata e' usata (D-142). */
+    vec_landed(b, e->id, &v);
     /* Condizionata a T. Se fallisce (T cambiata tra la lettura e qui) la
      * versione e' nella repo remota ma non nella catena locale: caso raro,
      * noto del prototipo (ideeRemote §9, P-03). */
@@ -270,7 +272,7 @@ static int enroll_prepare(GitBatch_t *b, const SharedEntry_t *e, const Oid_t *t,
     str_addf(&ref, "%s:content", hex);
     ok = git_batch_blob(b, str_cstr(&ref), &blob) &&
          (heirs_write(&h, &ab->heirs) == GS_OK) &&
-         (chain_commit(&blob, t, NULL, ab, str_cstr(&e->name), v) == GS_OK);
+         (chain_commit(b, e->id, &blob, t, NULL, ab, str_cstr(&e->name), v) == GS_OK);
 
 exit:
     signers_free(&s);
@@ -356,6 +358,9 @@ static int enroll_done(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     Str_t ref = STR_INIT;
     int rc = GS_EXIT_ERROR;
 
+    /* L'autorita' l'ha presa: la sua coordinata e' usata (D-142), anche se
+     * la ref locale qui sotto non avanzasse. */
+    vec_landed(b, e->id, v);
     chain_ref(&ref, e->id);
     if (git_update_ref(str_cstr(&ref), v, t, "git shared: push") != GS_OK) {
         msg_error(MSG_ERR_CHAIN, str_cstr(&e->name)); /* P-03: il prossimo push */

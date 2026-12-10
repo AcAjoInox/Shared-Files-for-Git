@@ -175,7 +175,7 @@ static eStep_t merge_step(const Repo_t *r, const SharedEntry_t *e,
      * per genitori le versioni che si stanno unendo. */
     if (conflict != MERGE_CLEAN) {
         merge_ref(&ref, e->id);
-        if ((chain_commit(theirs, tip, p2, NULL, str_cstr(&e->name), &v) != GS_OK) ||
+        if ((chain_commit(b, NULL, theirs, tip, p2, NULL, str_cstr(&e->name), &v) != GS_OK) ||
             (git_set_ref(str_cstr(&ref), &v, "git shared: merge") != GS_OK)) {
             msg_error(MSG_ERR_MERGE, path);
             goto exit;
@@ -204,13 +204,14 @@ static eStep_t merge_step(const Repo_t *r, const SharedEntry_t *e,
             auth_blobs(b, p2, &auth);
         }
         chain_ref(&ref, e->id);
-        if ((chain_commit(result, tip, p2, &auth, str_cstr(&e->name), &v) != GS_OK) ||
+        if ((chain_commit(b, e->id, result, tip, p2, &auth, str_cstr(&e->name), &v) != GS_OK) ||
             (git_update_ref(str_cstr(&ref), &v, tip, "git shared: merge") != GS_OK)) {
             /* es. un peer ha inviato una versione nel frattempo: il
              * risultato resta nell'index, il prossimo update riparte */
             msg_error(MSG_ERR_CHAIN, str_cstr(&e->name));
             goto exit;
         }
+        vec_landed(b, e->id, &v);
         *tip = v;
         /* U-01: nessun peer ha l'unione; dopo il commit il file e'
          * allineato, e status deve ancora dire di pubblicare */

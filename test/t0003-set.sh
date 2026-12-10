@@ -75,9 +75,10 @@ expect_rc "dopo il commit: codice 0" 0
 expect_out "dopo il commit: allineato" "aligned"
 expect_no_out "dopo il commit: non piu' in attesa" "pending"
 expect_ok "catena creata" git rev-parse -q --verify "refs/shared/$ID"
-expect_eq "catena: una sola voce 'content' con il blob di HEAD" \
+expect_eq "catena: la voce 'content' con il blob di HEAD e la voce 'vector' (D-142)" \
 	"$(git ls-tree "refs/shared/$ID")" \
-	"$(printf '100644 blob %s\tcontent' "$(git rev-parse HEAD:inc/common.h)")"
+	"$(printf '100644 blob %s\tcontent\n100644 blob %s\tvector' \
+		"$(git rev-parse HEAD:inc/common.h)" "$(git rev-parse "refs/shared/$ID:vector")")"
 expect_eq "catena: una sola versione" "$(git rev-list --count "refs/shared/$ID")" 1
 expect_eq "catena: messaggio" "$(git log -1 --format=%s "refs/shared/$ID")" "shared: common.h"
 expect_fail "attesa rimossa" git config "shared.$ID.pending"

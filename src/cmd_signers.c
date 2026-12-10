@@ -282,7 +282,8 @@ int cmd_signers(int argc, char **argv)
     if (!git_batch_blob(&batch, str_cstr(&ref), &blob) ||
         (signers_write(&s, &ab.signers) != GS_OK) ||
         (heirs_write(&h, &ab.heirs) != GS_OK) ||
-        (chain_commit(&blob, &t, NULL, &ab, str_cstr(&e->name), &v) != GS_OK)) {
+        (chain_commit(&batch, e->id, &blob, &t, NULL, &ab, str_cstr(&e->name), &v) !=
+         GS_OK)) {
         msg_error(MSG_ERR_PUBLISH, label);
         goto exit;
     }
@@ -291,6 +292,7 @@ int cmd_signers(int argc, char **argv)
         msg_error(MSG_ERR_CHAIN, str_cstr(&e->name));
         goto exit;
     }
+    vec_landed(&batch, e->id, &v);
     printf(msg(MSG_SIGNERS_CHANGED), label);
     putchar('\n');
     rc = cmd_publish_entry(&repo, e, &batch, NULL, &v); /* i peer locali */

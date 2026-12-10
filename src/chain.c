@@ -21,16 +21,17 @@ void chain_ref(Str_t *ref, const char *id)
     str_addf(ref, "refs/shared/%s", id);
 }
 
-eGsErr_t chain_commit(const Oid_t *blob, const Oid_t *parent,
-                      const Oid_t *parent2, const AuthBlobs_t *auth,
-                      const char *name, Oid_t *out)
+eGsErr_t chain_commit(GitBatch_t *b, const char *id, const Oid_t *blob,
+                      const Oid_t *parent, const Oid_t *parent2,
+                      const AuthBlobs_t *auth, const char *name, Oid_t *out)
 {
-    return chain_commit_from(blob, parent, parent2, auth, name, NULL, out);
+    return chain_commit_from(b, id, blob, parent, parent2, auth, name, NULL, out);
 }
 
-eGsErr_t chain_commit_from(const Oid_t *blob, const Oid_t *parent,
-                           const Oid_t *parent2, const AuthBlobs_t *auth,
-                           const char *name, const Oid_t *from, Oid_t *out)
+eGsErr_t chain_commit_from(GitBatch_t *b, const char *id, const Oid_t *blob,
+                           const Oid_t *parent, const Oid_t *parent2,
+                           const AuthBlobs_t *auth, const char *name,
+                           const Oid_t *from, Oid_t *out)
 {
     static const char *const a_mktree[] = { "mktree", NULL };
     const char *a_commit[12];
@@ -43,12 +44,22 @@ eGsErr_t chain_commit_from(const Oid_t *blob, const Oid_t *parent,
     Str_t commit = STR_INIT;
     Str_t msg = STR_INIT;
     Proc_t p;
+    Oid_t vector;
     int code = 0;
     eGsErr_t err;
 
-    /* 1. Tree con la voce "content" e, in remoto, "creator" (D-103),
-     * "sovereigns" (D-111) e "heirs" (D-114). mktree legge lo stdin e
-     * ordina le voci. */
+    /* 0. Il vettore (D-142): dai genitori e dall'asse di questa repo. */
+    vector.len = 0U;
+    if (id != NULL) {
+        err = vec_new(b, id, parent, parent2, &vector);
+        if (err != GS_OK) {
+            goto exit;
+        }
+    }
+
+    /* 1. Tree con la voce "content", "vector" e, in remoto, "creator"
+     * (D-103), "sovereigns" (D-111) e "heirs" (D-114). mktree legge lo
+     * stdin e ordina le voci. */
     oid_to_hex(blob, hex);
     err = git_start(&p, a_mktree, PROC_STDIN_PIPE);
     if (err != GS_OK) {
@@ -56,6 +67,12 @@ eGsErr_t chain_commit_from(const Oid_t *blob, const Oid_t *parent,
     }
     if (fprintf(p.in, "100644 blob %s\tcontent\n", hex) < 0) {
         err = GS_ERR_GIT;
+    }
+    if (vector.len > 0U) {
+        oid_to_hex(&vector, hex);
+        if (fprintf(p.in, "100644 blob %s\t%s\n", hex, VEC_NAME) < 0) {
+            err = GS_ERR_GIT;
+        }
     }
     if ((auth != NULL) && (auth->creator.len > 0U)) {
         oid_to_hex(&auth->creator, hex);
@@ -136,6 +153,9 @@ eGsErr_t chain_commit_from(const Oid_t *blob, const Oid_t *parent,
     if ((err == GS_OK) && !oid_from_hex(out, commit.buf, commit.len)) {
         err = GS_ERR_FORMAT;
     }
+    if ((err == GS_OK) && (id != NULL)) {
+        vec_created(out);
+    }
     if ((err != GS_OK) && (sign != 0)) {
         msg_error(MSG_ERR_SIGN_FAILED, name);
     }
@@ -147,17 +167,20 @@ exit:
     return err;
 }
 
-eGsErr_t chain_create_first(const char *id, const Oid_t *blob,
+eGsErr_t chain_create_first(GitBatch_t *b, const char *id, const Oid_t *blob,
                             const char *name)
 {
     Str_t ref = STR_INIT;
     Oid_t commit;
-    eGsErr_t err = chain_commit(blob, NULL, NULL, NULL, name, &commit);
+    eGsErr_t err = chain_commit(b, id, blob, NULL, NULL, NULL, name, &commit);
 
     if (err == GS_OK) {
         chain_ref(&ref, id);
         err = git_update_ref(str_cstr(&ref), &commit, NULL,
                              "git shared: first version");
+    }
+    if (err == GS_OK) {
+        vec_landed(b, id, &commit);
     }
     str_free(&ref);
     return err;
