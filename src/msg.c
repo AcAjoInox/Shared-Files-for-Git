@@ -167,7 +167,7 @@ static const char *const msg_en[] = {
         "    --abort           give up the merge in progress\n",
     [MSG_USAGE_STATUS] =
         "usage: git shared status [--peers] [--remote | --no-receive]\n"
-        "                         [--porcelain] [-z]\n"
+        "                         [--porcelain] [-z] [--vectors]\n"
         "\n"
         "Show the state of each shared file.\n"
         "\n"
@@ -730,6 +730,9 @@ static const char *const msg_en[] = {
     [MSG_CREATOR_BEHIND] = "newer version on the %s: run 'git shared update'",
     [MSG_CREATOR_DIVERGED] =
         "diverged: run 'git shared update', then 'git shared push'",
+    [MSG_CREATOR_DIST_AHEAD] = "%lu %s ",
+    [MSG_CREATOR_DIST_BEHIND] = "%lu %s behind, ",
+    [MSG_CREATOR_DIST_DIVERGED] = "%lu %s ahead, %lu behind, ",
     [MSG_CREATOR_UNSEEN] = "not checked yet: run 'git shared status --remote'",
     [MSG_CREATOR_MISSING] = "the file is no longer there",
     [MSG_STATUS_CHAIN_MISSING] =

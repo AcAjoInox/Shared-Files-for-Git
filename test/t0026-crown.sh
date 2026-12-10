@@ -233,7 +233,8 @@ expect_eq "restore: nuova versione sopra T" "$(git rev-parse "$(tip M)^1")" "$T_
 expect_eq "restore: senza sovrani" "$(blob_of M sovereigns)" ""
 expect_eq "restore: il creatore" "$(blob_of M creator)" "$SRV_A"
 run git shared status
-expect_out "restore: status, il confronto torna sul creatore" "creator $SRV_A (ahead"
+expect_out "restore: status, il confronto torna sul creatore" "creator $SRV_A ("
+expect_out "restore: status, avanti rispetto al creatore" "ahead: run 'git shared push'"
 expect_no_out "restore: nessuna riga authority" "authority "
 run git shared crown --yes --restore p.h
 expect_out "restore: gia' sulla linea del creatore" "already follows the creator's line"

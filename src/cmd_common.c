@@ -1658,6 +1658,37 @@ exit:
     return rc;
 }
 
+/* Autore dichiarato della versione che fonda l'asse (user.name di chi l'ha
+ * creata: senza firme non e' verificato). out vuoto se non si legge. */
+void cmd_axis_author(GitBatch_t *b, const Oid_t *axis, Str_t *out)
+{
+    Str_t body = STR_INIT;
+    Str_t name = STR_INIT;
+    const char *p;
+    const char *end;
+
+    str_reset(out);
+    if (git_batch_read(b, axis, &body) == GIT_OBJ_COMMIT) {
+        /* intestazione del commit: righe "chiave valore" fino alla riga
+         * vuota; "author <nome> <<email>> <data> <fuso>" */
+        p = str_cstr(&body);
+        while ((*p != '\0') && (*p != '\n') && (strncmp(p, "author ", 7U) != 0)) {
+            p = strchr(p, '\n');
+            p = (p != NULL) ? (p + 1) : "";
+        }
+        if (strncmp(p, "author ", 7U) == 0) {
+            p += 7;
+            end = strstr(p, " <");
+            if ((end != NULL) && (memchr(p, '\n', (size_t)(end - p)) == NULL)) {
+                str_addn(&name, p, (size_t)(end - p));
+                str_add_printable(out, str_cstr(&name));
+            }
+        }
+    }
+    str_free(&name);
+    str_free(&body);
+}
+
 void cmd_porc(int eol, const char *type, const char *key, const char *fmt, ...)
 {
     va_list ap;

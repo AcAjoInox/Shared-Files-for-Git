@@ -5,6 +5,7 @@ NOME
 
 SINTASSI
     git shared status [--peers] [--remote | --no-receive] [--porcelain] [-z]
+                      [--vectors]
 
 DESCRIZIONE
     Mostra ogni file shared con path, ID, stato e cosa fare. Quando il
@@ -156,9 +157,25 @@ PORCELAIN
     tip <id> <commit> <blob>            l'ultima versione e il contenuto
     base <id> <blob>                    solo diverged; assente = nessuna
                                         base
+    vector <id> <asse> <n> <data> <autore>
+                                        solo con --vectors: una riga per
+                                        asse del vettore dell'ultima
+                                        versione, nel suo ordine. asse:
+                                        la prima versione scritta da una
+                                        repo; n: quante sue versioni ci
+                                        sono nella storia; data:
+                                        dell'ultima, secondi dal 1970,
+                                        come dichiarata; autore: l'autore
+                                        dichiarato dell'asse (puo' essere
+                                        vuoto)
     creator <id> <url>
     authority <id> <rel> <vista> <url>  rel: same, ahead, behind,
                                         diverged, unseen, missing
+    distance <id> <avanti> <indietro>   versioni di qui che l'autorita'
+                                        non ha, e versioni viste la' che
+                                        qui mancano, dai vettori delle
+                                        versioni; solo se rel e' ahead,
+                                        behind o diverged
     heir <id> <n> <url>                 in ordine di successione
     heir-gone <id> <commit> <url>       una versione ricevuta toglie
                                         questo erede: non si prende

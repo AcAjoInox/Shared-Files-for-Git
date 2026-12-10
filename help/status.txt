@@ -5,6 +5,7 @@ NAME
 
 SYNOPSIS
     git shared status [--peers] [--remote | --no-receive] [--porcelain] [-z]
+                      [--vectors]
 
 DESCRIPTION
     Shows each shared file with its path, ID and state, and what to do.
@@ -150,9 +151,25 @@ PORCELAIN
     head <id> <blob>                    the file in HEAD
     tip <id> <commit> <blob>            the latest version and its content
     base <id> <blob>                    diverged only; none = no base
+    vector <id> <axis> <n> <date> <author>
+                                        only with --vectors: one line
+                                        per axis of the version vector
+                                        of the latest version, in its
+                                        order. axis: the first version
+                                        a repository wrote; n: how many
+                                        of its versions are in the
+                                        history; date: of the last one,
+                                        seconds since 1970, as declared;
+                                        author: the declared author of
+                                        the axis (may be empty)
     creator <id> <url>
     authority <id> <rel> <seen> <url>   rel: same, ahead, behind,
                                         diverged, unseen, missing
+    distance <id> <ahead> <behind>      versions here that the authority
+                                        does not have, and versions seen
+                                        there that are not here, from
+                                        the version vectors; only when
+                                        rel is ahead, behind or diverged
     heir <id> <n> <url>                 in order of succession
     heir-gone <id> <commit> <url>       a received version removes this
                                         heir: not taken

@@ -59,6 +59,8 @@
 /* --porcelain (D-119): 1 se attivo, e il carattere di fine riga ('\n', NUL
  * con -z). Valgono per un solo comando, impostati da cmd_status. */
 static int s_porc = 0;
+/* --vectors: con --porcelain, il vettore di T di ogni file (D-142). */
+static int s_vectors = 0;
 static int s_eol = '\n';
 
 /* Una nota per ogni repo dell'elenco (compatto); kw: tipo della riga di
@@ -191,6 +193,26 @@ static void porc_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *bt,
         oid_to_hex(&si->base, hex);
         cmd_porc(s_eol, "base", e->id, "%s", hex);
     }
+    /* --vectors: una riga per asse del vettore di T, nell'ordine del
+     * vettore, con l'autore dichiarato di chi ha fondato l'asse. Solo se
+     * chiesto: costa il lettore dei contenuti. */
+    if ((s_vectors != 0) && (tip.len > 0U)) {
+        Vec_t v = VEC_INIT;
+        Str_t author = STR_INIT;
+        size_t k;
+        int has = 0;
+
+        if ((vec_of(bt, &tip, &v, &has) == GS_OK) && (has != 0)) {
+            for (k = 0U; k < v.n; k++) {
+                cmd_axis_author(bt, &v.v[k].axis, &author);
+                oid_to_hex(&v.v[k].axis, hex);
+                cmd_porc(s_eol, "vector", e->id, "%s %lu %lu %s", hex, v.v[k].n,
+                         v.v[k].at, str_cstr(&author));
+            }
+        }
+        str_free(&author);
+        vec_free(&v);
+    }
     str_free(&name);
 }
 
@@ -199,8 +221,42 @@ static void porc_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *bt,
  * stata vista (0 = mai), unreachable, succession (e succession-via),
  * creator-back. rel: il confronto calcolato da print_creator.
  */
+/*
+ * Distanza tra T e l'ultima versione vista, dai due vettori (D-142): quante
+ * versioni ha T che l'altra non ha (ahead), e viceversa (behind). Solo per
+ * mostrare: l'ultima versione vista puo' non essere verificata. 1 se i due
+ * numeri ci sono e non contraddicono il confronto rel, che viene dal
+ * grafo o da vettori verificati. Nessun processo in piu' del lettore.
+ */
+static int distance(GitBatch_t *b, const Oid_t *t, const Oid_t *seen, eMsgId_t rel,
+                    unsigned long *ahead, unsigned long *behind)
+{
+    Vec_t vt = VEC_INIT;
+    Vec_t vs = VEC_INIT;
+    int ht = 0;
+    int hs = 0;
+    int ok = 0;
+
+    *ahead = 0UL;
+    *behind = 0UL;
+    if (((rel == MSG_CREATOR_AHEAD) || (rel == MSG_CREATOR_BEHIND) ||
+         (rel == MSG_CREATOR_DIVERGED)) &&
+        (vec_of(b, t, &vt, &ht) == GS_OK) && (ht != 0) &&
+        (vec_of(b, seen, &vs, &hs) == GS_OK) && (hs != 0)) {
+        *ahead = vec_ahead(&vt, &vs, NULL);
+        *behind = vec_ahead(&vs, &vt, NULL);
+        ok = (rel == MSG_CREATOR_AHEAD)    ? ((*ahead > 0UL) && (*behind == 0UL))
+             : (rel == MSG_CREATOR_BEHIND) ? ((*ahead == 0UL) && (*behind > 0UL))
+                                           : ((*ahead > 0UL) && (*behind > 0UL));
+    }
+    vec_free(&vs);
+    vec_free(&vt);
+    return ok;
+}
+
 static void porc_creator(const SharedEntry_t *e, const Received_t *rv, eMsgId_t rel,
-                         unsigned char fetched, const HeirVisit_t *visit, int back)
+                         unsigned char fetched, const HeirVisit_t *visit, int back,
+                         int dist, unsigned long ahead, unsigned long behind)
 {
     const char *kw = (rel == MSG_CREATOR_SAME)      ? "same"
                      : (rel == MSG_CREATOR_AHEAD)    ? "ahead"
@@ -214,6 +270,9 @@ static void porc_creator(const SharedEntry_t *e, const Received_t *rv, eMsgId_t 
 
     cmd_porc(s_eol, "creator", e->id, "%s", str_cstr(&rv->creator));
     cmd_porc(s_eol, "authority", e->id, "%s %lu %s", kw, seen, str_cstr(&rv->authority));
+    if (dist != 0) {
+        cmd_porc(s_eol, "distance", e->id, "%lu %lu", ahead, behind);
+    }
     if (fetched == (unsigned char)REMOTE_UNREACHABLE) {
         cmd_porc(s_eol, "unreachable", e->id, "%s", str_cstr(&rv->authority));
     }
@@ -256,6 +315,9 @@ static void print_creator(const SharedEntry_t *e, GitBatch_t *b,
     char date[32];
     eMsgId_t rel;
     Oid_t t;
+    unsigned long ahead = 0UL;
+    unsigned long behind = 0UL;
+    int dist;
 
     chain_ref(&ref, e->id);
     if (git_batch_query(b, str_cstr(&ref), &t) != GIT_OBJ_COMMIT) {
@@ -274,8 +336,9 @@ static void print_creator(const SharedEntry_t *e, GitBatch_t *b,
     } else {
         rel = MSG_CREATOR_DIVERGED;
     }
+    dist = distance(b, &t, seen, rel, &ahead, &behind);
     if (s_porc != 0) {
-        porc_creator(e, rv, rel, fetched, visit, back);
+        porc_creator(e, rv, rel, fetched, visit, back, dist, ahead, behind);
         str_free(&ref);
         return;
     }
@@ -285,6 +348,20 @@ static void print_creator(const SharedEntry_t *e, GitBatch_t *b,
     printf("    %-6s %s (", msg((rv->sovereign != 0) ? MSG_STATUS_FIELD_AUTHORITY
                                                     : MSG_STATUS_FIELD_CREATOR),
            str_cstr(&rv->authority));
+    /* Di quanto (D-142): "2 versions ahead: ...", "3 versions behind,
+     * newer version ...", "2 versions ahead, 3 behind, diverged: ..." */
+    if ((dist != 0) && (rel == MSG_CREATOR_AHEAD)) {
+        printf(msg(MSG_CREATOR_DIST_AHEAD), ahead,
+               msg((ahead == 1UL) ? MSG_COMPARE_VERSION : MSG_COMPARE_VERSIONS));
+    } else if ((dist != 0) && (rel == MSG_CREATOR_BEHIND)) {
+        printf(msg(MSG_CREATOR_DIST_BEHIND), behind,
+               msg((behind == 1UL) ? MSG_COMPARE_VERSION : MSG_COMPARE_VERSIONS));
+    } else if (dist != 0) {
+        printf(msg(MSG_CREATOR_DIST_DIVERGED), ahead,
+               msg((ahead == 1UL) ? MSG_COMPARE_VERSION : MSG_COMPARE_VERSIONS), behind);
+    } else {
+        /* senza numeri: come prima */
+    }
     printf(msg(rel), auth_role(rv->sovereign));
     /* Quando e' stata vista (D-112, B-53): senza, "same version" dopo
      * giorni senza rete sembrerebbe un controllo appena fatto. */
@@ -767,6 +844,7 @@ int cmd_status(int argc, char **argv)
     eGsErr_t err;
 
     s_porc = 0;
+    s_vectors = 0;
     s_eol = '\n';
     for (i = 1U; i < (size_t)argc; i++) {
         if (strcmp(argv[i], "--peers") == 0) {
@@ -778,6 +856,8 @@ int cmd_status(int argc, char **argv)
         } else if ((strcmp(argv[i], "--porcelain") == 0) ||
                    (strcmp(argv[i], "--porcelain=1") == 0)) {
             s_porc = 1;
+        } else if (strcmp(argv[i], "--vectors") == 0) {
+            s_vectors = 1; /* righe "vector" di --porcelain */
         } else if (strcmp(argv[i], "-z") == 0) {
             s_porc = 1; /* come git status -z */
             s_eol = '\0';

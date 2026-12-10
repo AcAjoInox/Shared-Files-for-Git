@@ -316,4 +316,71 @@ expect_out "coordinata gia' usata: status lo dice" \
 expect_eq "coordinata gia' usata: niente da unire" \
 	"$(git shared status 2>/dev/null | grep -c 'merge')" "0"
 
+# --- distanze da T all'ultima versione vista sull'autorita' (status) --------------
+git config --global shared.heir false
+mkdir "$TRASH/srv"
+git init -q --bare -b main "$TRASH/srv/DA.git"
+make_repo DA
+cd "$TRASH/DA" || exit 1
+git remote add origin "$TRASH/srv/DA.git"
+lines d.h a b c d e
+git add d.h
+git commit -q -m d.h
+git shared set -c d.h >/dev/null
+IDD=$(shared_id d.h)
+git shared push origin d.h >/dev/null 2>&1
+URL_DA=$(git remote get-url origin)
+run git shared status
+expect_out "distanze: allineato con il creatore, nessun numero" "(same version"
+run git shared status --porcelain
+expect_no_out "distanze: allineato, nessuna riga distance" "distance $IDD"
+
+make_repo DB
+cd "$TRASH/DB" || exit 1
+put o.txt o
+git shared link -c "$URL_DA" "$(sid "$URL_DA" "$IDD")" d.h >/dev/null 2>&1
+
+cd "$TRASH/DA" || exit 1
+lines d.h A1 b c d e
+git commit -q -a -m "d.h: A1"
+git shared publish >/dev/null 2>&1
+run git shared status
+expect_out "distanze: avanti di una" "(1 version ahead: run 'git shared push'"
+lines d.h A2 b c d e
+git commit -q -a -m "d.h: A2"
+git shared publish >/dev/null 2>&1
+run git shared status
+expect_out "distanze: avanti di due" "(2 versions ahead: run 'git shared push'"
+run git shared status --porcelain
+expect_out "distanze, porcelain: avanti" "distance $IDD 2 0"
+git shared push >/dev/null 2>&1
+run git shared status
+expect_out "distanze: dopo il push di nuovo allineato" "(same version"
+
+# DB scrive senza sapere delle due versioni, poi guarda l'autorita'
+cd "$TRASH/DB" || exit 1
+lines d.h a b c d B5
+git commit -q -a -m "d.h: B5"
+git shared publish >/dev/null 2>&1
+run git shared status --remote
+expect_out "distanze: divergente, una avanti e due indietro" \
+	"(1 version ahead, 2 behind, diverged: run 'git shared update'"
+run git shared status --porcelain
+expect_out "distanze, porcelain: divergente" "distance $IDD 1 2"
+
+# --- status --porcelain --vectors: il vettore di T per un programma ---------------
+cd "$TRASH/DA" || exit 1
+TDA=$(git rev-parse "refs/shared/$IDD")
+run git shared status --porcelain
+expect_no_out "vectors: senza l'opzione nessuna riga vector" "vector $IDD"
+run git shared status --porcelain --vectors
+expect_eq "vectors: una riga per asse, come la voce di T" \
+	"$(printf '%s\n' "$OUT" | grep -c "^vector $IDD ")" \
+	"$(git cat-file blob "$TDA:vector" | wc -l | tr -d ' ')"
+AX1=$(git cat-file blob "$TDA:vector" | sed -n 1p)
+expect_out "vectors: asse, contatore, data e autore" \
+	"vector $IDD ${AX1%% *} $(printf '%s' "$AX1" | awk '{ print $2, $3 }') Test Author"
+run git shared status --vectors
+expect_rc "vectors senza --porcelain: accettata, codice 0" 0
+
 done_testing

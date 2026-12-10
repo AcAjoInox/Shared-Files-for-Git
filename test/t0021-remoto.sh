@@ -277,7 +277,7 @@ cd "$TRASH/A" || exit 1
 git shared update -c >/dev/null 2>&1
 expect_eq "A: allineato dopo update" "$(state_of)" "aligned"
 run git shared status
-expect_out "A: avanti rispetto all'ultima vista" "(ahead: run 'git shared push', seen "
+expect_out "A: avanti rispetto all'ultima vista" "(1 version ahead: run 'git shared push', seen "
 run git shared push
 expect_rc "A push di una versione che il creatore ha: codice 0" 0
 expect_out "A push: accettato" "p.h: pushed to the creator $SRV_A"

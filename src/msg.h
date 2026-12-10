@@ -325,6 +325,10 @@ typedef enum {
     MSG_CREATOR_AHEAD,
     MSG_CREATOR_BEHIND,      /* ruolo */
     MSG_CREATOR_DIVERGED,
+    MSG_CREATOR_DIST_AHEAD,  /* quante, "version(s)": davanti a MSG_CREATOR_AHEAD (D-142) */
+    MSG_CREATOR_DIST_BEHIND, /* quante, "version(s)": davanti a MSG_CREATOR_BEHIND */
+    MSG_CREATOR_DIST_DIVERGED, /* avanti, "version(s)", indietro: davanti a
+                                * MSG_CREATOR_DIVERGED */
     MSG_CREATOR_UNSEEN,
     MSG_CREATOR_MISSING,
 

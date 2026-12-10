@@ -582,7 +582,7 @@ int vec_is_ancestor(GitBatch_t *b, const Oid_t *a, const Oid_t *c)
 {
     Vec_t va = VEC_INIT;
     Vec_t vc = VEC_INIT;
-    size_t i;
+    eVecRel_t rel;
     int has_a = 0;
     int has_c = 0;
     int res = -1;
@@ -590,12 +590,8 @@ int vec_is_ancestor(GitBatch_t *b, const Oid_t *a, const Oid_t *c)
     if (oidlist_has(&s_checked, a) && oidlist_has(&s_checked, c) &&
         (vec_of(b, a, &va, &has_a) == GS_OK) && (has_a != 0) &&
         (vec_of(b, c, &vc, &has_c) == GS_OK) && (has_c != 0)) {
-        res = 1;
-        for (i = 0U; (res == 1) && (i < va.n); i++) {
-            if (va.v[i].n > vec_get(&vc, &va.v[i].axis)) {
-                res = 0;
-            }
-        }
+        rel = vec_cmp(&va, &vc);
+        res = ((rel == VEC_BEFORE) || (rel == VEC_EQUAL)) ? 1 : 0;
     }
     vec_free(&vc);
     vec_free(&va);

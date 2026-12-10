@@ -346,6 +346,13 @@ typedef enum {
 eBirth_t cmd_birth(const SharedEntry_t *e, GitBatch_t *b, Oid_t *out);
 
 /*
+ * Autore dichiarato della versione che fonda l'asse (D-142, D-143): lo
+ * user.name di chi l'ha creata, reso stampabile; senza firme non e'
+ * verificato. out vuoto se non si legge. Una lettura dal lettore aperto.
+ */
+void cmd_axis_author(GitBatch_t *b, const Oid_t *axis, Str_t *out);
+
+/*
  * Riga "<tipo> <chiave>[ <campi>]" di --porcelain (D-119, D-120): eol '\n',
  * o NUL con -z; fmt NULL = nessun campo; chiave NULL o vuota = "-". Al piu'
  * un campo libero (nome, path, URL), sempre l'ultimo.

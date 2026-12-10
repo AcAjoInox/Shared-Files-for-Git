@@ -314,14 +314,14 @@ printf 'l1\nl2\nI3\n' >r.h
 git commit -q -a -m I3
 git shared publish >/dev/null 2>&1
 run git shared status
-expect_out "U-13: prima del push: ahead" "(ahead: run 'git shared push'"
+expect_out "U-13: prima del push: ahead" "ahead: run 'git shared push'"
 run git shared push
 expect_rc "U-13: push rifiutato: codice 1" 1
 expect_err "U-13: push rifiutato: consiglia pull" "has a newer version: run 'git shared pull'"
 expect_eq "U-13: la versione dell'autorita' e' stata vista" "$(seen I "$IDR")" "$(srv_tip H "$IDR")"
 run git shared status
-expect_no_out "U-13: status non consiglia piu' push" "(ahead: run 'git shared push'"
-expect_out "U-13: status dice di unire" "(diverged: run 'git shared update', then 'git shared push'"
+expect_no_out "U-13: status non consiglia piu' push" "ahead: run 'git shared push'"
+expect_out "U-13: status dice di unire" "diverged: run 'git shared update', then 'git shared push'"
 run git shared status --porcelain
 expect_out "U-13: porcelain: diverged" "authority $IDR diverged "
 run git shared update -c
