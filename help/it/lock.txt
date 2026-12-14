@@ -18,14 +18,15 @@ DESCRIZIONE
     Il ciclo:
 
         git shared lock include/common.h
-        git shared update
+        git shared update -c
         (modifica il file, commit)
         git shared publish
         git shared unlock include/common.h
 
     Se il mutex e' libero, lock lo prende. Se lo tiene un altro
     repository, lock mette questo in fondo alla coda, dice chi lo tiene
-    e quanti ha davanti, ed esce con il codice 2: fai altro e torna,
+    e quanti repository aspettano prima di questo (chi lo tiene non e'
+    contato), ed esce con il codice 2: fai altro e torna,
     oppure usa --wait. Se questo repository lo tiene gia', lock lo
     rinnova.
 

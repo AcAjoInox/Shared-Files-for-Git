@@ -1147,10 +1147,16 @@ static const char *const msg_en[] = {
     [MSG_LOCK_TAKEN] = "%s: mutex taken, yours until %s",
     [MSG_LOCK_RENEWED] = "%s: mutex renewed, yours until %s",
     [MSG_LOCK_QUEUED_NEXT] =
-        "%s: mutex held by %s until %s; this repository is next in the queue",
+        "%s: mutex held by %s until %s; this repository is in the queue, "
+        "the next to get it",
     [MSG_LOCK_QUEUED] =
         "%s: mutex held by %s until %s; this repository is in the queue, "
-        "%lu ahead",
+        "%lu waiting before it (the holder not counted)",
+    [MSG_LOCK_WAITING] = "%s: waiting for the mutex",
+    [MSG_LOCK_TAKEN_WAITED] = "%s: mutex taken after %lu s, yours until %s",
+    [MSG_LOCK_HINT_WAIT] =
+        "Not yours yet: 'git shared lock --wait' waits for the turn, "
+        "'git shared unlock' leaves the queue.",
     [MSG_ERR_UNLOCK_NEXT_REPO] = "'%s' is not a repository",
     [MSG_ERR_UNLOCK_NEXT_PEER] = "'%s' is not a peer of '%s'",
     [MSG_ERR_UNLOCK_EXPIRED] =

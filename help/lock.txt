@@ -18,14 +18,15 @@ DESCRIPTION
     The cycle:
 
         git shared lock include/common.h
-        git shared update
+        git shared update -c
         (change the file, commit)
         git shared publish
         git shared unlock include/common.h
 
     If the mutex is free, lock takes it. If another repository holds
     it, lock puts this one at the end of the queue, says who holds it
-    and how many are ahead, and exits with code 2: do something else
+    and how many repositories wait before this one (the holder is not
+    counted), and exits with code 2: do something else
     and come back, or use --wait. If this repository already holds it,
     lock renews it.
 

@@ -522,6 +522,9 @@ typedef enum {
     MSG_LOCK_RENEWED,        /* file, scadenza */
     MSG_LOCK_QUEUED_NEXT,    /* file, repo che lo tiene, scadenza */
     MSG_LOCK_QUEUED,         /* file, repo che lo tiene, scadenza, repo davanti */
+    MSG_LOCK_WAITING,        /* file */
+    MSG_LOCK_TAKEN_WAITED,   /* file, secondi di attesa, scadenza */
+    MSG_LOCK_HINT_WAIT,
     MSG_ERR_UNLOCK_NEXT_REPO, /* argomento di --next */
     MSG_ERR_UNLOCK_NEXT_PEER, /* repo, file */
     MSG_ERR_UNLOCK_EXPIRED,  /* file, scadenza */

@@ -123,14 +123,15 @@ cd "$TRASH/B" || exit 1
 run git shared lock p.h
 expect_rc "lock occupato: codice 2" 2
 expect_out "lock occupato: chi lo tiene" "p.h: mutex held by $TOP_A until "
-expect_out "lock occupato: prossima in coda" "this repository is next in the queue"
+expect_out "lock occupato: prossima in coda" "this repository is in the queue, the next to get it"
+expect_out "lock occupato: che cosa fare" "Not yours yet: 'git shared lock --wait' waits for the turn, 'git shared unlock' leaves the queue."
 cd "$TRASH/C" || exit 1
 run git shared lock p.h
 expect_rc "terza repo: codice 2" 2
-expect_out "terza repo: una davanti" "this repository is in the queue, 1 ahead"
+expect_out "terza repo: una davanti" "this repository is in the queue, 1 waiting before it (the holder not counted)"
 cd "$TRASH/B" || exit 1
 run git shared lock p.h
-expect_out "lock ripetuto in coda: il posto non cambia" "this repository is next in the queue"
+expect_out "lock ripetuto in coda: il posto non cambia" "this repository is in the queue, the next to get it"
 expect_eq "verita': coda B, C" "$(queue "$IDP")" "$TOP_B $TOP_C "
 expect_eq "vista in C aggiornata" "$(view C "$IDP")" "$(truth "$IDP")"
 run git shared wait --timeout 0
@@ -276,6 +277,8 @@ cd "$TRASH/A" || exit 1
 run git shared lock --wait --timeout 1 p.h
 expect_rc "--wait, tempo scaduto: codice 2" 2
 expect_out "--wait, tempo scaduto: in coda" "p.h: mutex held by $TOP_B until "
+expect_out "--wait: dice che aspetta" "p.h: waiting for the mutex"
+expect_no_out "--wait: nessun consiglio di usare --wait" "Not yours yet"
 expect_eq "--wait, tempo scaduto: resta in coda" "$(queue "$IDP")" "$TOP_A "
 git shared lock --wait --timeout 60 p.h >"$TRASH/.lout" 2>"$TRASH/.lerr" &
 LPID=$!
@@ -287,8 +290,8 @@ RC=$?
 expect_rc "--wait: svegliato dall'unlock, codice 0" 0
 expect_eq "--wait: nessun errore" "$(cat "$TRASH/.lerr")" ""
 case "$(cat "$TRASH/.lout")" in
-*"p.h: mutex taken, yours until "*) ok "--wait: preso" ;;
-*) not_ok "--wait: preso" "stdout: $(cat "$TRASH/.lout")" ;;
+*"p.h: waiting for the mutex"*"p.h: mutex taken after "*" s, yours until "*) ok "--wait: aspetta, poi preso, con la durata" ;;
+*) not_ok "--wait: aspetta, poi preso, con la durata" "stdout: $(cat "$TRASH/.lout")" ;;
 esac
 expect_eq "--wait: lo tiene A" "$(holder "$IDP")" "$TOP_A"
 run git shared wait --timeout 0

@@ -7,36 +7,57 @@ for those files only. Every other file is yours as usual.
 
 ### Before you change a shared file
 
-Take its mutex, get the latest version, change, commit, publish, release:
+Take its mutex, get the latest version, change, check, commit, publish,
+release:
 
 ```
-git shared lock <file>        # exit 0: the mutex is yours
-git shared update -c          # get the latest version
-# change the file, then commit it
-git shared publish            # tell the other repositories
-git shared unlock <file>      # always
+git shared lock --wait <file>   # waits for your turn; exit 0: the mutex is yours
+git shared update -c            # get the latest version
+# change the file
+git diff -- <file>              # check that the change is what you meant
+# commit the file
+git shared publish              # tell the other repositories
+git shared unlock <file>        # always
 ```
 
 - Never change a shared file without its mutex.
-- If `git shared lock` exits with 2, another repository holds the mutex and
-  this one is now in the queue. Do other work and come back later, or run
-  `git shared lock --wait <file>` to wait for your turn.
-- The mutex expires after 10 minutes. If the work takes longer, run
-  `git shared lock <file>` again to renew it.
-- Keep the mutex only while you work on that file. Do not start other tasks
-  while you hold it.
+- `git shared lock --wait` blocks while another repository holds the mutex,
+  then gives it to you. To put a limit on the wait add `--timeout <seconds>`:
+  on expiry the exit code is 2 and this repository stays in the queue.
+- Without `--wait`, `git shared lock` exits at once: 0 if the mutex is
+  yours, 2 if another repository holds it and this one is now in the queue.
+  Use this form only when you have other work to do in the meantime.
+- The message "N waiting before it" counts the repositories that will get
+  the mutex before this one, not counting the one that holds it now.
+- The mutex expires 10 minutes after you get it. If the work takes longer,
+  run `git shared lock <file>` again to renew it.
+- You may publish more than once while you hold the mutex, if one task needs
+  several versions. Do not start unrelated tasks while you hold it.
+
+### Check before you publish
+
+- Always look at `git diff -- <file>` before you commit a shared file: the
+  others will build on what you publish. An edit that silently did nothing,
+  or did only part of the change, is the most common mistake.
+- On Windows the working copy of a text file may have CRLF line endings.
+  Edits that match a whole line or its end (`sed`, regular expressions) can
+  fail to match: check the result, or use an edit that does not depend on
+  line endings.
+- If the file has rules of its own (counters, totals, an order), read the
+  whole file after `git shared update -c` and keep them true in your version.
 
 ### Always release
 
 - Run `git shared unlock <file>` when you are done, also when the change
   failed or you decided not to publish.
 - Release before you stop to ask a person a question. Do not end your turn
-  holding a mutex.
+  holding a mutex. `git shared status` shows a line `mutex` if you do.
 - If `git shared unlock` says the mutex expired, another repository may have
   published in the meantime: run `git shared update`, check your change
   against the new version, and publish again if needed.
-- When your change concerns one project in particular, pass it the turn:
-  `git shared unlock --next <path of that repository> <file>`.
+- `git shared unlock --next <path of a repository> <file>` passes the mutex
+  to that repository ahead of the queue. Use it only when you are told that
+  a given project must act next; otherwise let the queue decide.
 
 ### When something arrives
 
@@ -46,12 +67,20 @@ git shared unlock <file>      # always
 - After it returns, run `git shared update -c`, then read the shared files
   that changed and check again whatever you built on them. A person may
   have changed a file without taking the mutex.
+- One `git shared update` can bring several versions at once.
+  `git shared log <file>` lists them, the latest first.
 - `git shared wait --timeout 300` returns with exit code 2 after five
   minutes: then run `git shared update --scan -c`, in case a notice was lost.
 
-### Conflicts
+### When something is wrong
 
-- If `git shared update` reports a conflict, stop. Do not resolve it by
+- You published a version that is wrong or incomplete: take the mutex again,
+  run `git shared update -c`, fix the file on top of the latest version, and
+  publish. Never rewrite or delete a published version.
+- The file contains something wrong left by another repository: do not fix
+  the parts that belong to others. Do your own part correctly, and report
+  what you found to the person you work for.
+- `git shared update` reports a conflict: stop. Do not resolve it by
   yourself and do not use `--ours` or `--theirs`: release the mutex if you
   hold it, and report the conflict to the person you work for.
 
@@ -61,3 +90,5 @@ git shared unlock <file>      # always
 - Do not delete or edit anything under `.git/shared`.
 - Do not use `git shared push`, `pull` or `crown` unless you are asked to:
   they concern remote repositories.
+- Do not work in the folders of the other repositories, and keep your
+  temporary files in a folder of your own.

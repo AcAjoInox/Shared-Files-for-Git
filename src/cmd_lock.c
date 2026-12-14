@@ -124,16 +124,21 @@ static int parse_seconds(const char *s, unsigned long *out)
 
 /* ---- lock ---------------------------------------------------------------- */
 
-/* Dice l'esito di mutex_lock. Ritorna il codice d'uscita che gli spetta. */
+/* Dice l'esito di mutex_lock. waited: secondi passati in coda con --wait,
+ * -1 se non si e' aspettato. Ritorna il codice d'uscita che gli spetta. */
 static int say_lock(const SharedEntry_t *e, eMutexRes_t res, const Mutex_t *m,
-                    size_t ahead, const char *dir)
+                    size_t ahead, const char *dir, long waited)
 {
     char when[32];
     const char *label = label_of(e);
     int rc = GS_EXIT_OK;
 
     (void)cmd_local_date(m->expires, when, sizeof when);
-    if (res == MUTEX_TAKEN) {
+    if ((res == MUTEX_TAKEN) && (waited >= 0L)) {
+        /* preso dopo un'attesa in coda (--wait): quanto e' durata */
+        printf(msg(MSG_LOCK_TAKEN_WAITED), label, (unsigned long)waited, when);
+        putchar('\n');
+    } else if (res == MUTEX_TAKEN) {
         printf(msg(MSG_LOCK_TAKEN), label, when);
         putchar('\n');
     } else if (res == MUTEX_RENEWED) {
@@ -198,6 +203,7 @@ int cmd_lock(int argc, char **argv)
     const char *me;
     unsigned long timeout = 0UL;
     time_t start;
+    time_t queued_at;
     eMutexRes_t res;
     size_t npos = 0U;
     size_t nent = 0U;
@@ -263,7 +269,14 @@ int cmd_lock(int argc, char **argv)
 
     for (i = 0U; i < nent; i++) {
         res = mutex_lock(&repo, ent[i], str_cstr(&dir), &m, &ahead);
-        one = say_lock(ent[i], res, &m, ahead, str_cstr(&dir));
+        one = say_lock(ent[i], res, &m, ahead, str_cstr(&dir), -1L);
+        queued_at = time(NULL);
+        if ((res == MUTEX_QUEUED) && (wait != 0)) {
+            /* la riga di prima sembra un rifiuto: si dice che si aspetta */
+            printf(msg(MSG_LOCK_WAITING), label_of(ent[i]));
+            putchar('\n');
+            (void)fflush(stdout);
+        }
         while ((res == MUTEX_QUEUED) && (wait != 0)) {
             if ((has_timeout != 0) &&
                 (difftime(time(NULL), start) >= (double)timeout)) {
@@ -277,7 +290,8 @@ int cmd_lock(int argc, char **argv)
             if (str_eq(&m.holder, me) || (mutex_queued(&m, me) == m.nq)) {
                 res = mutex_lock(&repo, ent[i], str_cstr(&dir), &m, &ahead);
                 if (res != MUTEX_QUEUED) {
-                    one = say_lock(ent[i], res, &m, ahead, str_cstr(&dir));
+                    one = say_lock(ent[i], res, &m, ahead, str_cstr(&dir),
+                                   (long)difftime(time(NULL), queued_at));
                 }
             }
         }
@@ -297,6 +311,10 @@ int cmd_lock(int argc, char **argv)
                 break; /* tempo scaduto: gli altri non si chiedono */
             }
         }
+    }
+    /* In coda senza --wait: che cosa si puo' fare adesso. */
+    if ((rc == GS_EXIT_NOT_YET) && (wait == 0)) {
+        puts(msg(MSG_LOCK_HINT_WAIT));
     }
     goto exit;
 
