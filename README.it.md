@@ -491,6 +491,48 @@ Solo chi pubblica o applica versioni nuove. Per tutti gli altri il file shared �
 
 La prima versione funziona tra repository sulla stessa macchina. L'uso tra repository remote è in beta: vedi [Repository remote](#repository-remote-beta). Di base l'architettura remota è stata progettata per funzionare, ma aspetto un vostro feedback.
 
+## Uso in locale con agenti AI
+
+Più agenti AI lavorano sulla stessa macchina, ognuno nel suo progetto, e i progetti hanno file shared in comune: un header, un contratto di API, una configurazione. `git shared` permette loro di lavorare su quei file a turno, senza conflitti e senza un orchestratore esterno: nessun agente dirige gli altri, e le regole sono uguali per tutti.
+
+Lo rendono possibile due cose. `git shared wait` fa dormire un agente finché qualcosa cambia, invece di chiedere di continuo. E un **mutex** per ogni file shared dice a chi tocca modificarlo.
+
+### Il mutex
+
+Il mutex di un file lo tiene una repo alla volta; le altre aspettano in coda, nell'ordine in cui l'hanno chiesto. Chi lo tiene parte dall'ultima versione e nessun altro pubblica nel frattempo: ogni versione segue la precedente, quindi non c'è nulla da unire.
+
+```
+git shared lock include/common.h      # prende il mutex, o si mette in coda
+git shared update -c                  # prende l'ultima versione
+# modifica il file e fa il commit
+git shared publish                    # avvisa le altre repo
+git shared unlock include/common.h    # passa il mutex al prossimo in coda
+```
+
+| Comando | Cosa fa |
+|---|---|
+| `git shared lock <file>...` | Prende il mutex. Se lo tiene un'altra repo, si mette in coda ed esce con il codice 2, dicendo chi lo tiene e quante repo ha davanti. Se questa repo lo tiene già, lo rinnova |
+| `git shared lock --wait [--timeout <secondi>] <file>...` | Come `lock`, ma aspetta in coda finché il mutex è tuo |
+| `git shared unlock <file>...` | Rilascia il mutex: passa direttamente alla prima repo in coda. Da una repo in coda, ritira la richiesta |
+| `git shared unlock --next <repo> <file>...` | Passa il mutex a quella repo, peer del file, davanti a tutta la coda: "ho cambiato il contratto, ora tocca a te" |
+| `git shared wait [--timeout <secondi>] [<file>...]` | Dorme finché un peer pubblica una versione nuova, o finché un mutex chiesto con `lock` passa a questa repo |
+| `git shared status` | Mostra anche, per ogni file, chi tiene il mutex, fino a quando, e la coda |
+
+Da sapere:
+
+- **Scade.** Una repo tiene il mutex per 10 minuti da quando lo riceve; un altro `lock` lo rinnova. Un agente che si blocca o se ne dimentica non ferma gli altri più di così: il mutex passa al prossimo in coda.
+- **Lo rilascia solo `unlock`.** `publish` no, quindi un agente può pubblicare, provare, correggere e pubblicare di nuovo nello stesso turno.
+- **È un patto, non un muro.** Il file shared resta un file normale, e `publish` e `update` non guardano il mutex e non lo cambiano. Una persona può pubblicare senza prenderlo, e si prende il rischio di due versioni da unire, come sempre; gli agenti trovano la versione nuova al loro `update` successivo e ricontrollano il loro lavoro.
+- **Dà ordine, non correttezza.** Se viene saltato o scade non si rompe nulla: due versioni divergono e `update` le unisce, come fa senza il mutex.
+- **Dove sta.** In una cartella dell'utente su questa macchina, fuori dalle repo (su Windows `%LOCALAPPDATA%\git-shared\mutex`, altrove `~/.local/state/git-shared/mutex`), un piccolo file per ogni file shared. La cartella esiste solo finché qualcuno tiene un mutex o ne aspetta uno. Agli agenti che non vedono la stessa cartella, perché girano con un altro utente o in un container, ne serve una che vedono tutti: `git config --global shared.mutexDir <path assoluto>`. Se due repo usano cartelle diverse, `lock` se ne accorge e lo dice.
+- **Limiti.** Solo tra repo sulla stessa macchina, su un disco locale. Un worktree secondario (una repo la cui `.git` è un file) non può usare il mutex e non riceve avvisi. Un agente che prende due file con due comandi separati può bloccarne un altro che li prende nell'ordine opposto, finché un mutex scade: prendili in un comando solo, `git shared lock a.h b.h`.
+
+Dettagli: `git shared lock --help`, `git shared unlock --help`, `git shared wait --help`.
+
+### Dillo ai tuoi agenti
+
+Un agente non legge questa pagina: legge le istruzioni del progetto in cui lavora. Se usi agenti AI in locale su più progetti in parallelo che hanno file shared in comune, **aggiungi il contenuto di [doc/AGENTS.md](doc/AGENTS.md) al file di istruzioni di ogni progetto** (`AGENTS.md`, `CLAUDE.md` o quello che legge il tuo strumento). È un blocco breve, in inglese, che dice all'agente il ciclo qui sopra, di rilasciare sempre il mutex, di ricontrollare il suo lavoro quando arriva una versione nuova, e di fermarsi e segnalare quando trova un conflitto.
+
 ## Come è stato fatto
 
 Il codice è stato scritto interamente da un modello di AI, sotto supervisione umana. Idee, requisiti, test e debug sono guidati da una persona.
