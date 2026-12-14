@@ -18,8 +18,11 @@
  *   - Una repo con .git file (worktree secondario, --separate-git-dir)
  *     non riceve avvisi (reportIdea B-50): errore.
  *   - Solo locale: una versione vista sull'autorita' non sveglia.
+ *   - Sveglia anche il mutex di un file passato a questa repo (D-147,
+ *     mutex.h): da unlock di chi lo teneva, o perche' a chi lo teneva e'
+ *     scaduto. Finche' "git shared lock" non lo conferma, wait lo ridice.
  *
- * Codici d'uscita: 0 una versione annunciata, GS_EXIT_TIMEOUT tempo
+ * Codici d'uscita: 0 una versione annunciata, GS_EXIT_NOT_YET tempo
  * scaduto, 1 errore.
  */
 #include <stdio.h>
@@ -31,6 +34,7 @@
 #include "cmd_common.h"
 #include "inbox.h"
 #include "mem.h"
+#include "mutex.h"
 #include "sys.h"
 
 /* Ogni quanto si rilegge la cartella degli avvisi. */
@@ -62,9 +66,11 @@ static int parse_seconds(const char *s, unsigned long *out)
  * annuncia (piu' versioni della stessa repo: una riga). Ritorna quante
  * righe.
  */
-static size_t report(const Repo_t *r, const unsigned char *sel)
+static size_t report(const Repo_t *r, const unsigned char *sel, const char *mdir)
 {
     Inbox_t in = INBOX_INIT;
+    Mutex_t m = MUTEX_INIT;
+    char when[32];
     Str_t said = STR_INIT;
     const char *label;
     const char *from;
@@ -97,7 +103,20 @@ static size_t report(const Repo_t *r, const unsigned char *sel)
             lines++;
         }
         inbox_free(&in); /* torna vuoto: si riusa */
+        /* Il mutex del file passato a questa repo (D-147), che ancora
+         * non lo sa: lock lo conferma. */
+        if (mdir[0] != '\0') {
+            mutex_peek(mdir, r->v[i].id, &m);
+            if (str_eq(&m.holder, str_cstr(&r->top)) &&
+                !mutex_acked(r, r->v[i].id, m.since)) {
+                printf(msg(MSG_WAIT_MUTEX), label,
+                       cmd_local_date(m.expires, when, sizeof when));
+                putchar('\n');
+                lines++;
+            }
+        }
     }
+    mutex_free(&m);
     str_free(&said);
     return lines;
 }
@@ -106,6 +125,7 @@ int cmd_wait(int argc, char **argv)
 {
     Repo_t repo = REPO_INIT;
     Str_t dir = STR_INIT;
+    Str_t mdir = STR_INIT;
     const SharedEntry_t *e;
     const char **pos = NULL;
     unsigned char *sel = NULL;
@@ -183,16 +203,17 @@ int cmd_wait(int argc, char **argv)
         goto exit;
     }
 
+    (void)mutex_dir(&repo, &mdir); /* "" se non si ricava: solo gli avvisi */
     start = time(NULL);
     for (;;) {
-        if (report(&repo, sel) > 0U) {
+        if (report(&repo, sel, str_cstr(&mdir)) > 0U) {
             rc = GS_EXIT_OK;
             break;
         }
         if ((has_timeout != 0) &&
             (difftime(time(NULL), start) >= (double)timeout)) {
             puts(msg(MSG_WAIT_TIMEOUT));
-            rc = GS_EXIT_TIMEOUT;
+            rc = GS_EXIT_NOT_YET;
             break;
         }
         sys_sleep_ms(WAIT_POLL_MS);
@@ -206,6 +227,7 @@ usage:
 exit:
     free(sel);
     free(pos);
+    str_free(&mdir);
     str_free(&dir);
     repo_close(&repo);
     return rc;

@@ -1,0 +1,45 @@
+GIT-SHARED-UNLOCK(1)
+
+NOME
+    git shared unlock - rilascia il mutex di un file shared
+
+SINTASSI
+    git shared unlock [--next <repo>] [--] <path>...
+
+DESCRIZIONE
+    Rilascia il mutex preso con 'git shared lock'. E' l'unico modo:
+    'git shared publish' non lo rilascia, quindi puoi pubblicare piu'
+    volte mentre lo tieni.
+
+    Il mutex passa direttamente al primo repository in coda; con la
+    coda vuota torna libero. Non e' mai libero tra un repository e il
+    successivo, cosi' nessuno si infila in mezzo.
+
+    Lanciato da un repository che e' in coda e non tiene il mutex,
+    unlock ritira la sua richiesta.
+
+    Se il mutex era gia' scaduto, unlock lo dice ed esce con il codice
+    1: un altro repository puo' aver pubblicato nel frattempo, quindi
+    lancia 'git shared update' e ricontrolla le tue modifiche.
+
+    Rilascia sempre quando hai finito: anche se la modifica e' fallita
+    o ci hai rinunciato, e prima di fermarti a chiedere qualcosa a una
+    persona. Un mutex dimenticato tiene fermi gli altri finche' scade.
+
+OPZIONI
+    --next <repo>
+        Passa il mutex a <repo>, la cartella di un repository che e'
+        peer del file. Passa davanti a tutti i repository in coda, che
+        restano nel loro ordine. Usala quando la tua modifica riguarda
+        un progetto in particolare: tocca a lui.
+
+CODICE DI USCITA
+    0 riuscito, 1 se questo repository non teneva il mutex, se il mutex
+    era scaduto, o in caso di errore.
+
+ESEMPI
+    git shared unlock include/common.h
+    git shared unlock --next ../cruscotto include/common.h
+
+VEDI ANCHE
+    git shared lock --help, git shared wait --help

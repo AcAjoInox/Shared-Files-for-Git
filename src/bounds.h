@@ -13,6 +13,9 @@
 /* Assi nel vettore di una versione (D-142): un tetto di lettura, il vettore
  * lo scrivono altri (D-107). */
 #define GS_AXIS_MAX   4096U
+/* Repo in coda per il mutex di un file (D-147): un tetto di lettura, il
+ * file lo scrivono altri processi (D-107). */
+#define GS_MUTEX_QUEUE_MAX 64U
 #define GS_ID_HEX_LEN 32U   /* cifre esadecimali dell'ID (128 bit, D-006) */
 #define GS_ID_RAW_LEN 16U   /* byte dell'ID */
 /* Versioni lette al piu' quando si risale una catena ricevuta senza una

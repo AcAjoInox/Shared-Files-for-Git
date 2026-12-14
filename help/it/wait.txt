@@ -30,6 +30,14 @@ DESCRIZIONE
 
     Le versioni pubblicate da questo repository non lo svegliano.
 
+    wait si sveglia anche quando il mutex di un file passa a questo
+    repository mentre e' in coda (git shared lock --help):
+
+        include/common.h: the mutex is yours until 2026-12-14 10:42
+
+    Lancia 'git shared lock' per confermarlo; fino ad allora wait lo
+    ridice.
+
     Senza <path>, tutti i file shared collegati qui; con uno o piu'
     <path>, solo quelli. <path> puo' essere anche l'ID del file.
 
@@ -53,8 +61,8 @@ LIMITI
     e lo dice.
 
 CODICE DI USCITA
-    0 una versione nuova e' stata annunciata, 2 il timeout e' scaduto,
-    1 in caso di errore.
+    0 una versione nuova e' stata annunciata o un mutex e' tuo, 2 il
+    timeout e' scaduto, 1 in caso di errore.
 
 ESEMPI
     Aspetta un file shared qualunque, poi prende cio' che e' arrivato:

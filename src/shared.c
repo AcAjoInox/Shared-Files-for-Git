@@ -80,6 +80,7 @@ void repo_close(Repo_t *r)
     str_free(&r->self_path);
     str_free(&r->hooks);
     str_free(&r->git_dir);
+    str_free(&r->mutex_dir);
 }
 
 SharedEntry_t *repo_add(Repo_t *r)
@@ -782,7 +783,13 @@ static void parse_config(Repo_t *r, const Str_t *out)
         scope = rec;
         rec += strlen(rec) + 1U;
         if (rec < end) {
-            if (strcmp(scope, "local") != 0) {
+            if (strncmp(rec, "shared.mutexdir\n", 16U) == 0) {
+                /* D-147: vale a ogni livello (di solito globale: e' la
+                 * stessa per tutte le repo); l'ultimo letto vince, come
+                 * in git */
+                str_reset(&r->mutex_dir);
+                str_add(&r->mutex_dir, rec + 16U);
+            } else if (strcmp(scope, "local") != 0) {
                 /* chiavi fuori dal livello locale: ignorate */
             } else if (strncmp(rec, "shared.selfpath\n", 16U) == 0) {
                 str_reset(&r->self_path);

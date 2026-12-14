@@ -29,6 +29,13 @@ DESCRIPTION
 
     The versions published by this repository do not wake it.
 
+    wait also wakes when the mutex of a file is passed to this
+    repository while it is in the queue (git shared lock --help):
+
+        include/common.h: the mutex is yours until 2026-12-14 10:42
+
+    Run 'git shared lock' to confirm it; until then wait says it again.
+
     Without <path>, all the shared files linked here; with one or more
     <path>, only those. <path> can also be the ID of the file.
 
@@ -51,7 +58,8 @@ LIMITS
     and says so.
 
 EXIT STATUS
-    0 a new version was announced, 2 the timeout expired, 1 on error.
+    0 a new version was announced or a mutex is yours, 2 the timeout
+    expired, 1 on error.
 
 EXAMPLES
     Wait for any shared file, then get what arrived:

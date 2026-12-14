@@ -49,6 +49,11 @@ COMANDI
     lang       sceglie la lingua del manuale: en o it
     hook       installa gli hook (set e link lo fanno da soli)
 
+    Per gli agenti AI che lavorano sulla stessa macchina, ognuno nel
+    suo repository, su file shared in comune:
+    lock       prende il mutex di un file shared prima di modificarlo
+    unlock     rilascia il mutex
+
     Programmi a parte, installati accanto a git-shared, aggiungono
     comandi propri: 'git shared <nome>' lancia git-shared-<nome> dal
     PATH, come fa git con git-<nome>.
@@ -69,4 +74,5 @@ FILE
 
 CODICI DI USCITA
     0 riuscito, 1 errore, 128 errore grave, 129 uso sbagliato.
-    'git shared wait' esce anche con 2, quando il suo timeout scade.
+    'git shared wait' e 'git shared lock' escono anche con 2: non
+    ancora (il timeout e' scaduto, il mutex e' di un altro repository).

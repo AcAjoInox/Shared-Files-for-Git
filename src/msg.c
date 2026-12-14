@@ -1109,6 +1109,59 @@ static const char *const msg_en[] = {
     [MSG_WAIT_NEW_FROM] = "%s: new version announced by %s",
     [MSG_WAIT_NEW] = "%s: new version announced",
     [MSG_WAIT_TIMEOUT] = "no new version announced",
+    [MSG_WAIT_MUTEX] = "%s: the mutex is yours until %s",
+
+    [MSG_USAGE_LOCK] =
+        "usage: git shared lock [--wait [--timeout <seconds>]] [--] <path>...\n"
+        "\n"
+        "Take the mutex of a shared file among the local repositories that\n"
+        "share it, before changing the file. If another repository holds\n"
+        "it, this one joins the queue: exit code 2. Run again to renew\n"
+        "it; it expires after 10 minutes. Release with 'git shared unlock'.\n"
+        "\n"
+        "    --wait                wait until the mutex is yours\n"
+        "    --timeout <seconds>   with --wait: stop waiting after that long,\n"
+        "                          staying in the queue; exit code 2\n",
+    [MSG_USAGE_UNLOCK] =
+        "usage: git shared unlock [--next <repo>] [--] <path>...\n"
+        "\n"
+        "Release the mutex of a shared file: it goes to the first\n"
+        "repository in the queue. From a repository in the queue, withdraw\n"
+        "the request.\n"
+        "\n"
+        "    --next <repo>   pass the mutex to that repository, a peer of the\n"
+        "                    file, ahead of the queue\n",
+    [MSG_ERR_MUTEX_NO_VIEW] =
+        "the .git of this repository is a file (a secondary worktree): "
+        "the mutex cannot be used here",
+    [MSG_ERR_MUTEX_DIR] =
+        "no folder for the mutexes: shared.mutexDir must be an absolute "
+        "path, or the folder of the user must be known",
+    [MSG_ERR_MUTEX_WRITE] = "cannot write in the mutex folder '%s'",
+    [MSG_ERR_LOCK_TIMEOUT_ALONE] = "--timeout needs --wait",
+    [MSG_ERR_LOCK_MISMATCH] =
+        "'%s': %s holds the mutex until %s, but the mutex folder of this "
+        "repository (%s) does not say so: the two repositories use "
+        "different folders, set the same shared.mutexDir in both",
+    [MSG_ERR_LOCK_FULL] = "'%s': too many repositories are waiting for the mutex",
+    [MSG_LOCK_TAKEN] = "%s: mutex taken, yours until %s",
+    [MSG_LOCK_RENEWED] = "%s: mutex renewed, yours until %s",
+    [MSG_LOCK_QUEUED_NEXT] =
+        "%s: mutex held by %s until %s; this repository is next in the queue",
+    [MSG_LOCK_QUEUED] =
+        "%s: mutex held by %s until %s; this repository is in the queue, "
+        "%lu ahead",
+    [MSG_ERR_UNLOCK_NEXT_REPO] = "'%s' is not a repository",
+    [MSG_ERR_UNLOCK_NEXT_PEER] = "'%s' is not a peer of '%s'",
+    [MSG_ERR_UNLOCK_EXPIRED] =
+        "'%s': the mutex of this repository expired at %s: run "
+        "'git shared update' and check your changes again",
+    [MSG_ERR_UNLOCK_NOT_HELD] = "'%s': this repository does not hold the mutex",
+    [MSG_ERR_UNLOCK_NOT_HELD_BY] =
+        "'%s': this repository does not hold the mutex: %s holds it",
+    [MSG_UNLOCK_RELEASED] = "%s: mutex released",
+    [MSG_UNLOCK_PASSED] = "%s: mutex passed to %s",
+    [MSG_UNLOCK_WITHDRAWN] = "%s: request withdrawn from the queue",
 };
 
 _Static_assert(sizeof msg_en / sizeof msg_en[0] == MSG_COUNT,

@@ -201,6 +201,19 @@ int sys_remove(const char *path)
     return remove(path);
 }
 
+int sys_file_age(const char *path, unsigned long *secs)
+{
+    struct stat st;
+    time_t now = time(NULL);
+    int rc = -1;
+
+    if (stat(path, &st) == 0) {
+        *secs = (now > st.st_mtime) ? (unsigned long)(now - st.st_mtime) : 0UL;
+        rc = 0;
+    }
+    return rc;
+}
+
 int sys_make_executable(const char *path)
 {
     struct stat st;

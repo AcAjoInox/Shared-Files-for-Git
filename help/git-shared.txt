@@ -49,6 +49,11 @@ COMMANDS
     lang       choose the language of the manual: en or it
     hook       install the hooks (set and link do it by themselves)
 
+    For AI agents that work on the same machine, each in its own
+    repository, on shared files in common:
+    lock       take the mutex of a shared file before changing it
+    unlock     release the mutex
+
     Separate programs, installed next to git-shared, add commands of
     their own: 'git shared <name>' runs git-shared-<name> from the PATH,
     as git does with git-<name>.
@@ -69,4 +74,5 @@ FILES
 
 EXIT STATUS
     0 on success, 1 on error, 128 on fatal error, 129 on wrong usage.
-    'git shared wait' also exits with 2, when its timeout expires.
+    'git shared wait' and 'git shared lock' also exit with 2: nothing
+    yet (the timeout expired, the mutex is held by another repository).

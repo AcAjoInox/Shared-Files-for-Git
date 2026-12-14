@@ -49,6 +49,11 @@ export HOME GIT_CONFIG_NOSYSTEM GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL \
 # riaccende con git config --global maintenance.auto true.
 printf '[maintenance]\n\tauto = false\n' >"$HOME/.gitconfig"
 
+# La cartella dei mutex (git shared lock, D-147) dentro $TRASH, non in
+# quella dell'utente: esiste solo mentre un test tiene un mutex.
+MUTEX_DIR="$TRASH/.mutex"
+printf '[shared]\n\tmutexDir = %s\n' "$MUTEX_DIR" >>"$HOME/.gitconfig"
+
 n_test=0
 n_fail=0
 

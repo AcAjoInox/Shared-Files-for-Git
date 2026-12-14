@@ -304,6 +304,31 @@ int sys_remove(const char *path)
     return rc;
 }
 
+int sys_file_age(const char *path, unsigned long *secs)
+{
+    wchar_t *wpath = win_utf8_to_wide(path);
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    FILETIME now;
+    ULARGE_INTEGER t_file;
+    ULARGE_INTEGER t_now;
+    int rc = -1;
+
+    if (GetFileAttributesExW(wpath, GetFileExInfoStandard, &fa)) {
+        GetSystemTimeAsFileTime(&now);
+        t_file.LowPart = fa.ftLastWriteTime.dwLowDateTime;
+        t_file.HighPart = fa.ftLastWriteTime.dwHighDateTime;
+        t_now.LowPart = now.dwLowDateTime;
+        t_now.HighPart = now.dwHighDateTime;
+        /* unita' di 100 ns */
+        *secs = (t_now.QuadPart > t_file.QuadPart)
+                    ? (unsigned long)((t_now.QuadPart - t_file.QuadPart) / 10000000ULL)
+                    : 0UL;
+        rc = 0;
+    }
+    free(wpath);
+    return rc;
+}
+
 int sys_make_executable(const char *path)
 {
     (void)path; /* Git for Windows lancia gli hook con la propria sh */

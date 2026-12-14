@@ -92,6 +92,9 @@ typedef struct {
     Str_t hooks;  /* cartella degli hook, assoluta (rev-parse --git-path
                    * hooks: rispetta core.hooksPath); solo da repo_open */
     Str_t git_dir; /* cartella .git del worktree, assoluta; solo da repo_open */
+    Str_t mutex_dir; /* shared.mutexDir, a qualunque livello della
+                      * configurazione: cartella dei mutex al posto di quella
+                      * dell'utente (D-147); "" se non detta */
     SharedEntry_t *v;
     size_t n;
     size_t cap;
@@ -99,7 +102,7 @@ typedef struct {
 } Repo_t;
 
 #define REPO_INIT { STR_INIT, STR_INIT, STR_INIT, STR_INIT, STR_INIT, STR_INIT, \
-                    STR_INIT, NULL, 0U, 0U, 0U }
+                    STR_INIT, STR_INIT, NULL, 0U, 0U, 0U }
 
 /*
  * Apre la repo della cartella corrente e carica i file shared.

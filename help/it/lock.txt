@@ -1,0 +1,79 @@
+GIT-SHARED-LOCK(1)
+
+NOME
+    git shared lock - prende il mutex di un file shared
+
+SINTASSI
+    git shared lock [--wait [--timeout <secondi>]] [--] <path>...
+
+DESCRIZIONE
+    Il mutex e' un patto tra i repository di questa macchina che
+    condividono un file: lo modifica uno alla volta, gli altri
+    aspettano in coda. E' pensato per piu' agenti AI che lavorano sulla
+    stessa macchina, ognuno nel suo progetto, con file shared in comune
+    e senza nessuno che li diriga. Chi tiene il mutex parte dall'ultima
+    versione e nessun altro pubblica nel frattempo, quindi ogni
+    versione segue la precedente e non c'e' nulla da unire.
+
+    Il ciclo:
+
+        git shared lock include/common.h
+        git shared update
+        (modifica il file, commit)
+        git shared publish
+        git shared unlock include/common.h
+
+    Se il mutex e' libero, lock lo prende. Se lo tiene un altro
+    repository, lock mette questo in fondo alla coda, dice chi lo tiene
+    e quanti ha davanti, ed esce con il codice 2: fai altro e torna,
+    oppure usa --wait. Se questo repository lo tiene gia', lock lo
+    rinnova.
+
+    Il mutex scade 10 minuti dopo che un repository lo riceve, e allora
+    passa al prossimo in coda. Rilancia lock per rinnovarlo mentre
+    lavori. Lo rilascia solo 'git shared unlock': lancialo sempre
+    quando hai finito, anche se rinunci alla modifica.
+
+    Quando il mutex passa a questo repository mentre e' in coda,
+    'git shared wait' lo dice; lancia lock per confermarlo.
+
+    Il mutex e' un patto, non un muro: il file resta un file normale, e
+    'git shared publish' e 'git shared update' non guardano il mutex e
+    non lo cambiano. Chi pubblica senza si prende il rischio di due
+    versioni da unire, come sempre.
+
+    Con piu' <path> i mutex si prendono in un comando solo, sempre
+    nello stesso ordine, cosi' due repository che chiedono gli stessi
+    file non si bloccano a vicenda. <path> puo' essere anche l'ID.
+
+OPZIONI
+    --wait
+        Se il mutex e' di un altro repository, aspetta in coda finche'
+        e' tuo.
+
+    --timeout <secondi>
+        Con --wait: smette di aspettare dopo <secondi>, con codice di
+        uscita 2. Il repository resta in coda.
+
+DOVE STA IL MUTEX
+    In una cartella dell'utente su questa macchina, fuori dai
+    repository, un file per ogni file shared. Esiste solo finche'
+    qualcuno tiene un mutex o ne aspetta uno. Una copia da leggere va
+    nella cartella .git di ogni repository che condivide il file.
+
+    Ai repository che non vedono la stessa cartella (un altro utente,
+    un container) va indicata una cartella che vedono tutti:
+
+        git config --global shared.mutexDir /path/visto/da/tutti
+
+LIMITI
+    Solo locale, e su un disco locale. Un repository la cui .git e' un
+    file (un worktree secondario) non puo' usare il mutex.
+
+CODICE DI USCITA
+    0 ogni mutex chiesto e' tuo, 2 almeno uno e' di un altro repository
+    e questo e' nella sua coda, 1 in caso di errore.
+
+VEDI ANCHE
+    git shared unlock --help, git shared wait --help,
+    git shared publish --help

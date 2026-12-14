@@ -92,6 +92,10 @@ FILE *sys_fopen(const char *path, const char *mode);
 FILE *sys_fopen_excl(const char *path);
 int sys_remove(const char *path);
 
+/* Da quanti secondi il file e' stato scritto l'ultima volta, in *secs
+ * (0 se la data e' nel futuro). 0 = riuscito; -1 se il file non c'e'. */
+int sys_file_age(const char *path, unsigned long *secs);
+
 /* 1 se il path esiste ed e' una cartella. */
 int sys_is_dir(const char *path);
 

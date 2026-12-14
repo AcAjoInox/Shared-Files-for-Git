@@ -507,6 +507,29 @@ typedef enum {
     MSG_WAIT_NEW_FROM,       /* file, repo che annuncia */
     MSG_WAIT_NEW,            /* file */
     MSG_WAIT_TIMEOUT,
+    MSG_WAIT_MUTEX,          /* file, scadenza */
+
+    /* git shared lock, git shared unlock (D-147) */
+    MSG_USAGE_LOCK,
+    MSG_USAGE_UNLOCK,
+    MSG_ERR_MUTEX_NO_VIEW,
+    MSG_ERR_MUTEX_DIR,
+    MSG_ERR_MUTEX_WRITE,     /* cartella dei mutex */
+    MSG_ERR_LOCK_TIMEOUT_ALONE,
+    MSG_ERR_LOCK_MISMATCH,   /* file, repo che lo tiene, scadenza, cartella */
+    MSG_ERR_LOCK_FULL,       /* file */
+    MSG_LOCK_TAKEN,          /* file, scadenza */
+    MSG_LOCK_RENEWED,        /* file, scadenza */
+    MSG_LOCK_QUEUED_NEXT,    /* file, repo che lo tiene, scadenza */
+    MSG_LOCK_QUEUED,         /* file, repo che lo tiene, scadenza, repo davanti */
+    MSG_ERR_UNLOCK_NEXT_REPO, /* argomento di --next */
+    MSG_ERR_UNLOCK_NEXT_PEER, /* repo, file */
+    MSG_ERR_UNLOCK_EXPIRED,  /* file, scadenza */
+    MSG_ERR_UNLOCK_NOT_HELD, /* file */
+    MSG_ERR_UNLOCK_NOT_HELD_BY, /* file, repo che lo tiene */
+    MSG_UNLOCK_RELEASED,     /* file */
+    MSG_UNLOCK_PASSED,       /* file, repo che lo riceve */
+    MSG_UNLOCK_WITHDRAWN,    /* file */
 
     MSG_COUNT
 } eMsgId_t;
