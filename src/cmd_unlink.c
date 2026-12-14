@@ -20,6 +20,7 @@
 
 #include "cmd.h"
 #include "cmd_common.h"
+#include "events.h"
 #include "hooks.h"
 #include "mutex.h"
 #include "sys.h"
@@ -62,7 +63,7 @@ int cmd_unlink(int argc, char **argv)
     char id[GS_ID_HEX_LEN + 1U];
     char head_hex[OID_HEX_SIZE];
     Oid_t head;
-    int linked;
+    int linked = 0; /* letto anche in exit (evento) */
     int declared = 0;
     int first;
     int opened = 0;
@@ -191,6 +192,9 @@ int cmd_unlink(int argc, char **argv)
     rc = GS_EXIT_OK;
 
 exit:
+    if ((rc == GS_EXIT_OK) && linked && (opened != 0)) {
+        events_add(str_cstr(&repo.top), "unlink", id, NULL); /* D-149 */
+    }
     /* Il post-commit completa l'attesa al commit, se resta aperta
      * (D-100). Un errore e' solo un avviso. */
     if ((opened != 0) && (hooks != 0)) {

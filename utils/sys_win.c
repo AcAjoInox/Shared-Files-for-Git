@@ -115,6 +115,18 @@ void sys_sleep_ms(unsigned ms)
     Sleep((DWORD)ms);
 }
 
+/* FILETIME: intervalli di 100 ns dal 1601. */
+unsigned long long sys_now_ms(void)
+{
+    const unsigned long long epoch = 116444736000000000ULL; /* 1970 */
+    FILETIME ft;
+    unsigned long long t;
+
+    GetSystemTimeAsFileTime(&ft);
+    t = ((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    return (t > epoch) ? ((t - epoch) / 10000ULL) : 0ULL;
+}
+
 #ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
 #define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
 #endif

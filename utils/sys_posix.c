@@ -196,6 +196,17 @@ void sys_sleep_ms(unsigned ms)
     (void)nanosleep(&ts, NULL);
 }
 
+unsigned long long sys_now_ms(void)
+{
+    struct timespec ts;
+
+    if ((clock_gettime(CLOCK_REALTIME, &ts) != 0) || (ts.tv_sec < 0)) {
+        return 0ULL;
+    }
+    return ((unsigned long long)ts.tv_sec * 1000ULL) +
+           ((unsigned long long)ts.tv_nsec / 1000000ULL);
+}
+
 int sys_remove(const char *path)
 {
     return remove(path);

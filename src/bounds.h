@@ -16,6 +16,13 @@
 /* Repo in coda per il mutex di un file (D-147): un tetto di lettura, il
  * file lo scrivono altri processi (D-107). */
 #define GS_MUTEX_QUEUE_MAX 64U
+/* Registro degli eventi di una repo (D-149, REQ-F-044): al piu'
+ * GS_EVENTS_MAX eventi, GS_EVENTS_FILE_MAX in .git/shared/events e gli
+ * altri in events.1. Una riga ha al piu' GS_EVENT_LINE_MAX byte (con "pass"
+ * c'e' il path di una repo); piu' lunga non si scrive. */
+#define GS_EVENTS_FILE_MAX 128U
+#define GS_EVENTS_MAX      (2U * GS_EVENTS_FILE_MAX)
+#define GS_EVENT_LINE_MAX  (GS_PATH_MAX + 512U)
 #define GS_ID_HEX_LEN 32U   /* cifre esadecimali dell'ID (128 bit, D-006) */
 #define GS_ID_RAW_LEN 16U   /* byte dell'ID */
 /* Versioni lette al piu' quando si risale una catena ricevuta senza una

@@ -45,6 +45,9 @@ void sys_unsetenv(const char *name);
 /* Attende ms millisecondi. */
 void sys_sleep_ms(unsigned ms);
 
+/* Ora di sistema in millisecondi dal 1970 (UTC); 0 se non si legge. */
+unsigned long long sys_now_ms(void);
+
 /*
  * 1 se lo standard input e' un terminale, a cui si puo' fare una domanda
  * (crown, D-111). Windows: la console, oppure il terminale di Git Bash

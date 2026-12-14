@@ -9,6 +9,7 @@
 #include <time.h>
 
 #include "bounds.h"
+#include "events.h"
 #include "mem.h"
 #include "path.h"
 #include "sys.h"
@@ -609,6 +610,7 @@ eMutexRes_t mutex_lock(const Repo_t *r, const SharedEntry_t *e, const char *dir,
     FILE *f;
     eMutexRes_t res = MUTEX_IO;
     int mismatch = 0;
+    int added = 0; /* entrata in coda adesso: evento "queue" */
 
     *ahead = 0U;
     mutex_free(m);
@@ -643,6 +645,7 @@ eMutexRes_t mutex_lock(const Repo_t *r, const SharedEntry_t *e, const char *dir,
         } else {
             queue_add(&t, me, now);
             res = MUTEX_QUEUED;
+            added = 1;
         }
     }
     if (!truth_commit(r, dir, e->id, f, &lockp, &t)) {
@@ -651,6 +654,11 @@ eMutexRes_t mutex_lock(const Repo_t *r, const SharedEntry_t *e, const char *dir,
         views_update(r, e, &t);
         if ((res == MUTEX_TAKEN) || (res == MUTEX_RENEWED)) {
             held_write(r, e->id, &t);
+            events_add(me, (res == MUTEX_TAKEN) ? "lock" : "renew", e->id, NULL);
+        } else if (added != 0) {
+            events_add(me, "queue", e->id, "%lu", (unsigned long)t.nq);
+        } else {
+            /* gia' in coda: il posto non cambia, nessun evento */
         }
     } else {
         /* niente: la vista resta quella dell'altra repo */
@@ -720,6 +728,15 @@ eMutexRes_t mutex_unlock(const Repo_t *r, const SharedEntry_t *e, const char *di
         views_update(r, e, &t);
         if ((next == NULL) || (res == MUTEX_PASSED)) {
             held_drop(r, e->id);
+        }
+        if (res == MUTEX_PASSED) {
+            events_add(me, "pass", e->id, "%s", str_cstr(&t.holder));
+        } else if (res == MUTEX_RELEASED) {
+            events_add(me, "unlock", e->id, NULL);
+        } else if (res == MUTEX_WITHDRAWN) {
+            events_add(me, "withdraw", e->id, NULL);
+        } else {
+            /* nessun cambio fatto da questa repo */
         }
     }
     copy(m, &t);

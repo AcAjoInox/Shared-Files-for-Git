@@ -10,6 +10,7 @@
 
 #include "cfgtext.h"
 #include "cmd_common.h"
+#include "events.h"
 #include "mem.h"
 #include "msg.h"
 #include "peers.h"
@@ -1307,9 +1308,12 @@ static void stage_gitshared(const FpPeer_t *pp)
     (void)git_run(args, PROC_CLEAN_ENV, NULL);
 }
 
-/* Le righe per l'utente, nell'ordine dei file. */
-static void report(FpPeer_t *pp)
+/* Le righe per l'utente, nell'ordine dei file; per un file applicato
+ * l'evento nel registro del peer (D-149). */
+static void report(FpPeer_t *pp, const FpChain_t *chains)
 {
+    char hex[OID_HEX_SIZE];
+    const FpChain_t *c;
     size_t i;
 
     for (i = 0U; i < pp->n; i++) {
@@ -1317,6 +1321,9 @@ static void report(FpPeer_t *pp)
             out_line(pp, MSG_UPD_UP_TO_DATE, str_cstr(&pp->f[i].path));
         } else if (pp->f[i].kind == FP_DONE) {
             out_line(pp, MSG_UPD_COMMITTED, str_cstr(&pp->f[i].path));
+            c = &chains[pp->f[i].chain];
+            oid_to_hex(&c->t, hex);
+            events_add(str_cstr(&pp->root), "update", c->id, "%s ff", hex);
         } else if (pp->f[i].kind == FP_LOCAL) {
             out_line(pp, MSG_UPD_PEER_LOCAL, str_cstr(&pp->f[i].path));
             pp->rc = 1;
@@ -1359,7 +1366,7 @@ void fp_apply(GitBatch_t *rd, FpPeer_t *peers, size_t n, FpChain_t *chains,
             } else {
                 /* niente applicato: niente da mettere in staging */
             }
-            report(&peers[k]);
+            report(&peers[k], chains);
         }
     }
     str_free(&gitout);

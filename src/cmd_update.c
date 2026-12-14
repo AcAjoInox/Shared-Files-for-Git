@@ -49,6 +49,7 @@
 #include "chain.h"
 #include "cmd.h"
 #include "cmd_common.h"
+#include "events.h"
 #include "fastpeer.h"
 #include "inbox.h"
 #include "mem.h"
@@ -58,6 +59,16 @@
 #include "receive.h"
 #include "state.h"
 #include "sys.h"
+
+/* Evento "update <versione> <modo>" nel registro della repo (D-149). */
+static void update_event(const Repo_t *r, const SharedEntry_t *e,
+                         const Oid_t *v, const char *mode)
+{
+    char hex[OID_HEX_SIZE];
+
+    oid_to_hex(v, hex);
+    events_add(str_cstr(&r->top), "update", e->id, "%s %s", hex, mode);
+}
 
 /* Esito di un passo di unione. */
 typedef enum {
@@ -185,6 +196,8 @@ static eStep_t merge_step(const Repo_t *r, const SharedEntry_t *e,
         } else {
             msg_error(MSG_ERR_CONFLICT_OPEN, path, path);
         }
+        /* la versione che non si e' riusciti a unire */
+        update_event(r, e, (p2 != NULL) ? p2 : tip, "conflict");
         step = STEP_CONFLICT;
         goto exit;
     }
@@ -320,6 +333,8 @@ static int settle_merge(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     if (!oid_eq(&tip, &before)) {
         add_once(&touched->merged, label);
     }
+    update_event(r, e, &tip,
+                 (chosen == 0) ? "merge" : ((o->ours != 0U) ? "ours" : "theirs"));
     go_on = 1;
 
 exit:
@@ -452,6 +467,7 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
         } else if (apply(r, e, b, &si, (int)(o->force | o->as_peer))) {
             add_once(&touched->applied, label);
             cur = si.t;
+            update_event(r, e, &si.tip, "ff");
         } else {
             *rc = GS_EXIT_ERROR;
         }
@@ -502,6 +518,7 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
             } else {
                 cur = result;
                 add_once(&touched->merged, label);
+                update_event(r, e, &tip, "merge");
                 if (oid_eq(&result, &si.h)) {
                     /* H conteneva gia' T (es. dopo uno squash) */
                     printf(msg(MSG_UPD_MERGED_PUBLISH), label);
@@ -564,6 +581,7 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
         }
         cur = result;
         add_once(&touched->merged, label);
+        update_event(r, e, &tip, "merge");
         if (oid_eq(&result, &si.h)) {
             printf(msg(MSG_UPD_MERGED_PUBLISH), label);
             putchar('\n');

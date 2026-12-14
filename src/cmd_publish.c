@@ -21,6 +21,7 @@
 
 #include "cmd.h"
 #include "cmd_common.h"
+#include "events.h"
 #include "mem.h"
 #include "receive.h"
 #include "state.h"
@@ -38,6 +39,7 @@ int cmd_publish(int argc, char **argv)
     BranchNames_t names = BRANCHNAMES_INIT;
     Received_t rv = RECEIVED_INIT;
     Oid_t tip;
+    char hex[OID_HEX_SIZE];
     size_t i;
     int first;
     int opened = 0;
@@ -104,6 +106,12 @@ int cmd_publish(int argc, char **argv)
             if ((pub == GS_EXIT_OK) && (rv.to_announce != 0) &&
                 (e->to_announce[0] == '\0')) {
                 receive_announced(e);
+            }
+            /* La versione e' nata anche se poi un peer non e' stato
+             * avvisato: tip e' cambiata. */
+            if ((st == STATE_TO_PUBLISH) && !oid_eq(&tip, &si.tip)) {
+                oid_to_hex(&tip, hex);
+                events_add(str_cstr(&repo.top), "publish", e->id, "%s", hex);
             }
             if (pub != GS_EXIT_OK) {
                 rc = GS_EXIT_ERROR;

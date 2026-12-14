@@ -55,6 +55,7 @@
 #include "chain.h"
 #include "cmd.h"
 #include "cmd_common.h"
+#include "events.h"
 #include "hooks.h"
 #include "path.h"
 #include "peers.h"
@@ -1238,6 +1239,9 @@ int cmd_link(int argc, char **argv)
 exit:
     if ((rc != GS_EXIT_OK) && (undo != 0)) {
         undo_link(&repo, str_cstr(&id), str_cstr(&name), gs_new);
+    }
+    if ((rc == GS_EXIT_OK) && (opened != 0)) {
+        events_add(str_cstr(&repo.top), "link", str_cstr(&id), NULL); /* D-149 */
     }
     /* Che cosa succede al file, dopo il messaggio del collegamento. */
     if ((rc == GS_EXIT_OK) && adopt) {
