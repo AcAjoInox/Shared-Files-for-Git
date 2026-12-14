@@ -156,6 +156,7 @@ A few things to know:
 | `git shared compare [<file>] [<version> [<version>]]` | How two versions of a shared file are related, without reading the history between them: which one contains the other, what each has more (repository by repository), how much history they share. Without versions, this branch against the latest version; `--porcelain` for scripts |
 | `git shared publish [<file>]` | Creates a new version and notifies the peers |
 | `git shared update [<repo>] [<file>]` | Receives and applies the latest version, also in another repository (`<repo>`); `--peers` also updates and commits every peer; `--ours` / `--theirs` keeps one version, `--abort` gives up a merge |
+| `git shared wait [--timeout <seconds>] [<file>...]` | Waits until a peer announces a new version, says which file and which peer, and exits; receives nothing, the next step is `update`. Exit code 2 when the timeout expires |
 | `git shared push [<remote>] [<file>]` | Remote (beta): sends the published versions to the creator; the first time, `<remote>` becomes the creator |
 | `git shared pull [<file>]` | Remote (beta): receives the versions of the creator, then `update` |
 | `git shared crown [<remote>] <file>` | Remote (beta): moves the authority of the file to another remote (default: your own `origin`), the creator stays; `--restore` goes back to the creator, `--accept` / `--reject` decide a change received |

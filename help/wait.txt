@@ -1,0 +1,74 @@
+GIT-SHARED-WAIT(1)
+
+NAME
+    git shared wait - wait until a peer announces a new version
+
+SYNOPSIS
+    git shared wait [--timeout <seconds>] [--] [<path>...]
+
+DESCRIPTION
+    Does nothing until a peer publishes a new version of a shared file,
+    then says which file and which peer, and exits:
+
+        include/common.h: new version announced by C:/work/engine
+
+    It is for whoever has to react to the versions of the others
+    without running 'git shared status' again and again: a script, or
+    an AI agent that works in this repository while others work in the
+    repositories of the peers.
+
+    When a peer runs 'git shared publish', a small notice goes into the
+    .git folder of this repository. wait looks at that folder: while it
+    waits it runs no git command and costs almost nothing.
+
+    wait receives nothing and changes nothing: the notice stays where
+    it is. The next step is 'git shared update', which gets the version
+    and applies it. If a notice is already there when wait starts, wait
+    exits at once, so that nothing published between two rounds is
+    lost; this is also true for a version still to merge.
+
+    The versions published by this repository do not wake it.
+
+    Without <path>, all the shared files linked here; with one or more
+    <path>, only those. <path> can also be the ID of the file.
+
+OPTIONS
+    --timeout <seconds>
+        Stop waiting after <seconds>, with exit code 2. With 0, look
+        once and do not wait. Without the option, wait has no limit.
+
+        A notice is a hint and can be lost (a peer that could not
+        write here, a folder cleaned by hand). In a loop, give a
+        timeout and run 'git shared update --scan' when it expires:
+        it asks every peer.
+
+LIMITS
+    Local only: a version that reaches the creator of a file shared
+    through a remote does not wake wait.
+
+    A repository whose .git is a file (a secondary worktree, or one
+    made with --separate-git-dir) gets no notices: there wait fails
+    and says so.
+
+EXIT STATUS
+    0 a new version was announced, 2 the timeout expired, 1 on error.
+
+EXAMPLES
+    Wait for any shared file, then get what arrived:
+
+        git shared wait && git shared update -c
+
+    A loop that also asks the peers every five minutes:
+
+        while :; do
+            git shared wait --timeout 300
+            case $? in
+            0) git shared update -c ;;
+            2) git shared update --scan -c ;;
+            *) break ;;
+            esac
+        done
+
+SEE ALSO
+    git shared update --help, git shared publish --help,
+    git shared status --help

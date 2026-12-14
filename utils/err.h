@@ -19,6 +19,7 @@ typedef enum {
 enum {
     GS_EXIT_OK = 0,
     GS_EXIT_ERROR = 1,
+    GS_EXIT_TIMEOUT = 2, /* git shared wait: tempo scaduto (D-146) */
     GS_EXIT_FATAL = 128,
     GS_EXIT_USAGE = 129
 };

@@ -499,6 +499,15 @@ typedef enum {
     MSG_COMPARE_VERSION,
     MSG_COMPARE_VERSIONS,
 
+    /* git shared wait (D-146) */
+    MSG_USAGE_WAIT,
+    MSG_ERR_WAIT_SECONDS,    /* valore di --timeout */
+    MSG_ERR_WAIT_NO_INBOX,
+    MSG_ERR_WAIT_NONE,
+    MSG_WAIT_NEW_FROM,       /* file, repo che annuncia */
+    MSG_WAIT_NEW,            /* file */
+    MSG_WAIT_TIMEOUT,
+
     MSG_COUNT
 } eMsgId_t;
 

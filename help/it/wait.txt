@@ -1,0 +1,77 @@
+GIT-SHARED-WAIT(1)
+
+NOME
+    git shared wait - aspetta che un peer annunci una versione nuova
+
+SINTASSI
+    git shared wait [--timeout <secondi>] [--] [<path>...]
+
+DESCRIZIONE
+    Non fa nulla finche' un peer pubblica una versione nuova di un file
+    shared; allora dice quale file e quale peer, ed esce:
+
+        include/common.h: new version announced by C:/work/engine
+
+    Serve a chi deve reagire alle versioni degli altri senza lanciare
+    'git shared status' di continuo: uno script, o un agente AI che
+    lavora in questo repository mentre altri lavorano nei repository
+    dei peer.
+
+    Quando un peer lancia 'git shared publish', un piccolo avviso va
+    nella cartella .git di questo repository. wait guarda quella
+    cartella: mentre aspetta non lancia nessun comando git e non costa
+    quasi nulla.
+
+    wait non riceve e non cambia nulla: l'avviso resta dov'e'. Il passo
+    dopo e' 'git shared update', che scarica la versione e la applica.
+    Se all'avvio c'e' gia' un avviso, wait esce subito, cosi' non si
+    perde cio' che e' stato pubblicato tra un giro e l'altro; vale
+    anche per una versione ancora da unire.
+
+    Le versioni pubblicate da questo repository non lo svegliano.
+
+    Senza <path>, tutti i file shared collegati qui; con uno o piu'
+    <path>, solo quelli. <path> puo' essere anche l'ID del file.
+
+OPZIONI
+    --timeout <secondi>
+        Smette di aspettare dopo <secondi>, con codice di uscita 2. Con
+        0 guarda una volta e non aspetta. Senza l'opzione, wait non ha
+        limite.
+
+        Un avviso e' un suggerimento e si puo' perdere (un peer che non
+        e' riuscito a scrivere qui, una cartella ripulita a mano). In
+        un ciclo, dai un timeout e allo scadere lancia
+        'git shared update --scan': chiede a tutti i peer.
+
+LIMITI
+    Solo locale: una versione che arriva al creatore di un file
+    condiviso attraverso un remoto non sveglia wait.
+
+    Un repository la cui .git e' un file (un worktree secondario, o uno
+    creato con --separate-git-dir) non riceve avvisi: li' wait fallisce
+    e lo dice.
+
+CODICE DI USCITA
+    0 una versione nuova e' stata annunciata, 2 il timeout e' scaduto,
+    1 in caso di errore.
+
+ESEMPI
+    Aspetta un file shared qualunque, poi prende cio' che e' arrivato:
+
+        git shared wait && git shared update -c
+
+    Un ciclo che ogni cinque minuti chiede anche ai peer:
+
+        while :; do
+            git shared wait --timeout 300
+            case $? in
+            0) git shared update -c ;;
+            2) git shared update --scan -c ;;
+            *) break ;;
+            esac
+        done
+
+VEDI ANCHE
+    git shared update --help, git shared publish --help,
+    git shared status --help

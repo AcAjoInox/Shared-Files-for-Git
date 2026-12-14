@@ -59,6 +59,7 @@ static const CmdDef_t commands[] = {
     { "unlink", cmd_unlink, MSG_USAGE_UNLINK, 0 },
     { "update", cmd_update, MSG_USAGE_UPDATE, 0 },
     { "verify", cmd_verify, MSG_USAGE_VERIFY, 0 },
+    { "wait", cmd_wait, MSG_USAGE_WAIT, 0 },
 };
 
 #define N_COMMANDS (sizeof commands / sizeof commands[0])

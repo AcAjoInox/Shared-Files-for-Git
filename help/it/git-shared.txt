@@ -37,6 +37,7 @@ COMANDI
     compare    confronta due versioni di un file shared
     publish    invia la versione nuova ai peer
     update     riceve le versioni nuove e le applica, unendo se serve
+    wait       aspetta che un peer annunci una versione nuova
     push       invia al creatore le versioni pubblicate (remoto)
     pull       riceve le versioni del creatore e le applica (remoto)
     crown      sposta l'autorita' di un file su un altro remoto (remoto)
@@ -68,3 +69,4 @@ FILE
 
 CODICI DI USCITA
     0 riuscito, 1 errore, 128 errore grave, 129 uso sbagliato.
+    'git shared wait' esce anche con 2, quando il suo timeout scade.

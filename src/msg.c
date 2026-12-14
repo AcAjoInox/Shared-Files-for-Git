@@ -1090,6 +1090,25 @@ static const char *const msg_en[] = {
         "  %s is not in the local chain: its version vector is not verified",
     [MSG_COMPARE_VERSION] = "version",
     [MSG_COMPARE_VERSIONS] = "versions",
+
+    [MSG_USAGE_WAIT] =
+        "usage: git shared wait [--timeout <seconds>] [--] [<path>...]\n"
+        "\n"
+        "Wait until a peer announces a new version of a shared file, say\n"
+        "which file and which peer, and exit. Nothing is received: run\n"
+        "'git shared update' next. Without <path>, all the shared files.\n"
+        "\n"
+        "    --timeout <seconds>   stop waiting after that long, with exit\n"
+        "                          code 2; 0 looks once and does not wait\n",
+    [MSG_ERR_WAIT_SECONDS] = "'%s' is not a number of seconds",
+    [MSG_ERR_WAIT_NO_INBOX] =
+        "the .git of this repository is a file (a secondary worktree): "
+        "the notices of new versions do not reach it, there is nothing to "
+        "wait for",
+    [MSG_ERR_WAIT_NONE] = "no shared file linked here: nothing to wait for",
+    [MSG_WAIT_NEW_FROM] = "%s: new version announced by %s",
+    [MSG_WAIT_NEW] = "%s: new version announced",
+    [MSG_WAIT_TIMEOUT] = "no new version announced",
 };
 
 _Static_assert(sizeof msg_en / sizeof msg_en[0] == MSG_COUNT,

@@ -37,6 +37,7 @@ COMMANDS
     compare    compare two versions of a shared file
     publish    send the new version to the peers
     update     get the new versions and apply them, merging if needed
+    wait       wait until a peer announces a new version
     push       send the published versions to the creator (remote)
     pull       get the versions of the creator and apply them (remote)
     crown      move the authority of a file to another remote (remote)
@@ -68,3 +69,4 @@ FILES
 
 EXIT STATUS
     0 on success, 1 on error, 128 on fatal error, 129 on wrong usage.
+    'git shared wait' also exits with 2, when its timeout expires.
