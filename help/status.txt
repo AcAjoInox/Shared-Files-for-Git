@@ -127,6 +127,9 @@ PORCELAIN
     # porcelain 1                       format version
     # repo <folder>                     this repository
     # branch <branch>                   or "# detached"
+    # mutex-dir <folder>                the mutex folder this repository
+                                        looks at (git shared lock
+                                        --help); absent if unknown
     file <id> <state> <active|suspended> <path>
                                         always first for a file; state:
                                         aligned, to-apply, to-publish,

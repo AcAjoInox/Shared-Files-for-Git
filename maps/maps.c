@@ -103,6 +103,19 @@ typedef struct {
     Str_t head;
 } Col_t;
 
+/* Il mutex di un file come lo mostra la mappa (D-148, sezione MUTEX). */
+typedef struct {
+    const PorcFile_t *f;          /* il resoconto scelto; NULL: libero */
+    const MapRepo_t *from;        /* la repo che l'ha dato */
+    const MapRepo_t *dir_ref;     /* la prima repo con il file che dice la
+                                   * sua cartella dei mutex, o NULL */
+    const PorcFile_t *other;      /* un detentore diverso, visto da una repo
+                                   * che guarda un'altra cartella, o NULL */
+    const MapRepo_t *other_from;
+} Mx_t;
+
+static int mx_holds(const Mx_t *mx, const MapRepo_t *r);
+
 /* ------------------------------------------------------------------------
  * Path
  * ------------------------------------------------------------------------ */
@@ -539,9 +552,10 @@ static void cell_parts(const MapRepo_t *r, const char *id, Str_t *state, Str_t *
 /*
  * La matrice repo x file, come tabella: intestazione, riga di
  * separazione, una riga per repo ("*" per la corrente). In ogni cella lo
- * stato, colorato, e la versione, allineata nella colonna.
+ * stato, colorato, e la versione, allineata nella colonna; dopo la
+ * versione "M" se la repo tiene il mutex del file (D-148), spiegato sotto.
  */
-static void print_matrix(const Map_t *m, const Col_t *cols, size_t ncols)
+static void print_matrix(const Map_t *m, const Col_t *cols, size_t ncols, const Mx_t *mx)
 {
     static const char repo_head[] = "REPOSITORY";
     size_t *sw = xmalloc(((ncols > 0U) ? ncols : 1U) * sizeof *sw);
@@ -552,7 +566,10 @@ static void print_matrix(const Map_t *m, const Col_t *cols, size_t ncols)
     size_t c;
     size_t i;
     size_t x;
+    size_t t;
     int cur;
+    int held;
+    int marks = 0;
 
     for (i = 0U; i < m->n; i++) {
         if (!m->v[i].dup && (out_width(str_cstr(&m->v[i].label)) > lw)) {
@@ -566,7 +583,8 @@ static void print_matrix(const Map_t *m, const Col_t *cols, size_t ncols)
             if (!m->v[i].dup) {
                 cell_parts(&m->v[i], cols[c].id, &st, &tip);
                 sw[c] = (out_width(str_cstr(&st)) > sw[c]) ? out_width(str_cstr(&st)) : sw[c];
-                x = (tip.len > x) ? tip.len : x;
+                t = tip.len + (mx_holds(&mx[c], &m->v[i]) ? 2U : 0U);
+                x = (t > x) ? t : x;
             }
         }
         w[c] = sw[c] + ((x > 0U) ? (2U + x) : 0U);
@@ -602,18 +620,31 @@ static void print_matrix(const Map_t *m, const Col_t *cols, size_t ncols)
         out_cell(cur ? TC_BOLD : TC_RESET, str_cstr(&m->v[i].label), lw);
         for (c = 0U; c < ncols; c++) {
             cell_parts(&m->v[i], cols[c].id, &st, &tip);
+            held = mx_holds(&mx[c], &m->v[i]);
+            marks = marks || held;
             (void)fputs("  ", stdout);
-            if (tip.len == 0U) {
+            if ((tip.len == 0U) && !held) {
                 out_cell(term_state_color(str_cstr(&st)), str_cstr(&st),
                          ((c + 1U) < ncols) ? w[c] : 0U);
             } else {
                 out_cell(term_state_color(str_cstr(&st)), str_cstr(&st), sw[c]);
                 (void)fputs("  ", stdout);
-                out_cell(TC_DIM, str_cstr(&tip),
-                         ((c + 1U) < ncols) ? (w[c] - sw[c] - 2U) : 0U);
+                out_cell(TC_DIM, str_cstr(&tip), 0U);
+                t = tip.len;
+                if (held) {
+                    (void)fputs((tip.len > 0U) ? " " : "", stdout);
+                    term_put(TC_BOLD, "M");
+                    t += (tip.len > 0U) ? 2U : 1U;
+                }
+                if ((c + 1U) < ncols) {
+                    out_pad(((w[c] - sw[c] - 2U) > t) ? (w[c] - sw[c] - 2U - t) : 0U);
+                }
             }
         }
         putchar('\n');
+    }
+    if (marks) {
+        printf("%s  M: holds the mutex of the file (MUTEX)%s\n", tc(TC_DIM), tc(TC_RESET));
     }
     str_free(&st);
     str_free(&tip);
@@ -880,6 +911,496 @@ static void print_versions(const Map_t *m, const Col_t *cols, size_t ncols)
 }
 
 /* ------------------------------------------------------------------------
+ * Mutex (D-148): chi tiene il turno su ogni file, la coda, e i guasti del
+ * patto che da una repo sola non si vedono. Tutto dalle righe mutex,
+ * mutex-queue e "# mutex-dir" di status --porcelain: maps non legge la
+ * cartella dei mutex.
+ * ------------------------------------------------------------------------ */
+
+/* Un'attesa: la repo from e' in coda per il file col, che tiene la repo to. */
+typedef struct {
+    Str_t from;     /* path come lo dice status */
+    Str_t to;
+    Str_t from_key; /* in forma normale */
+    Str_t to_key;
+    size_t col;
+} MxEdge_t;
+
+/* La cartella dei mutex di r in forma normale, "" se status non la dice. */
+static void mx_dir_key(const MapRepo_t *r, Str_t *out)
+{
+    norm_path(str_cstr(&r->porc.mutex_dir), out);
+}
+
+/* Il file id di r, se r si e' letta e non e' un doppione. */
+static const PorcFile_t *mx_file(const MapRepo_t *r, const char *id)
+{
+    return (r->ok && !r->dup) ? porc_find(&r->porc, id) : NULL;
+}
+
+/*
+ * Il mutex del file id. Le repo che guardano la stessa cartella dicono la
+ * stessa verita', ma le letture non sono simultanee: un passaggio tra due
+ * letture da' resoconti diversi, e vale quello con il "da quando" piu'
+ * recente. La cartella di riferimento e' quella della prima repo che ha il
+ * file; un detentore diverso detto da una repo con un'altra cartella va in
+ * other. Una repo che non dice la cartella conta come quella di riferimento.
+ */
+static void mx_of(const Map_t *m, const char *id, Mx_t *mx)
+{
+    Str_t ref = STR_INIT;
+    Str_t k = STR_INIT;
+    Str_t h1 = STR_INIT;
+    Str_t h2 = STR_INIT;
+    const PorcFile_t *f;
+    const MapRepo_t *r;
+    size_t i;
+
+    mx->f = NULL;
+    mx->from = NULL;
+    mx->dir_ref = NULL;
+    mx->other = NULL;
+    mx->other_from = NULL;
+    for (i = 0U; (i < m->n) && (mx->dir_ref == NULL); i++) {
+        r = &m->v[i];
+        if ((mx_file(r, id) != NULL) && (r->porc.mutex_dir.len > 0U)) {
+            mx_dir_key(r, &ref);
+            mx->dir_ref = r;
+        }
+    }
+    for (i = 0U; i < m->n; i++) {
+        r = &m->v[i];
+        f = mx_file(r, id);
+        if ((f == NULL) || (f->mutex_holder.len == 0U)) {
+            continue;
+        }
+        mx_dir_key(r, &k);
+        if ((mx->dir_ref == NULL) || (k.len == 0U) || str_eq(&k, str_cstr(&ref))) {
+            if ((mx->f == NULL) || (f->mutex_since > mx->f->mutex_since)) {
+                mx->f = f;
+                mx->from = r;
+            }
+        } else if ((mx->other == NULL) || (f->mutex_since > mx->other->mutex_since)) {
+            mx->other = f;
+            mx->other_from = r;
+        } else {
+            /* un resoconto piu' vecchio dell'altra cartella */
+        }
+    }
+    if ((mx->f == NULL) && (mx->other != NULL)) {
+        mx->f = mx->other; /* solo l'altra cartella ha un detentore */
+        mx->from = mx->other_from;
+        mx->other = NULL;
+        mx->other_from = NULL;
+    } else if ((mx->f != NULL) && (mx->other != NULL)) {
+        /* Con la verita' libera status riporta la vista, che e' uguale in
+         * tutte le repo: lo stesso detentore non e' un secondo. */
+        norm_path(str_cstr(&mx->f->mutex_holder), &h1);
+        norm_path(str_cstr(&mx->other->mutex_holder), &h2);
+        if (str_eq(&h1, str_cstr(&h2))) {
+            mx->other = NULL;
+            mx->other_from = NULL;
+        }
+    } else {
+        /* libero, o un detentore solo */
+    }
+    str_free(&ref);
+    str_free(&k);
+    str_free(&h1);
+    str_free(&h2);
+}
+
+/* 1 se il path p, in forma normale, e' quello della repo r. */
+static int mx_is(const char *p, const MapRepo_t *r)
+{
+    Str_t k = STR_INIT;
+    int is;
+
+    norm_path(p, &k);
+    is = str_eq(&k, str_cstr(&r->top_key)) || str_eq(&k, str_cstr(&r->key));
+    str_free(&k);
+    return is;
+}
+
+/* 1 se la repo r tiene il mutex secondo mx. */
+static int mx_holds(const Mx_t *mx, const MapRepo_t *r)
+{
+    return ((mx->f != NULL) && mx_is(str_cstr(&mx->f->mutex_holder), r)) ||
+           ((mx->other != NULL) && mx_is(str_cstr(&mx->other->mutex_holder), r));
+}
+
+/* 1 se la repo con path p e' nella mappa e condivide il file id. */
+static int mx_member(const Map_t *m, const char *p, const char *id)
+{
+    const MapRepo_t *r = map_find(m, p);
+
+    return (r != NULL) && (mx_file(r, id) != NULL);
+}
+
+/* Una repo detta da un resoconto del mutex, solo nei caratteri sicuri
+ * (S-07): il nome nella mappa, o il path relativo alla prima. */
+static void mx_label(const Map_t *m, const char *p, Str_t *out)
+{
+    Str_t lab = STR_INIT;
+
+    peer_label(m, p, &lab);
+    str_reset(out);
+    str_add_printable(out, str_cstr(&lab));
+    str_free(&lab);
+}
+
+/* Una durata leggibile: "45 s", "7 min", "1 h 05 min". */
+static void dur_text(unsigned long s, Str_t *out)
+{
+    str_reset(out);
+    if (s < 60UL) {
+        str_addf(out, "%lu s", s);
+    } else if (s < 3600UL) {
+        str_addf(out, "%lu min", s / 60UL);
+    } else {
+        str_addf(out, "%lu h %02lu min", s / 3600UL, (s / 60UL) % 60UL);
+    }
+}
+
+/* Un istante come ora locale "HH:MM". */
+static void clock_text(unsigned long t, Str_t *out)
+{
+    time_t tt = (time_t)t;
+    const struct tm *tm = localtime(&tt);
+    char buf[16];
+
+    str_reset(out);
+    if ((tm != NULL) && (strftime(buf, sizeof buf, "%H:%M", tm) > 0U)) {
+        str_add(out, buf);
+    } else {
+        str_add(out, "?");
+    }
+}
+
+/* Secondi da a a b, 0 se b non viene dopo a. */
+static unsigned long secs_between(unsigned long a, unsigned long b)
+{
+    return (b > a) ? (b - a) : 0UL;
+}
+
+/*
+ * La sezione MUTEX: per ogni file il cui mutex e' tenuto, chi lo tiene, da
+ * quanto, fino a quando, e la coda. Nessuna sezione se sono tutti liberi.
+ */
+static void print_mutex(const Map_t *m, const Col_t *cols, size_t ncols, const Mx_t *mx)
+{
+    Str_t lab = STR_INIT;
+    Str_t t1 = STR_INIT;
+    Str_t t2 = STR_INIT;
+    const PorcFile_t *f;
+    const char *q;
+    const char *at;
+    unsigned long now = (unsigned long)time(NULL);
+    size_t held = 0U;
+    size_t hw = 0U;
+    size_t c;
+    size_t k;
+
+    for (c = 0U; c < ncols; c++) {
+        if (mx[c].f != NULL) {
+            held++;
+            hw = (out_width(str_cstr(&cols[c].head)) > hw) ? out_width(str_cstr(&cols[c].head)) : hw;
+        }
+    }
+    if (held == 0U) {
+        goto exit;
+    }
+    out_section("MUTEX", "%u file%s held", (unsigned)held, (held == 1U) ? "" : "s");
+    putchar('\n');
+    for (c = 0U; c < ncols; c++) {
+        f = mx[c].f;
+        if (f == NULL) {
+            continue;
+        }
+        mx_label(m, str_cstr(&f->mutex_holder), &lab);
+        dur_text(secs_between(f->mutex_since, now), &t1);
+        out_cell(TC_BOLD, str_cstr(&cols[c].head), hw);
+        printf("  held by %s for %s, until ", str_cstr(&lab), str_cstr(&t1));
+        clock_text(f->mutex_expires, &t1);
+        (void)fputs(str_cstr(&t1), stdout);
+        if (f->mutex_expires > now) {
+            dur_text(f->mutex_expires - now, &t2);
+            printf(" (%s left)\n", str_cstr(&t2));
+        } else {
+            puts(" (expired: it passes to the next)");
+        }
+        if (f->mutex_queue.len > 0U) {
+            out_pad(hw);
+            (void)fputs("  queue: ", stdout);
+            k = 0U;
+            for (q = str_znext(&f->mutex_queue, NULL), at = str_znext(&f->mutex_asked, NULL);
+                 (q != NULL) && (at != NULL);
+                 q = str_znext(&f->mutex_queue, q), at = str_znext(&f->mutex_asked, at)) {
+                mx_label(m, q, &lab);
+                dur_text(secs_between(strtoul(at, NULL, 10), now), &t1);
+                k++;
+                printf("%s%u %s (waiting %s)", (k > 1U) ? ", " : "", (unsigned)k,
+                       str_cstr(&lab), str_cstr(&t1));
+            }
+            putchar('\n');
+        }
+        if (mx[c].other != NULL) {
+            mx_label(m, str_cstr(&mx[c].other->mutex_holder), &lab);
+            out_pad(hw);
+            printf("  %salso held by %s, which looks at another mutex folder%s\n",
+                   tc(TC_RED), str_cstr(&lab), tc(TC_RESET));
+        }
+    }
+
+exit:
+    str_free(&lab);
+    str_free(&t1);
+    str_free(&t2);
+}
+
+/* Le attese tra repo: ogni repo in coda aspetta chi tiene il mutex. */
+static MxEdge_t *mx_edges(const Col_t *cols, size_t ncols, const Mx_t *mx, size_t *n)
+{
+    MxEdge_t *e = NULL;
+    const PorcFile_t *f;
+    const char *q;
+    size_t k = 0U;
+    size_t c;
+
+    (void)cols;
+    for (c = 0U; c < ncols; c++) {
+        f = mx[c].f;
+        if (f == NULL) {
+            continue;
+        }
+        for (q = str_znext(&f->mutex_queue, NULL); q != NULL; q = str_znext(&f->mutex_queue, q)) {
+            e = xrealloc(e, (k + 1U) * sizeof *e);
+            str_init(&e[k].from);
+            str_init(&e[k].to);
+            str_init(&e[k].from_key);
+            str_init(&e[k].to_key);
+            str_add(&e[k].from, q);
+            str_add(&e[k].to, str_cstr(&f->mutex_holder));
+            norm_path(q, &e[k].from_key);
+            norm_path(str_cstr(&f->mutex_holder), &e[k].to_key);
+            e[k].col = c;
+            k++;
+        }
+    }
+    *n = k;
+    return e;
+}
+
+static void mx_edges_free(MxEdge_t *e, size_t n)
+{
+    size_t i;
+
+    for (i = 0U; i < n; i++) {
+        str_free(&e[i].from);
+        str_free(&e[i].to);
+        str_free(&e[i].from_key);
+        str_free(&e[i].to_key);
+    }
+    free(e);
+}
+
+/* Lo stato della ricerca dei cicli. */
+typedef struct {
+    const Map_t *m;
+    const Col_t *cols;
+    const Mx_t *mx;
+    MxEdge_t *e;
+    size_t ne;
+    size_t *path; /* indici di e, il cammino che si sta seguendo */
+    Str_t seen;   /* cicli gia' detti: le repo, ordinate (elenco compatto) */
+} MxCycles_t;
+
+static int cmp_cstr(const void *a, const void *b)
+{
+    return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+/* Un ciclo trovato: lo dice, se non e' gia' stato detto. */
+static void mx_cycle_report(MxCycles_t *s, size_t len)
+{
+    const char **keys = xmalloc(len * sizeof *keys);
+    Str_t key = STR_INIT;
+    Str_t names = STR_INIT;
+    Str_t why = STR_INIT;
+    Str_t lab = STR_INIT;
+    Str_t lab2 = STR_INIT;
+    Str_t when = STR_INIT;
+    const MxEdge_t *x;
+    const char *p;
+    unsigned long first = 0UL;
+    unsigned long exp;
+    size_t i;
+    int dup = 0;
+
+    for (i = 0U; i < len; i++) {
+        keys[i] = str_cstr(&s->e[s->path[i]].from_key);
+    }
+    qsort(keys, len, sizeof *keys, cmp_cstr);
+    for (i = 0U; i < len; i++) {
+        str_addf(&key, "%s\n", keys[i]);
+    }
+    for (p = str_znext(&s->seen, NULL); (p != NULL) && !dup; p = str_znext(&s->seen, p)) {
+        dup = (strcmp(p, str_cstr(&key)) == 0);
+    }
+    if (dup) {
+        goto exit;
+    }
+    str_addz(&s->seen, str_cstr(&key));
+    for (i = 0U; i < len; i++) {
+        x = &s->e[s->path[i]];
+        mx_label(s->m, str_cstr(&x->from), &lab);
+        mx_label(s->m, str_cstr(&x->to), &lab2);
+        str_addf(&names, "%s%s", (i == 0U) ? "" : ((i + 1U) == len) ? " and " : ", ",
+                 str_cstr(&lab));
+        str_addf(&why, "%s%s waits for %s, held by %s", (i == 0U) ? "" : "; ",
+                 str_cstr(&lab), str_cstr(&s->cols[x->col].head), str_cstr(&lab2));
+        exp = s->mx[x->col].f->mutex_expires;
+        first = ((i == 0U) || (exp < first)) ? exp : first;
+    }
+    clock_text(first, &when);
+    out_anomaly("mutex",
+                "%s wait for each other: %s. Nobody moves until the first turn "
+                "runs out, at %s",
+                str_cstr(&names), str_cstr(&why), str_cstr(&when));
+
+exit:
+    free(keys);
+    str_free(&key);
+    str_free(&names);
+    str_free(&why);
+    str_free(&lab);
+    str_free(&lab2);
+    str_free(&when);
+}
+
+/* Segue le attese dal cammino lungo depth; un ciclo torna alla prima repo. */
+static void mx_cycle_walk(MxCycles_t *s, size_t depth)
+{
+    const Str_t *cur = &s->e[s->path[depth - 1U]].to_key;
+    const Str_t *start = &s->e[s->path[0]].from_key;
+    size_t j;
+    size_t i;
+    int on_path;
+
+    if (str_eq(cur, str_cstr(start))) {
+        mx_cycle_report(s, depth);
+        return;
+    }
+    if (depth >= s->ne) {
+        return;
+    }
+    for (j = 0U; j < s->ne; j++) {
+        if (!str_eq(&s->e[j].from_key, str_cstr(cur))) {
+            continue;
+        }
+        on_path = 0;
+        for (i = 0U; (i < depth) && !on_path; i++) {
+            on_path = str_eq(&s->e[s->path[i]].from_key, str_cstr(&s->e[j].from_key));
+        }
+        if (!on_path) {
+            s->path[depth] = j;
+            mx_cycle_walk(s, depth + 1U);
+        }
+    }
+}
+
+/*
+ * Le anomalie del mutex: repo che guardano cartelle diverse, due detentori
+ * insieme, repo fuori dal gruppo che tengono o aspettano, e repo che si
+ * aspettano a vicenda.
+ */
+static void mutex_anomalies(const Map_t *m, const Col_t *cols, size_t ncols, const Mx_t *mx)
+{
+    Str_t ref = STR_INIT;
+    Str_t k = STR_INIT;
+    Str_t lab = STR_INIT;
+    Str_t lab2 = STR_INIT;
+    Str_t when = STR_INIT;
+    MxCycles_t cy;
+    const char *head;
+    const PorcFile_t *f;
+    const MapRepo_t *r;
+    const char *q;
+    size_t c;
+    size_t i;
+
+    for (c = 0U; c < ncols; c++) {
+        head = str_cstr(&cols[c].head);
+        if (mx[c].dir_ref != NULL) {
+            mx_dir_key(mx[c].dir_ref, &ref);
+            for (i = 0U; i < m->n; i++) {
+                r = &m->v[i];
+                if ((r == mx[c].dir_ref) || (mx_file(r, cols[c].id) == NULL)) {
+                    continue;
+                }
+                mx_dir_key(r, &k);
+                if ((k.len > 0U) && !str_eq(&k, str_cstr(&ref))) {
+                    out_anomaly(head,
+                                "%s looks at another mutex folder than %s: its lock does "
+                                "not queue with theirs (the same shared.mutexDir for all)",
+                                repo_name(m, r), repo_name(m, mx[c].dir_ref));
+                }
+            }
+        }
+        if (mx[c].other != NULL) {
+            mx_label(m, str_cstr(&mx[c].f->mutex_holder), &lab);
+            mx_label(m, str_cstr(&mx[c].other->mutex_holder), &lab2);
+            out_anomaly(head,
+                        "%s and %s hold the mutex at the same time: they can publish "
+                        "two versions to merge",
+                        str_cstr(&lab), str_cstr(&lab2));
+        }
+        f = mx[c].f;
+        if (f == NULL) {
+            continue;
+        }
+        if (!mx_member(m, str_cstr(&f->mutex_holder), cols[c].id)) {
+            mx_label(m, str_cstr(&f->mutex_holder), &lab);
+            clock_text(f->mutex_expires, &when);
+            out_anomaly(head,
+                        "%s holds the mutex but does not share the file in the map "
+                        "(removed, or pruned): the others wait until %s",
+                        str_cstr(&lab), str_cstr(&when));
+        }
+        for (q = str_znext(&f->mutex_queue, NULL); q != NULL; q = str_znext(&f->mutex_queue, q)) {
+            if (!mx_member(m, q, cols[c].id)) {
+                mx_label(m, q, &lab);
+                out_anomaly(head,
+                            "%s is in the mutex queue but does not share the file in "
+                            "the map: when its turn comes, the others wait until it "
+                            "runs out",
+                            str_cstr(&lab));
+            }
+        }
+    }
+
+    cy.m = m;
+    cy.cols = cols;
+    cy.mx = mx;
+    cy.e = mx_edges(cols, ncols, mx, &cy.ne);
+    cy.path = xmalloc(((cy.ne > 0U) ? cy.ne : 1U) * sizeof *cy.path);
+    str_init(&cy.seen);
+    for (i = 0U; i < cy.ne; i++) {
+        cy.path[0] = i;
+        mx_cycle_walk(&cy, 1U);
+    }
+    free(cy.path);
+    str_free(&cy.seen);
+    mx_edges_free(cy.e, cy.ne);
+
+    str_free(&ref);
+    str_free(&k);
+    str_free(&lab);
+    str_free(&lab2);
+    str_free(&when);
+}
+
+/* ------------------------------------------------------------------------
  * Anomalie
  * ------------------------------------------------------------------------ */
 
@@ -958,7 +1479,8 @@ static void notice_anomalies(const Map_t *m, const MapRepo_t *r,
     str_free(&lab);
 }
 
-static void print_anomalies(const Map_t *m, const Col_t *cols, size_t ncols)
+static void print_anomalies(const Map_t *m, const Col_t *cols, size_t ncols,
+                            const Mx_t *mx)
 {
     Str_t name = STR_INIT;
     const MapRepo_t *r;
@@ -1033,6 +1555,7 @@ static void print_anomalies(const Map_t *m, const Col_t *cols, size_t ncols)
             }
         }
     }
+    mutex_anomalies(m, cols, ncols, mx);
     str_free(&name);
 }
 
@@ -1144,6 +1667,7 @@ int main(int argc, char **argv)
     Map_t m = { NULL, 0U, 0 };
     Str_t exe = STR_INIT;
     Col_t *cols = NULL;
+    Mx_t *mx = NULL;
     RemoteFile_t *rf = NULL;
     size_t nrf = 0U;
     size_t ncols = 0U;
@@ -1222,6 +1746,10 @@ int main(int argc, char **argv)
         rc = GS_EXIT_OK;
         goto exit;
     }
+    mx = xmalloc(ncols * sizeof *mx);
+    for (c = 0U; c < ncols; c++) {
+        mx_of(&m, cols[c].id, &mx[c]);
+    }
     rc = GS_EXIT_OK;
     term_start(&topts);
     if (scope != SCOPE_REMOTE) {
@@ -1229,9 +1757,10 @@ int main(int argc, char **argv)
                     (unsigned)shown, (shown == 1U) ? "y" : "ies", (unsigned)ncols,
                     (ncols == 1U) ? "" : "s", str_cstr(&m.v[0].porc.top));
         putchar('\n');
-        print_matrix(&m, cols, ncols);
+        print_matrix(&m, cols, ncols, mx);
+        print_mutex(&m, cols, ncols, mx);
         print_versions(&m, cols, ncols);
-        print_anomalies(&m, cols, ncols);
+        print_anomalies(&m, cols, ncols, mx);
         rc = unread ? GS_EXIT_ERROR : GS_EXIT_OK;
     }
     if (scope != SCOPE_LOCAL) {
@@ -1249,6 +1778,7 @@ int main(int argc, char **argv)
 
 exit:
     free(rf);
+    free(mx);
     for (c = 0U; c < ncols; c++) {
         str_free(&cols[c].head);
     }

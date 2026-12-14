@@ -966,8 +966,10 @@ static void porc_auth_changes(const SharedEntry_t *e, const Received_t *rv)
     }
 }
 
-/* --porcelain: intestazione (D-119). */
-static void porc_header(const Repo_t *r)
+/* --porcelain: intestazione (D-119). mdir: la cartella dei mutex che
+ * questa repo guarda, "" se non si ricava; serve a maps per riconoscere
+ * repo che guardano cartelle diverse (D-148). */
+static void porc_header(const Repo_t *r, const char *mdir)
 {
     printf("# porcelain 1%c", s_eol);
     printf("# repo %s%c", str_cstr(&r->top), s_eol);
@@ -975,6 +977,9 @@ static void porc_header(const Repo_t *r)
         printf("# branch %s%c", str_cstr(&r->branch), s_eol);
     } else {
         printf("# detached%c", s_eol);
+    }
+    if (mdir[0] != '\0') {
+        printf("# mutex-dir %s%c", mdir, s_eol);
     }
 }
 
@@ -1072,7 +1077,7 @@ int cmd_status(int argc, char **argv)
         repo_check_self(&repo);
     }
     if (s_porc != 0) {
-        porc_header(&repo);
+        porc_header(&repo, str_cstr(&mdir));
     }
 
     /* --remote (D-110): un fetch per creatore, poi un cat-file che veda le

@@ -129,6 +129,10 @@ PORCELAIN
     # porcelain 1                       versione del formato
     # repo <cartella>                   questa repository
     # branch <branch>                   oppure "# detached"
+    # mutex-dir <cartella>              la cartella dei mutex che questa
+                                        repository guarda (git shared
+                                        lock --help); manca se non si
+                                        ricava
     file <id> <stato> <active|suspended> <path>
                                         sempre la prima di un file; stato:
                                         aligned, to-apply, to-publish,

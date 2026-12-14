@@ -242,7 +242,7 @@ expect_fail "libero: nessuna vista in C" test -e "$TRASH/C/.git/shared/mutex/$ID
 run git shared status
 expect_no_out "status con il mutex libero: nessuna riga" "mutex"
 run git shared status --porcelain
-expect_no_out "status --porcelain con il mutex libero: nessuna riga" "mutex"
+expect_no_out "status --porcelain con il mutex libero: nessuna riga" "mutex $IDP"
 run git shared unlock p.h
 expect_rc "unlock di un mutex libero: codice 1" 1
 expect_err "unlock di un mutex libero: errore" "'p.h': this repository does not hold the mutex"

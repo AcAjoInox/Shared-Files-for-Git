@@ -12,9 +12,10 @@ DESCRIZIONE
     che condividono file con questa, e quella remota, l'autorita' di ogni
     file condiviso attraverso un remoto. Senza opzioni, tutte e due.
     Ogni parte e' una sezione, LOCAL e REMOTE, e quello che non va e'
-    raccolto alla fine, nella sezione ANOMALIES. Tra le due, VERSIONS
-    confronta le versioni di un file che le repository della parte
-    locale non hanno tutte.
+    raccolto alla fine, nella sezione ANOMALIES. Tra le due, MUTEX dice
+    quale repository tiene il mutex di ogni file e chi lo aspetta, e
+    VERSIONS confronta le versioni di un file che le repository della
+    parte locale non hanno tutte.
 
     maps non cambia nulla, ne' in questa repository ne' nelle altre: non
     riceve le versioni annunciate e non completa i comandi in attesa,
@@ -38,6 +39,8 @@ PARTE LOCALE
     versione. "-" vuol dire che la repository non condivide quel file,
     "?" che non si e' potuta leggere. La riga segnata con * e' questa
     repository; le altre sono mostrate rispetto a lei.
+    "M" dopo la versione vuol dire che la repository tiene il mutex di
+    quel file (MUTEX).
 
     Le sue anomalie, nella sezione ANOMALIES (in inglese, come le stampa
     il comando):
@@ -61,6 +64,37 @@ PARTE LOCALE
     change of authority   un cambio di autorita' remoto da accettare o
                           rifiutare (git shared crown)
     invalid entry         una voce di .gitshared che non si legge
+
+MUTEX
+    Quando una repository tiene il mutex di un file (git shared lock
+    --help), dopo la tabella c'e' la sezione MUTEX: per ognuno di questi
+    file quale repository lo tiene, da quanto, fino a quando e quanto
+    tempo le resta, poi la coda in ordine, con da quanto aspetta ogni
+    repository. Senza mutex tenuti, nessuna sezione.
+
+    Le repository che guardano la stessa cartella dei mutex dicono
+    tutte lo stesso mutex. Se e' passato al successivo mentre maps le
+    leggeva, vale il resoconto piu' recente.
+
+    Le sue anomalie, nella sezione ANOMALIES (in inglese, come le
+    stampa il comando):
+
+    another mutex folder  una repository guarda un'altra cartella dei
+                          mutex: il suo lock non si mette in coda con
+                          quello delle altre (shared.mutexDir, uguale
+                          per tutte)
+    at the same time      due repository tengono il mutex dello stesso
+                          file, ognuna nella sua cartella
+    does not share the file in the map
+                          la repository che tiene il mutex, o una in
+                          coda, non e' nella mappa (cancellata, o tolta
+                          con prune): le altre aspettano finche' il suo
+                          turno scade
+    wait for each other   repository che tengono ognuna un mutex e ne
+                          aspettano uno che tiene un'altra di loro:
+                          nessuna va avanti finche' il primo turno non
+                          scade. Per evitarlo si prendono i file in un
+                          comando solo (git shared lock a.h b.h)
 
 VERSIONI
     Quando le repository della parte locale non hanno tutte la stessa

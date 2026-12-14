@@ -57,6 +57,9 @@ static void file_init(PorcFile_t *f, const char *id, size_t id_len)
     str_init(&f->sovereigns);
     str_init(&f->desc_heir);
     str_init(&f->desc_parent);
+    str_init(&f->mutex_holder);
+    str_init(&f->mutex_queue);
+    str_init(&f->mutex_asked);
 }
 
 static void file_free(PorcFile_t *f)
@@ -77,6 +80,9 @@ static void file_free(PorcFile_t *f)
     str_free(&f->strangers);
     str_free(&f->to_merge);
     str_free(&f->pending_on);
+    str_free(&f->mutex_holder);
+    str_free(&f->mutex_queue);
+    str_free(&f->mutex_asked);
     mv_free(&f->vec);
 }
 
@@ -100,6 +106,18 @@ static PorcFile_t *file_get(PorcRepo_t *r, const char *id, size_t id_len,
         file_init(f, id, id_len);
     }
     return f;
+}
+
+/* 1 se s e' un numero in cifre decimali, non vuoto. */
+static int all_digits(const Str_t *s)
+{
+    size_t i;
+    int ok = (s->len > 0U);
+
+    for (i = 0U; ok && (i < s->len); i++) {
+        ok = (s->buf[i] >= '0') && (s->buf[i] <= '9');
+    }
+    return ok;
 }
 
 /* Primo campo di s (fino allo spazio) in out; ritorna il resto. */
@@ -144,6 +162,11 @@ static void parse_rec(PorcRepo_t *r, const char *rec)
     }
     if (strcmp(rec, "# detached") == 0) {
         r->detached = 1;
+        goto exit;
+    }
+    if (strncmp(rec, "# mutex-dir ", 12U) == 0) {
+        str_reset(&r->mutex_dir);
+        str_add(&r->mutex_dir, rec + 12);
         goto exit;
     }
     if (rec[0] == '#') {
@@ -207,6 +230,26 @@ static void parse_rec(PorcRepo_t *r, const char *rec)
                  : kw_is(&x, "descent")   ? &f->desc_heir
                                           : &f->desc_parent,
                  rest);
+    } else if (kw_is(&x, "mutex")) {
+        /* <da quando> <scadenza> <repo> (D-147); fuori forma si scarta */
+        Str_t exp = STR_INIT;
+
+        rest = first_field(x.rest, &field);
+        rest = first_field(rest, &exp);
+        if (all_digits(&field) && all_digits(&exp) && (rest[0] != '\0')) {
+            f->mutex_since = strtoul(str_cstr(&field), NULL, 10);
+            f->mutex_expires = strtoul(str_cstr(&exp), NULL, 10);
+            str_reset(&f->mutex_holder);
+            str_add(&f->mutex_holder, rest);
+        }
+        str_free(&exp);
+    } else if (kw_is(&x, "mutex-queue")) {
+        /* <ora della richiesta> <repo>, nell'ordine della coda */
+        rest = first_field(x.rest, &field);
+        if (all_digits(&field) && (rest[0] != '\0')) {
+            str_addz(&f->mutex_asked, str_cstr(&field));
+            str_addz(&f->mutex_queue, rest);
+        }
     } else if (kw_is(&x, "vector")) {
         /* <asse> <contatore> <data> <autore>: nell'ordine del vettore */
         Str_t axis = STR_INIT;
@@ -266,6 +309,7 @@ void porc_free(PorcRepo_t *r)
     r->n = 0U;
     str_free(&r->top);
     str_free(&r->branch);
+    str_free(&r->mutex_dir);
 }
 
 const PorcFile_t *porc_find(const PorcRepo_t *r, const char *id)

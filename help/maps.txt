@@ -12,9 +12,10 @@ DESCRIPTION
     that share files with this one, and the remote one, the authority of
     each file shared through a remote. Without options, both. Each part
     is a section, LOCAL and REMOTE, and what looks wrong is collected at
-    the end, in the ANOMALIES section. Between the two, VERSIONS
-    compares the versions of a file that the repositories of the local
-    part do not all have.
+    the end, in the ANOMALIES section. Between the two, MUTEX says which
+    repository holds the mutex of each file and who waits for it, and
+    VERSIONS compares the versions of a file that the repositories of
+    the local part do not all have.
 
     maps changes nothing, in this repository or in the others: it does
     not receive the announced versions and does not complete the
@@ -37,7 +38,8 @@ LOCAL PART
     shows: two repositories with the same name have the same version.
     "-" means the repository does not share that file, "?" that it could
     not be read. The row marked with * is this repository; the others
-    are shown relative to it.
+    are shown relative to it. "M" after the version means that the
+    repository holds the mutex of that file (MUTEX).
 
     Its anomalies, in the ANOMALIES section:
 
@@ -59,6 +61,35 @@ LOCAL PART
     change of authority   a remote change of authority to accept or
                           reject (git shared crown)
     invalid entry         an entry of .gitshared that cannot be read
+
+MUTEX
+    When a repository holds the mutex of a file (git shared lock
+    --help), the MUTEX section follows the table: for each such file,
+    which repository holds it, for how long, until when and how much
+    time is left, then the queue in order, with how long each
+    repository has been waiting. Without held mutexes, no section.
+
+    The repositories that look at the same mutex folder all report the
+    same mutex. If it passed to the next one while maps was reading
+    them, the latest report counts.
+
+    Its anomalies, in the ANOMALIES section:
+
+    another mutex folder  a repository looks at another mutex folder
+                          than the others: its lock does not queue with
+                          theirs (shared.mutexDir, the same for all)
+    at the same time      two repositories hold the mutex of the same
+                          file, each in its own folder
+    does not share the file in the map
+                          the repository that holds the mutex, or one
+                          in the queue, is not in the map (removed, or
+                          pruned): the others wait until its turn runs
+                          out
+    wait for each other   repositories that each hold a mutex and wait
+                          for one that another of them holds: nobody
+                          moves until the first turn runs out. Take
+                          the files in one command (git shared lock a.h
+                          b.h) to avoid it
 
 VERSIONS
     When the repositories of the local part do not all have the same

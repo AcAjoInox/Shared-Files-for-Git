@@ -411,6 +411,8 @@ Without options `git shared maps` shows both parts (`--all` is the default); `--
 
 When the repositories do not all have the same latest version of a file, a `VERSIONS` section follows the table: for each such file, the versions, who has each one, and how it compares with the version of this repository (`2 behind`, `1 ahead`, `diverged`), with the repositories that wrote the difference. Two lines close each file: how much history every repository has, and the version that contains all the others, if there is one. The answer comes from the coordinates each version carries (see `git shared compare`): the history of the other repositories is not read.
 
+When a repository holds the mutex of a file (see [Local Use AI Agents](#local-use-ai-agents)), an `M` follows its version in the table and a `MUTEX` section says, for each such file, who holds it, until when, and who waits in the queue.
+
 It changes nothing, here or in the other repositories: it only reads, with `git shared status --porcelain --no-receive` and `git shared log --porcelain --no-receive` in each of them, and never uses the network. The readers of a remote file stay invisible: only the editors that became heirs or sovereigns appear.
 
 `maps` is a separate program, `git-shared-maps`, installed next to `git-shared`: when `git-shared` has no such command, `git shared <name>` runs `git-shared-<name>` from the `PATH`, as git does with `git-<name>`. The core does not know about it. Its page: `git shared maps --help`.
@@ -489,6 +491,7 @@ git shared unlock include/common.h    # pass the mutex to the next in the queue
 | `git shared unlock --next <repo> <file>...` | Passes the mutex to that repository, a peer of the file, ahead of the queue: "I changed the contract, now it is your turn" |
 | `git shared wait [--timeout <seconds>] [<file>...]` | Sleeps until a peer publishes a new version, or until a mutex asked with `lock` is passed to this repository |
 | `git shared status` | Also shows, for each file, who holds the mutex, until when, and the queue |
+| `git shared maps` | The same for the whole group, in a `MUTEX` section, and what goes wrong: repositories that wait for each other, a repository that looks at another mutex folder, a repository that holds the mutex or waits for it but is gone |
 
 What to know:
 

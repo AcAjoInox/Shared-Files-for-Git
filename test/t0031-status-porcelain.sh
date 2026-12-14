@@ -42,7 +42,8 @@ run git shared status --porcelain
 expect_rc "nessun file: codice 0" 0
 expect_eq "nessun file: solo l'intestazione" "$OUT" "# porcelain 1
 # repo $TOP_A
-# branch main"
+# branch main
+# mutex-dir $MUTEX_DIR"
 
 # --- allineato: l'output intero, path e nome con spazi --------------------------------------
 put "p q.h" v1
@@ -61,6 +62,7 @@ expect_rc "allineato: codice 0" 0
 expect_eq "allineato: output intero" "$OUT" "# porcelain 1
 # repo $TOP_A
 # branch main
+# mutex-dir $MUTEX_DIR
 file $ID aligned active p q.h
 name $ID p q.h
 branch $ID main

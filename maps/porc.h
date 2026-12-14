@@ -48,6 +48,14 @@ typedef struct {
     Str_t desc_parent; /* righe descent-parent: il padre, stesso ordine */
     MapVec_t vec;     /* righe vector (status --vectors, D-145): il vettore
                        * di tip; vuoto se non c'e' */
+    /* Mutex tra repo locali (D-147, D-148): vuoti se nessuno lo tiene. */
+    Str_t mutex_holder;  /* riga mutex: la repo che lo tiene */
+    unsigned long mutex_since;   /* da quando, secondi dal 1970 */
+    unsigned long mutex_expires; /* scadenza, secondi dal 1970 */
+    Str_t mutex_queue;   /* righe mutex-queue: le repo in coda, in ordine
+                          * (elenco compatto) */
+    Str_t mutex_asked;   /* per ognuna l'ora della richiesta, in cifre
+                          * (elenco compatto, stesso ordine) */
 } PorcFile_t;
 
 /* Una repo: intestazione e file. */
@@ -57,9 +65,10 @@ typedef struct {
     int detached;
     PorcFile_t *files;
     size_t n;
+    Str_t mutex_dir; /* "# mutex-dir" (D-148); vuoto se status non la dice */
 } PorcRepo_t;
 
-#define PORCREPO_INIT { STR_INIT, STR_INIT, 0, NULL, 0U }
+#define PORCREPO_INIT { STR_INIT, STR_INIT, 0, NULL, 0U, STR_INIT }
 
 /*
  * Legge l'output di status --porcelain -z (record chiusi da NUL). 0 se
