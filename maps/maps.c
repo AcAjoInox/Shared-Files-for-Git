@@ -13,10 +13,8 @@
  * --remote da solo guarda solo la repo corrente (remote.h). Se nessun
  * file ha un creatore, la parte remota e' una nota.
  *
- * --local: si parte dalla repo corrente e si seguono i peer di ogni file,
- * un livello alla volta, con fino a MAPS_PARALLEL repo lette insieme. Le repo si riconoscono dal path in
- * forma normale (separatore '/', minuscole su Windows): quello con cui si
- * raggiungono e la radice che dicono di avere.
+ * --local: si parte dalla repo corrente e si seguono i peer di ogni file
+ * (group.h, la visita comune con git-shared-live).
  *
  * Uscita: una matrice repo x file con lo stato e la versione (T, il
  * commit di refs/shared/<id>, abbreviato come in git shared log), poi le
@@ -32,6 +30,7 @@
 #include <time.h>
 
 #include "err.h"
+#include "group.h"
 #include "help_text.h"
 #include "mem.h"
 #include "out.h"
@@ -43,11 +42,6 @@
 #include "term.h"
 #include "vec.h"
 
-/* Repo al piu' nella mappa: 32 peer per file (REQ-NF-011) per qualche
- * file bastano a riempirla. */
-#define MAPS_MAX_REPOS 256U
-/* Repo lette insieme: un processo ciascuna. */
-#define MAPS_PARALLEL 16U
 /* Cifre della versione nella matrice, come git shared log. */
 #define MAPS_TIP_SHORT 7U
 /* Livelli di ".." oltre i quali si mostra il path assoluto. */
@@ -55,11 +49,6 @@
 /* Assi detti per nome in una riga di VERSIONS; gli altri si contano. */
 #define MAPS_AXES_SHOWN 4U
 
-#ifdef _WIN32
-#define EXE_SUFFIX ".exe"
-#else
-#define EXE_SUFFIX ""
-#endif
 
 static const char usage_text[] =
     "usage: git shared maps [--all | --local | --remote] [--no-pager]\n"
@@ -81,21 +70,6 @@ static const char usage_text[] =
 /* Ambiti (D-127). */
 typedef enum { SCOPE_ALL = 0, SCOPE_LOCAL, SCOPE_REMOTE } eScope_t;
 
-typedef struct {
-    Str_t via;     /* path con cui la si raggiunge; "" per la prima */
-    Str_t key;     /* via in forma normale */
-    Str_t top_key; /* "# repo" in forma normale, dopo la lettura */
-    Str_t label;   /* come si mostra */
-    PorcRepo_t porc;
-    int ok;        /* status ha risposto con il formato atteso */
-    int dup;       /* la stessa repo di una prima, raggiunta da un altro path */
-} MapRepo_t;
-
-typedef struct {
-    MapRepo_t *v;
-    size_t n;
-    int truncated; /* altre repo oltre MAPS_MAX_REPOS */
-} Map_t;
 
 /* Colonna della matrice: un file. */
 typedef struct {
@@ -119,27 +93,6 @@ static int mx_holds(const Mx_t *mx, const MapRepo_t *r);
 /* ------------------------------------------------------------------------
  * Path
  * ------------------------------------------------------------------------ */
-
-/* Forma normale per i confronti: '/', senza '/' finali, minuscole su
- * Windows (come i path dei peer in REQ-F-024). */
-static void norm_path(const char *p, Str_t *out)
-{
-    char c;
-
-    str_reset(out);
-    for (; *p != '\0'; p++) {
-        c = (*p == '\\') ? '/' : *p;
-#ifdef _WIN32
-        if ((c >= 'A') && (c <= 'Z')) {
-            c = (char)(c - 'A' + 'a');
-        }
-#endif
-        str_addch(out, c);
-    }
-    while ((out->len > 1U) && (out->buf[out->len - 1U] == '/')) {
-        str_setlen(out, out->len - 1U);
-    }
-}
 
 /* Inizio e lunghezza dei componenti di p (separati da '/'). */
 static size_t split_comps(const char *p, const char **start, size_t *len,
@@ -186,8 +139,8 @@ static void rel_path(const char *base, const char *target, Str_t *out)
     size_t common = 0U;
     size_t i;
 
-    norm_path(base, &nb);
-    norm_path(target, &nt);
+    map_norm_path(base, &nb);
+    map_norm_path(target, &nt);
     /* target con '/' e senza '/' finali, maiuscole com'erano */
     for (i = 0U; target[i] != '\0'; i++) {
         str_addch(&orig, (target[i] == '\\') ? '/' : target[i]);
@@ -230,188 +183,6 @@ exit:
  * La mappa
  * ------------------------------------------------------------------------ */
 
-static MapRepo_t *map_add(Map_t *m, const char *via)
-{
-    static const PorcRepo_t empty = PORCREPO_INIT;
-    MapRepo_t *r;
-
-    m->v = xrealloc(m->v, (m->n + 1U) * sizeof *m->v);
-    r = &m->v[m->n];
-    m->n++;
-    str_init(&r->via);
-    str_init(&r->key);
-    str_init(&r->top_key);
-    str_init(&r->label);
-    r->porc = empty;
-    r->ok = 0;
-    r->dup = 0;
-    str_add(&r->via, via);
-    norm_path(via, &r->key);
-    return r;
-}
-
-static void map_free(Map_t *m)
-{
-    size_t i;
-
-    for (i = 0U; i < m->n; i++) {
-        str_free(&m->v[i].via);
-        str_free(&m->v[i].key);
-        str_free(&m->v[i].top_key);
-        str_free(&m->v[i].label);
-        porc_free(&m->v[i].porc);
-    }
-    free(m->v);
-    m->v = NULL;
-    m->n = 0U;
-}
-
-/* La repo con quel path (in forma normale), o NULL. */
-static MapRepo_t *map_find(const Map_t *m, const char *path)
-{
-    Str_t k = STR_INIT;
-    MapRepo_t *found = NULL;
-    size_t i;
-
-    norm_path(path, &k);
-    for (i = 0U; (i < m->n) && (found == NULL); i++) {
-        if (!m->v[i].dup && (str_eq(&m->v[i].key, str_cstr(&k)) ||
-                             str_eq(&m->v[i].top_key, str_cstr(&k)))) {
-            found = &m->v[i];
-        }
-    }
-    str_free(&k);
-    return found;
-}
-
-/* Da visitare: i peer che esistono come repo (non gone ne' unreachable). */
-static int peer_worth_visit(const char *state)
-{
-    return (strcmp(state, "gone") != 0) && (strcmp(state, "unreachable") != 0);
-}
-
-/* I peer di r non ancora nella mappa, in coda. */
-static void map_discover(Map_t *m, size_t ri)
-{
-    const PorcFile_t *f;
-    const char *st;
-    const char *path;
-    size_t i;
-
-    for (i = 0U; i < m->v[ri].porc.n; i++) {
-        f = &m->v[ri].porc.files[i];
-        for (st = str_znext(&f->peer_state, NULL),
-            path = str_znext(&f->peer_path, NULL);
-             (st != NULL) && (path != NULL);
-             st = str_znext(&f->peer_state, st),
-            path = str_znext(&f->peer_path, path)) {
-            if (!peer_worth_visit(st) || (map_find(m, path) != NULL)) {
-                continue;
-            }
-            if (m->n >= MAPS_MAX_REPOS) {
-                m->truncated = 1;
-                continue;
-            }
-            (void)map_add(m, path);
-        }
-    }
-}
-
-/* Avvia status in una repo. dir = NULL: la cartella corrente. */
-static eGsErr_t start_status(const char *exe, const char *dir, unsigned flags,
-                             Proc_t *p)
-{
-    const char *args[] = { exe, "status", "--porcelain", "-z", "--peers",
-                           "--no-receive", "--vectors", NULL };
-    eGsErr_t err = GS_ERR_SYS;
-
-    if ((dir == NULL) || (sys_chdir(dir) == 0)) {
-        err = proc_start(p, args, PROC_CLEAN_ENV | flags);
-    }
-    return err;
-}
-
-/* Legge l'uscita di status in r; il codice di uscita in *code. */
-static void finish_status(Proc_t *p, int started, MapRepo_t *r, int *code)
-{
-    Str_t out = STR_INIT;
-
-    *code = GS_EXIT_FATAL;
-    if (started && (proc_collect(p, &out, code) == GS_OK) &&
-        porc_parse(out.buf, out.len, &r->porc)) {
-        r->ok = 1;
-        norm_path(str_cstr(&r->porc.top), &r->top_key);
-    }
-    str_free(&out);
-}
-
-/* Segna come doppione una repo gia' raggiunta da un altro path. */
-static void mark_dup(Map_t *m, size_t ri)
-{
-    size_t i;
-
-    for (i = 0U; (i < ri) && !m->v[ri].dup; i++) {
-        if (!m->v[i].dup && m->v[i].ok &&
-            str_eq(&m->v[i].top_key, str_cstr(&m->v[ri].top_key))) {
-            m->v[ri].dup = 1;
-        }
-    }
-}
-
-/*
- * Visita: la repo corrente, poi un livello di peer alla volta. GS_OK se la
- * repo corrente ha risposto; *code e' il codice di status se non ha
- * risposto.
- */
-static eGsErr_t map_explore(Map_t *m, const char *exe, int follow, int *code)
-{
-    Proc_t procs[MAPS_PARALLEL];
-    int started[MAPS_PARALLEL];
-    size_t next;
-    size_t end;
-    size_t i;
-    int c;
-    eGsErr_t err = GS_ERR_GIT;
-
-    /* La prima: errori di status a schermo, sono della repo dell'utente. */
-    (void)map_add(m, "");
-    started[0] = (start_status(exe, NULL, 0U, &procs[0]) == GS_OK);
-    finish_status(&procs[0], started[0], &m->v[0], code);
-    if (!m->v[0].ok) {
-        goto exit;
-    }
-    str_reset(&m->v[0].via);
-    str_add(&m->v[0].via, str_cstr(&m->v[0].porc.top));
-    str_reset(&m->v[0].key);
-    str_add(&m->v[0].key, str_cstr(&m->v[0].top_key));
-    if (follow) {
-        map_discover(m, 0U);
-    }
-    err = GS_OK;
-
-    for (next = 1U; next < m->n; next = end) {
-        end = ((m->n - next) > MAPS_PARALLEL) ? (next + MAPS_PARALLEL) : m->n;
-        for (i = next; i < end; i++) {
-            started[i - next] = (start_status(exe, str_cstr(&m->v[i].via),
-                                              PROC_STDERR_NULL,
-                                              &procs[i - next]) == GS_OK);
-        }
-        for (i = next; i < end; i++) {
-            finish_status(&procs[i - next], started[i - next], &m->v[i], &c);
-            if (m->v[i].ok) {
-                mark_dup(m, i);
-            }
-        }
-        for (i = next; i < end; i++) {
-            if (m->v[i].ok && !m->v[i].dup) {
-                map_discover(m, i);
-            }
-        }
-    }
-
-exit:
-    return err;
-}
 
 /* Come si mostra una repo: relativa alla prima. */
 static void map_labels(Map_t *m)
@@ -929,7 +700,7 @@ typedef struct {
 /* La cartella dei mutex di r in forma normale, "" se status non la dice. */
 static void mx_dir_key(const MapRepo_t *r, Str_t *out)
 {
-    norm_path(str_cstr(&r->porc.mutex_dir), out);
+    map_norm_path(str_cstr(&r->porc.mutex_dir), out);
 }
 
 /* Il file id di r, se r si e' letta e non e' un doppione. */
@@ -995,8 +766,8 @@ static void mx_of(const Map_t *m, const char *id, Mx_t *mx)
     } else if ((mx->f != NULL) && (mx->other != NULL)) {
         /* Con la verita' libera status riporta la vista, che e' uguale in
          * tutte le repo: lo stesso detentore non e' un secondo. */
-        norm_path(str_cstr(&mx->f->mutex_holder), &h1);
-        norm_path(str_cstr(&mx->other->mutex_holder), &h2);
+        map_norm_path(str_cstr(&mx->f->mutex_holder), &h1);
+        map_norm_path(str_cstr(&mx->other->mutex_holder), &h2);
         if (str_eq(&h1, str_cstr(&h2))) {
             mx->other = NULL;
             mx->other_from = NULL;
@@ -1016,7 +787,7 @@ static int mx_is(const char *p, const MapRepo_t *r)
     Str_t k = STR_INIT;
     int is;
 
-    norm_path(p, &k);
+    map_norm_path(p, &k);
     is = str_eq(&k, str_cstr(&r->top_key)) || str_eq(&k, str_cstr(&r->key));
     str_free(&k);
     return is;
@@ -1181,8 +952,8 @@ static MxEdge_t *mx_edges(const Col_t *cols, size_t ncols, const Mx_t *mx, size_
             str_init(&e[k].to_key);
             str_add(&e[k].from, q);
             str_add(&e[k].to, str_cstr(&f->mutex_holder));
-            norm_path(q, &e[k].from_key);
-            norm_path(str_cstr(&f->mutex_holder), &e[k].to_key);
+            map_norm_path(q, &e[k].from_key);
+            map_norm_path(str_cstr(&f->mutex_holder), &e[k].to_key);
             e[k].col = c;
             k++;
         }
@@ -1413,7 +1184,7 @@ static int lists_back(const PorcFile_t *f, const MapRepo_t *me)
 
     for (p = str_znext(&f->peer_path, NULL); (p != NULL) && !found;
          p = str_znext(&f->peer_path, p)) {
-        norm_path(p, &k);
+        map_norm_path(p, &k);
         found = str_eq(&k, str_cstr(&me->top_key)) || str_eq(&k, str_cstr(&me->key));
     }
     str_free(&k);
@@ -1603,35 +1374,6 @@ static RemoteFile_t *remote_files(const Map_t *m, const Col_t *cols,
  * main
  * ------------------------------------------------------------------------ */
 
-/* git-shared accanto a questo eseguibile, se c'e'; altrimenti dal PATH. */
-static void core_exe(Str_t *exe)
-{
-    Str_t self = STR_INIT;
-    FILE *f;
-    size_t i;
-    size_t cut = 0U;
-
-    str_reset(exe);
-    if (sys_self_exe(&self) == GS_OK) {
-        for (i = 0U; i < self.len; i++) {
-            if ((self.buf[i] == '/') || (self.buf[i] == '\\')) {
-                cut = i + 1U;
-            }
-        }
-        str_addn(exe, self.buf, cut);
-        str_add(exe, "git-shared" EXE_SUFFIX);
-        f = (cut > 0U) ? sys_fopen(str_cstr(exe), "rb") : NULL;
-        if (f != NULL) {
-            (void)fclose(f);
-        } else {
-            str_reset(exe);
-        }
-    }
-    if (exe->len == 0U) {
-        str_add(exe, "git-shared"); /* dal PATH */
-    }
-    str_free(&self);
-}
 
 /* La pagina di aiuto nella lingua di shared.lang (come il core, D-088). */
 static void print_help(void)
@@ -1729,7 +1471,7 @@ int main(int argc, char **argv)
         goto exit;
     }
 
-    core_exe(&exe);
+    map_core_exe(&exe);
     if (map_explore(&m, str_cstr(&exe), scope != SCOPE_REMOTE, &code) != GS_OK) {
         /* status ha gia' detto perche' (fuori da una repo, ...) */
         rc = (code >= GS_EXIT_FATAL) ? code : GS_EXIT_FATAL;

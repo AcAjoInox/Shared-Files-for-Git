@@ -1,0 +1,82 @@
+GIT-SHARED-LIVE(1)
+
+NAME
+    git shared live - follow the repositories that share files, as things happen
+
+SYNOPSIS
+    git shared live --porcelain [--timeout <seconds>]
+
+DESCRIPTION
+    Stays on and follows the repositories on this machine that share
+    files with this one, the same group that 'git shared maps' shows:
+    who holds the mutex of each file and who waits, who publishes, who
+    updates, who joins or leaves. Meant for AI agents that work on
+    shared files, each in its own repository, and for whoever watches
+    them.
+
+    At the start it reads 'git shared status --porcelain --no-receive'
+    in each repository. Then, every 100 ms, it looks at files only: the
+    register of events of each repository (.git/shared/events, written
+    by the commands of git shared), .gitshared and .git/config, and the
+    file of each mutex. When one of them changes it runs status again,
+    only in the repositories concerned and at most once every 300 ms
+    each. When nothing changes it starts no process.
+
+    live changes nothing: it does not write in the repositories, does
+    not receive the announced versions and never uses the network. It
+    ends with Ctrl-C, or after --timeout.
+
+    live is a separate program, git-shared-live, installed next to
+    git-shared: git shared runs it for 'git shared live'. For now only
+    the --porcelain output is there; the page in the browser comes
+    later.
+
+OUTPUT
+    The first line is "# live 1", the version of the format. Then one
+    line for each thing live sees, numbered from 1, with the time in
+    milliseconds since 1970:
+
+        <n> <ms> repo <k> <path>
+            A repository of the group, with its number k in the other
+            lines.
+        <n> <ms> file <id> <name>
+            A shared file of the group.
+        <n> <ms> link <id> <k> <state> <version> <mutex> <notice>
+            The file in repository k: its state as status says it
+            (aligned, to-apply, ...), its latest version ("-" if none),
+            the mutex: "holder:<expiry>" (seconds since 1970) if the
+            repository holds it, "queue:<place>" if it waits, "-"
+            otherwise; and "announced" if a peer announced a version
+            that the repository has not received yet, "-" otherwise. A
+            new line every time one of them changes; "none - - -" when
+            the repository no longer shares the file.
+        <n> <ms> event <k> <event> <id> <actor> [<fields>]
+            A line of the register of repository k, with its own time:
+            lock, renew, queue <place>, withdraw, pass <repository>,
+            unlock, publish <version>, update <version> <mode> (ff,
+            merge, conflict, ours, theirs), link, unlink. The actor is
+            the GIT_SHARED_ACTOR of the command, "-" if it was not set.
+
+    After what was there at the start comes "# ready"; from there on,
+    only changes. Lines with other words may be added: skip them.
+
+OPTIONS
+    --porcelain
+        The lines above on standard output.
+
+    --timeout <seconds>
+        Stop after that many seconds, with exit status 0.
+
+ENVIRONMENT
+    GIT_SHARED_ACTOR
+        Set it for the commands of each agent (for example to the name
+        of the agent): the register of events writes it, and live shows
+        it.
+
+EXIT STATUS
+    0 at the end, 1 without --porcelain, 128 if this repository cannot
+    be read, 129 on wrong usage.
+
+SEE ALSO
+    git shared maps --help, git shared status --help,
+    git shared lock --help

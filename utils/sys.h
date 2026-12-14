@@ -99,6 +99,16 @@ int sys_remove(const char *path);
  * (0 se la data e' nel futuro). 0 = riuscito; -1 se il file non c'e'. */
 int sys_file_age(const char *path, unsigned long *secs);
 
+/* Impronta di un file per accorgersi che e' cambiato senza leggerlo:
+ * dimensione e data di scrittura (la piu' fine che il sistema da').
+ * 0 = riuscito; -1 se il file non c'e' (*size e *mtime a 0). */
+typedef struct {
+    unsigned long long size;
+    unsigned long long mtime;
+} SysStamp_t;
+
+int sys_file_stamp(const char *path, SysStamp_t *st);
+
 /* 1 se il path esiste ed e' una cartella. */
 int sys_is_dir(const char *path);
 

@@ -58,6 +58,7 @@ COMANDI
     comandi propri: 'git shared <nome>' lancia git-shared-<nome> dal
     PATH, come fa git con git-<nome>.
     maps       mostra le repository che condividono file con questa
+    live       segue quelle repository mentre le cose accadono
 
     Ogni comando ha la sua pagina:
         git shared <comando> --help

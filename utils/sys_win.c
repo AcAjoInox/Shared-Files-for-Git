@@ -341,6 +341,24 @@ int sys_file_age(const char *path, unsigned long *secs)
     return rc;
 }
 
+int sys_file_stamp(const char *path, SysStamp_t *st)
+{
+    wchar_t *wpath = win_utf8_to_wide(path);
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    int rc = -1;
+
+    st->size = 0ULL;
+    st->mtime = 0ULL;
+    if (GetFileAttributesExW(wpath, GetFileExInfoStandard, &fa)) {
+        st->size = ((unsigned long long)fa.nFileSizeHigh << 32) | fa.nFileSizeLow;
+        st->mtime = ((unsigned long long)fa.ftLastWriteTime.dwHighDateTime << 32) |
+                    fa.ftLastWriteTime.dwLowDateTime;
+        rc = 0;
+    }
+    free(wpath);
+    return rc;
+}
+
 int sys_make_executable(const char *path)
 {
     (void)path; /* Git for Windows lancia gli hook con la propria sh */

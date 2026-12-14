@@ -58,6 +58,7 @@ COMMANDS
     their own: 'git shared <name>' runs git-shared-<name> from the PATH,
     as git does with git-<name>.
     maps       show the repositories that share files with this one
+    live       follow those repositories as things happen
 
     Each command has its own page:
         git shared <command> --help

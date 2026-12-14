@@ -225,6 +225,22 @@ int sys_file_age(const char *path, unsigned long *secs)
     return rc;
 }
 
+int sys_file_stamp(const char *path, SysStamp_t *st)
+{
+    struct stat s;
+    int rc = -1;
+
+    st->size = 0ULL;
+    st->mtime = 0ULL;
+    if (stat(path, &s) == 0) {
+        st->size = (unsigned long long)s.st_size;
+        st->mtime = ((unsigned long long)s.st_mtim.tv_sec * 1000000000ULL) +
+                    (unsigned long long)s.st_mtim.tv_nsec;
+        rc = 0;
+    }
+    return rc;
+}
+
 int sys_make_executable(const char *path)
 {
     struct stat st;

@@ -2,7 +2,8 @@
 #
 #   make            compila build/git-shared (build/git-shared.exe su Windows)
 #                   e build/git-shared-maps, il programma a parte di
-#                   "git shared maps" (D-123)
+#                   "git shared maps" (D-123), e build/git-shared-live,
+#                   quello di "git shared live" (D-149)
 #   make test       compila ed esegue i test in test/ (serve sh: Git Bash),
 #                   JOBS alla volta: di default meta' dei processori,
 #                   make test JOBS=1 per uno alla volta
@@ -27,6 +28,7 @@
 #
 # Strati sopra il core (D-124): maps/ e' git-shared-maps, un eseguibile a
 # parte che usa utils/ e non src/; "git shared maps" lo lancia dal PATH.
+# live/ e' git-shared-live, con la visita del gruppo di maps (maps/group.c).
 #
 # PREFIX di default: ~/bin su Linux, %USERPROFILE%\bin su Windows.
 # Su Windows serve MinGW-w64 GCC. make funziona da Git Bash, PowerShell e cmd.
@@ -97,9 +99,20 @@ MAPS_OBJ := $(addprefix $(MAPS_DIR)/,$(notdir $(patsubst %.c,%.o,$(wildcard maps
 MAPS_BIN := $(BUILD)/git-shared-maps$(EXE)
 MAPS_CPPFLAGS := -Imaps -Iutils $(filter -D%,$(CPPFLAGS))
 
+# git-shared-live (D-149): live/*.c, la visita del gruppo e la lettura
+# della porcelain di maps/, i moduli di utils/; oggetti in build/live/.
+LIVE_DIR := $(BUILD)/live
+LIVE_TXT := help/live.txt help/it/live.txt
+LIVE_HELP_C := $(LIVE_DIR)/help_text.c
+LIVE_OBJ := $(addprefix $(LIVE_DIR)/,$(notdir $(patsubst %.c,%.o,$(wildcard live/*.c)))) \
+            $(LIVE_DIR)/help_text.o
+LIVE_MAPS_OBJ := $(MAPS_DIR)/group.o $(MAPS_DIR)/porc.o $(MAPS_DIR)/vec.o
+LIVE_BIN := $(BUILD)/git-shared-live$(EXE)
+LIVE_CPPFLAGS := -Ilive -Imaps -Iutils $(filter -D%,$(CPPFLAGS))
+
 # Pagine di aiuto (D-087): help/*.txt -> build/help_text.c, generato.
 # Quelle degli strati restano fuori dal core.
-HELP_TXT := $(filter-out $(MAPS_TXT),$(sort $(wildcard help/*.txt)) $(sort $(wildcard help/it/*.txt)))
+HELP_TXT := $(filter-out $(MAPS_TXT) $(LIVE_TXT),$(sort $(wildcard help/*.txt)) $(sort $(wildcard help/it/*.txt)))
 EMBED    := $(BUILD)/embed$(EXE)
 HELP_C   := $(BUILD)/help_text.c
 OBJ      += $(BUILD)/help_text.o
@@ -113,13 +126,16 @@ DOC_MAN  := $(BUILD)/doc-$(DOC_LANG)/git-shared.1
 DOC_MAPS_SRC  := $(if $(filter it,$(DOC_LANG)),help/it/maps.txt,help/maps.txt)
 DOC_MAPS_HTML := $(BUILD)/doc-$(DOC_LANG)/git-shared-maps.html
 DOC_MAPS_MAN  := $(BUILD)/doc-$(DOC_LANG)/git-shared-maps.1
+DOC_LIVE_SRC  := $(if $(filter it,$(DOC_LANG)),help/it/live.txt,help/live.txt)
+DOC_LIVE_HTML := $(BUILD)/doc-$(DOC_LANG)/git-shared-live.html
+DOC_LIVE_MAN  := $(BUILD)/doc-$(DOC_LANG)/git-shared-live.1
 ifeq ($(OS),Windows_NT)
 HTML_DIR := $(shell git --html-path)
 else
 MANDIR   ?= $(HOME)/.local/share/man/man1
 endif
 
-all: $(BIN) $(MAPS_BIN)
+all: $(BIN) $(MAPS_BIN) $(LIVE_BIN)
 
 $(BIN): $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
@@ -139,6 +155,21 @@ $(MAPS_HELP_C): $(MAPS_TXT) $(EMBED) | $(MAPS_DIR)
 $(MAPS_DIR)/help_text.o: $(MAPS_HELP_C)
 	$(CC) $(MAPS_CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
+$(LIVE_BIN): $(LIVE_OBJ) $(LIVE_MAPS_OBJ) $(UTIL_OBJ)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+$(LIVE_DIR)/%.o: live/%.c | $(LIVE_DIR)
+	$(CC) $(LIVE_CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+$(LIVE_DIR): | $(BUILD)
+	$(call MKDIR,$@)
+
+$(LIVE_HELP_C): $(LIVE_TXT) $(EMBED) | $(LIVE_DIR)
+	$(call RUN,$(EMBED)) -c $@ $(LIVE_TXT)
+
+$(LIVE_DIR)/help_text.o: $(LIVE_HELP_C)
+	$(CC) $(LIVE_CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
 
@@ -155,7 +186,7 @@ $(HELP_C): $(HELP_TXT) $(EMBED)
 $(BUILD)/help_text.o: $(HELP_C)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-doc: $(DOC_HTML) $(DOC_MAN) $(DOC_MAPS_HTML) $(DOC_MAPS_MAN)
+doc: $(DOC_HTML) $(DOC_MAN) $(DOC_MAPS_HTML) $(DOC_MAPS_MAN) $(DOC_LIVE_HTML) $(DOC_LIVE_MAN)
 
 $(BUILD)/doc-$(DOC_LANG):
 	$(call MKDIR,$@)
@@ -172,10 +203,17 @@ $(DOC_MAPS_HTML): $(DOC_MAPS_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
 $(DOC_MAPS_MAN): $(DOC_MAPS_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
 	$(call RUN,$(EMBED)) -man $@ $<
 
+$(DOC_LIVE_HTML): $(DOC_LIVE_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
+	$(call RUN,$(EMBED)) -html $@ $<
+
+$(DOC_LIVE_MAN): $(DOC_LIVE_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
+	$(call RUN,$(EMBED)) -man $@ $<
+
 -include $(OBJ:.o=.d)
 -include $(MAPS_OBJ:.o=.d)
+-include $(LIVE_OBJ:.o=.d)
 
-test: $(BIN) $(MAPS_BIN)
+test: $(BIN) $(MAPS_BIN) $(LIVE_BIN)
 ifdef CMD_SHELL
 	@echo make test richiede sh: lanciarlo da Git Bash
 	@exit 1
@@ -183,7 +221,7 @@ else
 	sh test/run.sh $(T)
 endif
 
-test-uso: $(BIN) $(MAPS_BIN)
+test-uso: $(BIN) $(MAPS_BIN) $(LIVE_BIN)
 ifdef CMD_SHELL
 	@echo make test-uso richiede sh: lanciarlo da Git Bash
 	@exit 1
@@ -191,18 +229,21 @@ else
 	sh test/uso/run.sh
 endif
 
-install: $(BIN) $(MAPS_BIN) doc
+install: $(BIN) $(MAPS_BIN) $(LIVE_BIN) doc
 	$(call MKDIR,$(PREFIX))
 	$(call CP,$(BIN),$(PREFIX)/git-shared$(EXE))
 	$(call CP,$(MAPS_BIN),$(PREFIX)/git-shared-maps$(EXE))
+	$(call CP,$(LIVE_BIN),$(PREFIX)/git-shared-live$(EXE))
 	@echo installato in $(PREFIX)
 ifeq ($(OS),Windows_NT)
 	@$(call TRYCP,$(DOC_HTML),$(HTML_DIR)/git-shared.html,per git shared --help copiare $(DOC_HTML) in $(HTML_DIR) - servono i permessi di amministratore)
 	@$(call TRYCP,$(DOC_MAPS_HTML),$(HTML_DIR)/git-shared-maps.html,per git shared-maps --help copiare $(DOC_MAPS_HTML) in $(HTML_DIR))
+	@$(call TRYCP,$(DOC_LIVE_HTML),$(HTML_DIR)/git-shared-live.html,per git shared-live --help copiare $(DOC_LIVE_HTML) in $(HTML_DIR))
 else
 	$(call MKDIR,$(MANDIR))
 	$(call CP,$(DOC_MAN),$(MANDIR)/git-shared.1)
 	$(call CP,$(DOC_MAPS_MAN),$(MANDIR)/git-shared-maps.1)
+	$(call CP,$(DOC_LIVE_MAN),$(MANDIR)/git-shared-live.1)
 endif
 
 clean:

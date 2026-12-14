@@ -1,0 +1,83 @@
+GIT-SHARED-LIVE(1)
+
+NOME
+    git shared live - segue le repository che condividono file, mentre le cose accadono
+
+SINTASSI
+    git shared live --porcelain [--timeout <secondi>]
+
+DESCRIZIONE
+    Resta acceso e segue le repository su questa macchina che
+    condividono file con questa, lo stesso gruppo che mostra 'git shared
+    maps': chi tiene il mutex di ogni file e chi aspetta, chi pubblica,
+    chi si aggiorna, chi entra o esce. Pensato per gli agenti di IA che
+    lavorano su file shared, ognuno nella sua repository, e per chi li
+    guarda.
+
+    All'avvio legge 'git shared status --porcelain --no-receive' in ogni
+    repository. Poi, ogni 100 ms, guarda solo dei file: il registro
+    degli eventi di ogni repository (.git/shared/events, scritto dai
+    comandi di git shared), .gitshared e .git/config, e il file di ogni
+    mutex. Quando uno cambia rilancia status, solo nelle repository
+    interessate e al piu' una volta ogni 300 ms ciascuna. Se non cambia
+    niente non lancia processi.
+
+    live non cambia niente: non scrive nelle repository, non riceve le
+    versioni annunciate e non usa mai la rete. Finisce con Ctrl-C, o
+    dopo --timeout.
+
+    live e' un programma a parte, git-shared-live, installato accanto a
+    git-shared: git shared lo lancia per 'git shared live'. Per ora c'e'
+    solo l'uscita --porcelain; la pagina nel browser arriva dopo.
+
+USCITA
+    La prima riga e' "# live 1", la versione del formato. Poi una riga
+    per ogni cosa che live vede, numerata da 1, con l'ora in
+    millisecondi dal 1970:
+
+        <n> <ms> repo <k> <path>
+            Una repository del gruppo, con il suo numero k nelle altre
+            righe.
+        <n> <ms> file <id> <nome>
+            Un file shared del gruppo.
+        <n> <ms> link <id> <k> <stato> <versione> <mutex> <avviso>
+            Il file nella repository k: lo stato come lo dice status
+            (aligned, to-apply, ...), l'ultima versione ("-" se non ce
+            n'e'), il mutex: "holder:<scadenza>" (secondi dal 1970) se
+            la repository lo tiene, "queue:<posto>" se aspetta, "-"
+            altrimenti; e "announced" se un peer ha annunciato una
+            versione che la repository non ha ancora ricevuto, "-"
+            altrimenti. Una riga nuova ogni volta che uno di questi
+            cambia; "none - - -" quando la repository non condivide
+            piu' il file.
+        <n> <ms> event <k> <evento> <id> <attore> [<campi>]
+            Una riga del registro della repository k, con la sua ora:
+            lock, renew, queue <posto>, withdraw, pass <repository>,
+            unlock, publish <versione>, update <versione> <modo> (ff,
+            merge, conflict, ours, theirs), link, unlink. L'attore e'
+            GIT_SHARED_ACTOR del comando, "-" se non c'era.
+
+    Dopo quello che c'era all'avvio viene "# ready"; da li' in poi,
+    solo i cambiamenti. Possono arrivare righe con altre parole: vanno
+    saltate.
+
+OPZIONI
+    --porcelain
+        Le righe qui sopra sullo standard output.
+
+    --timeout <secondi>
+        Si ferma dopo quei secondi, con codice d'uscita 0.
+
+AMBIENTE
+    GIT_SHARED_ACTOR
+        Da impostare per i comandi di ogni agente (per esempio con il
+        nome dell'agente): il registro degli eventi lo scrive, e live lo
+        mostra.
+
+CODICE D'USCITA
+    0 alla fine, 1 senza --porcelain, 128 se questa repository non si
+    legge, 129 per un uso sbagliato.
+
+VEDI ANCHE
+    git shared maps --help, git shared status --help,
+    git shared lock --help
