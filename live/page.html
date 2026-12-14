@@ -809,7 +809,7 @@ function renderHud(cycles) {
     }
     if (m.queue.length) {
       h += '<div class="q"><span class="dim">waiting:</span>'
-         + m.queue.map((q, i) => `<span class="chip">${i + 1} ${esc(repos[q.r].name)} <i>${fmt(now - q.at)}</i></span>`).join('') + '</div>';
+         + m.queue.map((q, i) => `<span class="chip">${i + 1} ${esc(repos[q.r].name)}${q.at === null ? '' : ` <i>${fmt(now - q.at)}</i>`}</span>`).join('') + '</div>';
     }
     if (ma.holder >= 0) h += `<div class="sub warn">${repos[ma.holder].name} is changing it too (other mutex folder)</div>`;
     h += '</div>';
@@ -958,7 +958,7 @@ const LV = {
   info: new Map(),      /* 'ri,f' -> { state, tip, mx, behind } */
   queueAt: new Map(),   /* 'ri,f' -> when it was first seen in the queue */
   tip: [], pubTip: [],
-  ok: false, err: '',
+  ok: false, err: '', loading: false,
 };
 
 /* text written by other repositories goes into HTML only escaped */
@@ -1019,7 +1019,9 @@ function rebuildMutex(f) {
     if (inf.mx.startsWith('holder:')) {
       m.holder = L.r; m.expires = Number(inf.mx.slice(7)) || 0;
     } else if (inf.mx.startsWith('queue:')) {
-      if (!LV.queueAt.has(key)) LV.queueAt.set(key, now);
+      /* waiting since: known only for what the page saw happen, not for
+       * the queue it found when it opened */
+      if (!LV.queueAt.has(key)) LV.queueAt.set(key, LV.loading ? null : now);
       m.queue.push({ r: L.r, at: LV.queueAt.get(key), pos: Number(inf.mx.slice(6)) || 0 });
       continue;
     }
@@ -1032,14 +1034,16 @@ function rebuildMutex(f) {
     r.agent.wants = FILES.map((F) => F.id).filter((g) => mutex[g].queue.some((q) => q.r === r.i));
   }
   /* the version on the hexagon: the last one published, if a repository
-   * has it; otherwise the one most repositories have */
+   * has it; otherwise the one most repositories have, counting first the
+   * repositories that are not behind (a page opened later has not seen
+   * the publish, and those behind may be the most) */
   const count = new Map();
-  let best = '', bn = 0;
+  let best = '', bn = -1;
   for (const L of links) {
     const inf = L.f === f ? LV.info.get(L.r + ',' + f) : null;
     if (!inf || inf.tip === '-') continue;
-    if (inf.tip === LV.pubTip[f]) { best = inf.tip; bn = Infinity; break; }
-    const c = (count.get(inf.tip) || 0) + 1;
+    if (inf.tip === LV.pubTip[f]) { best = inf.tip; break; }
+    const c = (count.get(inf.tip) || 0) + (inf.behind ? 1 : 1000);
     count.set(inf.tip, c);
     if (c > bn) { best = inf.tip; bn = c; }
   }
@@ -1136,13 +1140,16 @@ async function api(path) {
 async function loadState() {
   const j = await api('/state');
   liveReset();
+  LV.loading = true;
   LV.skew = j.now / 1000 - Date.now() / 1000;
   now = j.now / 1000;
   for (const l of j.lines) applyLine(l, j.now);
   LV.n = j.n;
+  LV.loading = false;
   LV.ok = true; LV.err = '';
   for (let k = 0; k < 200; k++) stepLayout();
   addLog('sys', `${repos.length} repositories share ${FILES.length} file${FILES.length === 1 ? '' : 's'}`);
+  renderHud(findCycles());
 }
 
 async function pollLoop() {
@@ -1155,9 +1162,12 @@ async function pollLoop() {
       for (const l of j.lines) applyFull(l);
       LV.n = j.n;
       LV.ok = true; LV.err = '';
+      /* the panel follows the data at once, not at the next frame */
+      if (j.lines.length) renderHud(findCycles());
     } catch (e) {
       if (LV.ok) addLog('warn', 'git shared live does not answer: trying again');
       LV.ok = false;
+      renderHud(findCycles());
       if (LV.err !== 'forbidden') LV.err = 'no answer from git shared live';
       await new Promise((res) => setTimeout(res, LV.err === 'forbidden' ? 5000 : 1500));
     }

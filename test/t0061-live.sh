@@ -184,6 +184,23 @@ git shared unlink -c p.h >/dev/null
 wait_line "unlink: l'evento" "event 4 unlink $IDP -"
 wait_line "unlink: il legame sparisce" "link $IDP 4 none - - -"
 
+# --- eventi di repo diverse: in ordine di ora ------------------------------------------
+# B prima, con l'ora piu' vecchia, poi A: nello stesso giro A (letta per
+# prima) uscirebbe prima di B se live non ordinasse; in due giri l'ordine e'
+# giusto comunque, quindi il controllo non fallisce per caso.
+next_n() {
+	echo $(( $(tail -n 1 "$TRASH/$1/.git/shared/events" | cut -d' ' -f1) + 1 ))
+}
+NB=$(next_n B)
+NA=$(next_n A)
+printf '%s 1000000000001 renew %s order-b\n' "$NB" "$IDP" >>"$TRASH/B/.git/shared/events"
+printf '%s 1000000000002 renew %s order-a\n' "$NA" "$IDP" >>"$TRASH/A/.git/shared/events"
+wait_line "ordine: l'evento di B" "event $KB renew $IDP order-b"
+wait_line "ordine: l'evento di A" "event $KA renew $IDP order-a"
+LB=$(grep -n " event $KB renew $IDP order-b\$" "$LIVE_OUT" | cut -d: -f1)
+LA=$(grep -n " event $KA renew $IDP order-a\$" "$LIVE_OUT" | cut -d: -f1)
+expect_ok "ordine: B, piu' vecchio, prima di A" test "$LB" -lt "$LA"
+
 # --- fine ----------------------------------------------------------------------------
 live_stop
 expect_eq "righe numerate senza buchi" \

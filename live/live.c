@@ -93,6 +93,12 @@ typedef struct {
     Str_t said;
 } LiveLink_t;
 
+/* Un evento letto in questo giro, detto dopo quelli piu' vecchi. */
+typedef struct {
+    unsigned long long ms;
+    Str_t text;              /* "event <k> <resto>" */
+} LiveEvent_t;
+
 typedef struct {
     Map_t m;
     LiveRepo_t *r;           /* stesso indice di m.v */
@@ -106,6 +112,9 @@ typedef struct {
     Str_t exe;
     int porcelain;           /* righe su stdout */
     Str_t keep[LIVE_KEEP];   /* le ultime righe, keep[n % LIVE_KEEP] */
+    LiveEvent_t *ev;         /* eventi del giro, in attesa di essere detti */
+    size_t nev;
+    size_t evcap;
 } Live_t;
 
 /* ------------------------------------------------------------------------
@@ -279,10 +288,51 @@ static void mark_file(Live_t *lv, const char *id, unsigned long long now)
     }
 }
 
+/* Un evento da dire alla fine del giro. */
+static void event_add(Live_t *lv, unsigned long long ms, unsigned long long k,
+                      const char *rest)
+{
+    if (lv->nev == lv->evcap) {
+        lv->evcap = (lv->evcap == 0U) ? 16U : (lv->evcap * 2U);
+        lv->ev = xrealloc(lv->ev, lv->evcap * sizeof *lv->ev);
+    }
+    lv->ev[lv->nev].ms = ms;
+    lv->ev[lv->nev].text = (Str_t)STR_INIT;
+    str_addf(&lv->ev[lv->nev].text, "event %llu %s", k, rest);
+    lv->nev++;
+}
+
 /*
- * Le righe di un registro (events.1 poi events) con numero > seq: dette
- * (say != 0) e seguite da uno status dove serve. Ritorna il numero piu'
- * alto letto. Righe fuori forma: saltate (D-107).
+ * Gli eventi del giro, in ordine di ora. Le repo si leggono una dopo
+ * l'altra: senza ordinare, "D passa il turno ad A" uscirebbe dopo "A
+ * prende il turno" se A viene prima nella mappa. Un evento scritto dopo la
+ * lettura finisce nel giro dopo, con un'ora piu' tarda. Ordinamento per
+ * inserzione, stabile: a parita' di ora resta l'ordine del registro.
+ */
+static void events_flush(Live_t *lv)
+{
+    size_t i;
+    size_t j;
+    LiveEvent_t e;
+
+    for (i = 1U; i < lv->nev; i++) {
+        e = lv->ev[i];
+        for (j = i; (j > 0U) && (lv->ev[j - 1U].ms > e.ms); j--) {
+            lv->ev[j] = lv->ev[j - 1U];
+        }
+        lv->ev[j] = e;
+    }
+    for (i = 0U; i < lv->nev; i++) {
+        say(lv, lv->ev[i].ms, "%s", str_cstr(&lv->ev[i].text));
+        str_free(&lv->ev[i].text);
+    }
+    lv->nev = 0U;
+}
+
+/*
+ * Le righe di un registro (events.1 poi events) con numero > seq: in fila
+ * per la fine del giro (speak != 0) e seguite da uno status dove serve.
+ * Ritorna il numero piu' alto letto. Righe fuori forma: saltate (D-107).
  */
 static unsigned long long events_scan(Live_t *lv, size_t i, const Str_t *text,
                                       unsigned long long seq, int speak,
@@ -326,7 +376,7 @@ static unsigned long long events_scan(Live_t *lv, size_t i, const Str_t *text,
         if (!speak) {
             continue; /* la storia di prima dell'avvio */
         }
-        say(lv, ms, "event %llu %s", lv->r[i].out, str_cstr(&safe));
+        event_add(lv, ms, lv->r[i].out, str_cstr(&safe));
         mark(lv, i, now);
         /* Una versione nuova o un ingresso: cambia lo stato dei peer, che
          * nel loro registro non scrivono niente. */
@@ -802,6 +852,10 @@ static void live_free(Live_t *lv)
         str_free(&lv->l[i].said);
     }
     free(lv->l);
+    for (i = 0U; i < lv->nev; i++) {
+        str_free(&lv->ev[i].text);
+    }
+    free(lv->ev);
     free(lv->r);
     map_free(&lv->m);
     str_free(&lv->exe);
@@ -851,6 +905,7 @@ static void watch(Live_t *lv, unsigned long long now)
             config_check(lv, i, now);
         }
     }
+    events_flush(lv);
     mutex_check(lv, now);
     refresh(lv, now);
 }
