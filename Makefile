@@ -104,11 +104,20 @@ MAPS_CPPFLAGS := -Imaps -Iutils $(filter -D%,$(CPPFLAGS))
 LIVE_DIR := $(BUILD)/live
 LIVE_TXT := help/live.txt help/it/live.txt
 LIVE_HELP_C := $(LIVE_DIR)/help_text.c
-LIVE_OBJ := $(addprefix $(LIVE_DIR)/,$(notdir $(patsubst %.c,%.o,$(wildcard live/*.c)))) \
-            $(LIVE_DIR)/help_text.o
+# Socket per piattaforma (net_win.c, net_posix.c), come in src/ e utils/;
+# la pagina (live/page.html) incorporata da tools/embed.c. Winsock solo
+# per live: il core non usa la rete.
+LIVE_ALL_C := $(wildcard live/*.c)
+LIVE_C   := $(filter-out %_win.c %_posix.c,$(LIVE_ALL_C)) $(filter %_$(PLAT).c,$(LIVE_ALL_C))
+LIVE_PAGE_C := $(LIVE_DIR)/page.c
+LIVE_OBJ := $(addprefix $(LIVE_DIR)/,$(notdir $(patsubst %.c,%.o,$(LIVE_C)))) \
+            $(LIVE_DIR)/help_text.o $(LIVE_DIR)/page.o
 LIVE_MAPS_OBJ := $(MAPS_DIR)/group.o $(MAPS_DIR)/porc.o $(MAPS_DIR)/vec.o
 LIVE_BIN := $(BUILD)/git-shared-live$(EXE)
 LIVE_CPPFLAGS := -Ilive -Imaps -Iutils $(filter -D%,$(CPPFLAGS))
+ifeq ($(OS),Windows_NT)
+LIVE_LDLIBS := -lws2_32
+endif
 
 # Pagine di aiuto (D-087): help/*.txt -> build/help_text.c, generato.
 # Quelle degli strati restano fuori dal core.
@@ -156,7 +165,7 @@ $(MAPS_DIR)/help_text.o: $(MAPS_HELP_C)
 	$(CC) $(MAPS_CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 $(LIVE_BIN): $(LIVE_OBJ) $(LIVE_MAPS_OBJ) $(UTIL_OBJ)
-	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS) $(LIVE_LDLIBS)
 
 $(LIVE_DIR)/%.o: live/%.c | $(LIVE_DIR)
 	$(CC) $(LIVE_CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
@@ -168,6 +177,12 @@ $(LIVE_HELP_C): $(LIVE_TXT) $(EMBED) | $(LIVE_DIR)
 	$(call RUN,$(EMBED)) -c $@ $(LIVE_TXT)
 
 $(LIVE_DIR)/help_text.o: $(LIVE_HELP_C)
+	$(CC) $(LIVE_CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+$(LIVE_PAGE_C): live/page.html $(EMBED) | $(LIVE_DIR)
+	$(call RUN,$(EMBED)) -page $@ live_page live/page.html
+
+$(LIVE_DIR)/page.o: $(LIVE_PAGE_C)
 	$(CC) $(LIVE_CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/%.o: %.c | $(BUILD)
@@ -253,11 +268,13 @@ clean:
 # dal working tree, quindi uguale per chiunque lo rifaccia. git archive in
 # build/win-release/<tag>, make li', strip; poi due controlli prima della
 # copia: nessuna DLL fuori da System32 (libgcc, libwinpthread...) e
-# "git-shared help" che risponde. Lo stesso per git-shared-maps.exe, se il
-# tag lo ha (D-123). Dopo: aggiornare la versione nei README.
+# "git-shared help" che risponde. Lo stesso per git-shared-maps.exe e
+# git-shared-live.exe, se il tag li ha (D-123, D-149). Dopo: aggiornare la
+# versione nei README.
 TAG ?=
 DIST_EXE := dist/windows/git-shared.exe
 DIST_MAPS := dist/windows/git-shared-maps.exe
+DIST_LIVE := dist/windows/git-shared-live.exe
 
 win-release:
 ifneq ($(OS),Windows_NT)
@@ -280,8 +297,10 @@ else
 	exe="$$dir/build/git-shared.exe"; \
 	maps="$$dir/build/git-shared-maps.exe"; \
 	[ -f "$$maps" ] || maps=""; \
+	live="$$dir/build/git-shared-live.exe"; \
+	[ -f "$$live" ] || live=""; \
 	sys=$$(cygpath -u "$$SYSTEMROOT")/System32; \
-	for e in "$$exe" $$maps; do \
+	for e in "$$exe" $$maps $$live; do \
 		strip "$$e"; \
 		for dll in $$(objdump -p "$$e" | sed -n 's/^[[:space:]]*DLL Name: //p'); do \
 			[ -f "$$sys/$$dll" ] || \
@@ -292,12 +311,18 @@ else
 		{ echo "win-release: $$exe help non risponde"; exit 1; }; \
 	[ -z "$$maps" ] || "$$maps" -h >/dev/null || \
 		{ echo "win-release: $$maps -h non risponde"; exit 1; }; \
+	[ -z "$$live" ] || "$$live" -h >/dev/null || \
+		{ echo "win-release: $$live -h non risponde"; exit 1; }; \
 	mkdir -p "$(dir $(DIST_EXE))"; \
 	cp "$$exe" "$(DIST_EXE)"; \
 	echo "win-release: $(DIST_EXE) da $$tag ($$(wc -c <"$(DIST_EXE)") byte)"; \
 	if [ -n "$$maps" ]; then \
 		cp "$$maps" "$(DIST_MAPS)"; \
 		echo "win-release: $(DIST_MAPS) da $$tag ($$(wc -c <"$(DIST_MAPS)") byte)"; \
+	fi; \
+	if [ -n "$$live" ]; then \
+		cp "$$live" "$(DIST_LIVE)"; \
+		echo "win-release: $(DIST_LIVE) da $$tag ($$(wc -c <"$(DIST_LIVE)") byte)"; \
 	fi
 endif
 

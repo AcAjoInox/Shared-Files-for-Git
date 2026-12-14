@@ -1,5 +1,6 @@
 #!/bin/sh
 # t0061-live.sh - git shared live --porcelain (REQ-F-045, D-149, fase F2).
+# Il server e la pagina: t0062-live-http.sh.
 #
 # live resta acceso: parte in background, le repo cambiano, le righe
 # arrivano. Ogni attesa ha un tetto (wait_line), e --timeout ferma live
@@ -79,16 +80,14 @@ live_stop() {
 cd "$TRASH" || exit 1
 run git shared live -h
 expect_rc "live -h: codice 0" 0
-expect_out "live -h: uso" "usage: git shared live --porcelain [--timeout <seconds>]"
+expect_out "live -h: uso" "usage: git shared live [--port <n>] [--no-browser] [--timeout <seconds>]"
+expect_out "live -h: uso con --porcelain" "   or: git shared live --porcelain [--timeout <seconds>]"
 run git shared live --nope
 expect_rc "opzione sconosciuta: codice 129" 129
 run git shared live --porcelain --timeout x
 expect_rc "--timeout non numerico: codice 129" 129
 run git shared live --porcelain --timeout
 expect_rc "--timeout senza valore: codice 129" 129
-run git shared live
-expect_rc "senza --porcelain: codice 1" 1
-expect_err "senza --porcelain: lo dice" "use --porcelain"
 run git shared live --porcelain --timeout 1
 expect_rc "fuori da una repo: codice 128" 128
 run git shared live --help

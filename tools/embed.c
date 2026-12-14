@@ -7,6 +7,9 @@
  *   embed -html <out.html> <file.txt> la pagina HTML che Git for Windows
  *                                    apre per "git shared --help"
  *   embed -man <out.1> <file.txt>    la man page che git apre su Linux
+ *   embed -page <out.c> <nome> <file> un file qualsiasi (la pagina di
+ *                                    git-shared-live, D-149) come array
+ *                                    di stringhe <nome>, chiuso da NULL
  *
  * Un solo sorgente per tutto (REQ-F-019). Nessuna dipendenza oltre al
  * compilatore C: gira dove gira il Makefile. Non fa parte di git-shared.
@@ -173,6 +176,45 @@ static void write_c(const char *out, int n, char **files)
     close_out(f, out);
 }
 
+/* Le parti di un testo, a fine riga, come stringhe C separate da virgole. */
+static void put_parts(FILE *f, const Text_t *t)
+{
+    size_t i;
+    size_t part = 0U;
+    size_t line_len;
+    const char *nl;
+
+    fputs("    \"", f);
+    for (i = 0U; i < t->len; i += line_len) {
+        nl = memchr(t->buf + i, '\n', t->len - i);
+        line_len = (nl != NULL) ? (size_t)(nl - (t->buf + i)) + 1U : (t->len - i);
+        if (((part + line_len) > PART_MAX) && (part > 0U)) {
+            fputs("\",\n    \"", f);
+            part = 0U;
+        }
+        for (size_t j = 0U; j < line_len; j++) {
+            put_c_char(f, (unsigned char)t->buf[i + j]);
+        }
+        part += line_len;
+    }
+    fputs("\",\n    NULL\n", f);
+}
+
+static void write_page(const char *out, const char *name, const char *in)
+{
+    Text_t t = read_text(in);
+    FILE *f = open_out(out);
+
+    fprintf(f, "/* Generato da tools/embed.c da %s: non modificare. */\n"
+               "#include <stddef.h>\n\n"
+               "extern const char *const %s[];\n"
+               "const char *const %s[] = {\n", in, name, name);
+    put_parts(f, &t);
+    fputs("};\n", f);
+    free(t.buf);
+    close_out(f, out);
+}
+
 static void write_html(const char *out, const char *in)
 {
     Text_t t = read_text(in);
@@ -233,10 +275,13 @@ int main(int argc, char **argv)
         write_html(argv[2], argv[3]);
     } else if ((argc == 4) && (strcmp(argv[1], "-man") == 0)) {
         write_man(argv[2], argv[3]);
+    } else if ((argc == 5) && (strcmp(argv[1], "-page") == 0)) {
+        write_page(argv[2], argv[3], argv[4]);
     } else {
         fputs("usage: embed -c <out.c> <file.txt>...\n"
               "   or: embed -html <out.html> <file.txt>\n"
-              "   or: embed -man <out.1> <file.txt>\n", stderr);
+              "   or: embed -man <out.1> <file.txt>\n"
+              "   or: embed -page <out.c> <name> <file>\n", stderr);
         return 129;
     }
     return 0;

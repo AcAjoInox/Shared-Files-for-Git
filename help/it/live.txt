@@ -4,6 +4,7 @@ NOME
     git shared live - segue le repository che condividono file, mentre le cose accadono
 
 SINTASSI
+    git shared live [--port <n>] [--no-browser] [--timeout <secondi>]
     git shared live --porcelain [--timeout <secondi>]
 
 DESCRIZIONE
@@ -22,16 +23,41 @@ DESCRIZIONE
     interessate e al piu' una volta ogni 300 ms ciascuna. Se non cambia
     niente non lancia processi.
 
-    live non cambia niente: non scrive nelle repository, non riceve le
-    versioni annunciate e non usa mai la rete. Finisce con Ctrl-C, o
-    dopo --timeout.
+    live non cambia niente: non scrive nelle repository e non riceve
+    le versioni annunciate. Finisce con Ctrl-C, o dopo --timeout.
 
     live e' un programma a parte, git-shared-live, installato accanto a
-    git-shared: git shared lo lancia per 'git shared live'. Per ora c'e'
-    solo l'uscita --porcelain; la pagina nel browser arriva dopo.
+    git-shared: git shared lo lancia per 'git shared live'.
+
+LA PAGINA
+    Senza --porcelain, live mostra il gruppo in una pagina nel browser:
+    ogni repository e' un cerchio, ogni file shared un esagono, e una
+    linea unisce una repository a ogni file che condivide. La linea e'
+    tratteggiata quando la repository e' indietro, spessa quando tiene
+    il mutex del file (il cerchio si ingrandisce, e un anello mostra il
+    tempo che resta); un numero sulla linea e' il posto in coda. Punti
+    e rombi corrono lungo le linee quando si pubblica una versione o il
+    mutex passa. A destra: chi tiene ogni mutex e chi aspetta, le
+    repository che si aspettano a vicenda, e cosa e' successo. La
+    pagina si spiega da sola nel riquadro HOW TO READ.
+
+    live stampa l'indirizzo, http://127.0.0.1:<porta>/?t=<token>, e lo
+    apre nel browser. La pagina la serve live stesso, un piccolo server
+    web dentro il programma:
+      - ascolta solo su 127.0.0.1: le altre macchine non lo raggiungono;
+      - ogni richiesta deve portare il token dell'indirizzo, un numero
+        casuale che cambia a ogni avvio: le altre pagine aperte nel
+        browser, e gli altri utenti della macchina, non lo leggono;
+      - risponde solo ai nomi 127.0.0.1 e localhost, e solo a GET:
+        legge, non agisce mai.
+    La pagina si aggiorna da sola; se live si ferma la pagina lo dice, e
+    si ricollega quando live torna allo stesso indirizzo. Con '?demo' al
+    posto del token la pagina mostra una simulazione, solo con dati
+    simulati.
 
 USCITA
-    La prima riga e' "# live 1", la versione del formato. Poi una riga
+    Con --porcelain la prima riga e' "# live 1", la versione del
+    formato; la pagina riceve da live le stesse righe. Poi una riga
     per ogni cosa che live vede, numerata da 1, con l'ora in
     millisecondi dal 1970:
 
@@ -62,8 +88,16 @@ USCITA
     saltate.
 
 OPZIONI
+    --port <n>
+        Ascolta sulla porta n. Senza, il sistema sceglie una porta
+        libera.
+
+    --no-browser
+        Stampa l'indirizzo e non apre il browser.
+
     --porcelain
-        Le righe qui sopra sullo standard output.
+        Niente pagina e niente server: le righe qui sopra sullo
+        standard output.
 
     --timeout <secondi>
         Si ferma dopo quei secondi, con codice d'uscita 0.
@@ -75,8 +109,8 @@ AMBIENTE
         mostra.
 
 CODICE D'USCITA
-    0 alla fine, 1 senza --porcelain, 128 se questa repository non si
-    legge, 129 per un uso sbagliato.
+    0 alla fine, 1 se la porta non si puo' usare, 128 se questa
+    repository non si legge, 129 per un uso sbagliato.
 
 VEDI ANCHE
     git shared maps --help, git shared status --help,

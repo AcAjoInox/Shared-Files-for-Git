@@ -15,8 +15,11 @@
  * una volta ogni LIVE_REFRESH_MS per repo, fino a MAPS_PARALLEL insieme.
  * Gli stati e le scadenze li calcola il core: live li confronta e basta.
  *
- * Fase F2: solo --porcelain, le righe su stdout (formato in usage_text e
- * nella pagina di aiuto). Il server HTTP e la pagina sono F3.
+ * Ogni cosa che vede e' una riga numerata (formato nella pagina di
+ * aiuto). Con --porcelain le righe vanno su stdout; altrimenti live tiene
+ * le ultime LIVE_KEEP e le serve con un server HTTP minimo su 127.0.0.1
+ * (http.h) alla pagina nel browser (live/page.html, incorporata): /state
+ * e' lo stato di adesso come righe, /events le righe dopo un numero.
  *
  * Guarda soltanto: non scrive nelle repo, non riceve (status
  * --no-receive), non usa la rete. Testo scritto da altre repo (path, nomi,
@@ -30,6 +33,7 @@
 #include "err.h"
 #include "group.h"
 #include "help_text.h"
+#include "http.h"
 #include "mem.h"
 #include "porc.h"
 #include "proc.h"
@@ -43,11 +47,19 @@
 /* Byte letti al piu' da un registro: 128 righe da GS_EVENT_LINE_MAX
  * (bounds.h del core, che live non include) per events ed events.1. */
 #define LIVE_EVENTS_READ_MAX (2U * 128U * (4096U + 512U))
+/* Righe tenute per /events: chi resta indietro di piu' rilegge /state. */
+#define LIVE_KEEP 1024U
+/* Attesa di /events senza eventi, in secondi. Per i test:
+ * GIT_SHARED_TEST_LIVE_POLL. */
+#define LIVE_POLL_S 25U
 
 static const char usage_text[] =
-    "usage: git shared live --porcelain [--timeout <seconds>]\n"
+    "usage: git shared live [--port <n>] [--no-browser] [--timeout <seconds>]\n"
+    "   or: git shared live --porcelain [--timeout <seconds>]\n"
     "\n"
-    "    --porcelain     the events on standard output, one per line\n"
+    "    --port <n>      listen on 127.0.0.1:<n> (default: a free port)\n"
+    "    --no-browser    print the address, do not open the browser\n"
+    "    --porcelain     no page: the lines on standard output\n"
     "    --timeout <seconds>  stop after that many seconds\n";
 
 /* Una repo del gruppo, oltre a quello che ne tiene la mappa. */
@@ -71,6 +83,7 @@ typedef struct {
     unsigned long expires;   /* secondi dal 1970 */
     unsigned long asked;     /* scadenza per cui si e' gia' chiesto status */
     Str_t queue;             /* forma normale, elenco compatto */
+    Str_t name;              /* come detto nella riga "file" */
 } LiveFile_t;
 
 /* Un legame repo-file e l'ultima riga detta. */
@@ -91,6 +104,8 @@ typedef struct {
     unsigned long long n;    /* ultima riga detta */
     unsigned long long nrepo; /* repo dette */
     Str_t exe;
+    int porcelain;           /* righe su stdout */
+    Str_t keep[LIVE_KEEP];   /* le ultime righe, keep[n % LIVE_KEEP] */
 } Live_t;
 
 /* ------------------------------------------------------------------------
@@ -111,7 +126,11 @@ static void say(Live_t *lv, unsigned long long ms, const char *fmt, ...)
     va_start(ap, fmt);
     str_vaddf(&line, fmt, ap);
     va_end(ap);
-    puts(str_cstr(&line));
+    if (lv->porcelain) {
+        puts(str_cstr(&line));
+    }
+    str_reset(&lv->keep[lv->n % LIVE_KEEP]);
+    str_add(&lv->keep[lv->n % LIVE_KEEP], str_cstr(&line));
     str_free(&line);
 }
 
@@ -174,7 +193,8 @@ static size_t file_get(Live_t *lv, const PorcFile_t *pf, unsigned long long ms)
         lv->nf++;
         printable((pf->name.len > 0U) ? str_cstr(&pf->name) : str_cstr(&pf->path),
                   &name);
-        say(lv, ms, "file %s %s", pf->id, (name.len > 0U) ? str_cstr(&name) : "-");
+        str_add(&lv->f[i].name, (name.len > 0U) ? str_cstr(&name) : "-");
+        say(lv, ms, "file %s %s", pf->id, str_cstr(&lv->f[i].name));
     }
     str_free(&name);
     return i;
@@ -656,6 +676,82 @@ static void refresh(Live_t *lv, unsigned long long now)
 }
 
 /* ------------------------------------------------------------------------
+ * Le risposte del server (http.h)
+ * ------------------------------------------------------------------------ */
+
+static void json_head(const Live_t *lv, Str_t *json)
+{
+    str_addf(json, "{\"n\":%llu,\"now\":%llu,", lv->n, sys_now_ms());
+}
+
+/* /state: lo stato di adesso come righe senza numero e ora, nell'ordine
+ * in cui la pagina le applica (repo, file, legami). */
+static void api_state(void *ctx, Str_t *json)
+{
+    const Live_t *lv = ctx;
+    Str_t line = STR_INIT;
+    size_t i;
+    int first = 1;
+
+    json_head(lv, json);
+    str_add(json, "\"lines\":[");
+    for (i = 0U; i < lv->m.n; i++) {
+        if (repo_live(lv, i) && (lv->r[i].out != 0ULL)) {
+            str_reset(&line);
+            str_addf(&line, "repo %llu ", lv->r[i].out);
+            str_add_printable(&line, repo_top(lv, i));
+            str_add(json, first ? "" : ",");
+            http_json_str(json, str_cstr(&line));
+            first = 0;
+        }
+    }
+    for (i = 0U; i < lv->nf; i++) {
+        str_reset(&line);
+        str_addf(&line, "file %s %s", lv->f[i].id, str_cstr(&lv->f[i].name));
+        str_add(json, first ? "" : ",");
+        http_json_str(json, str_cstr(&line));
+        first = 0;
+    }
+    for (i = 0U; i < lv->nl; i++) {
+        if ((lv->l[i].said.len == 0U) || (strncmp(str_cstr(&lv->l[i].said), "none ", 5U) == 0)) {
+            continue;
+        }
+        str_reset(&line);
+        str_addf(&line, "link %s %llu %s", lv->f[lv->l[i].fi].id,
+                 lv->r[lv->l[i].ri].out, str_cstr(&lv->l[i].said));
+        str_add(json, first ? "" : ",");
+        http_json_str(json, str_cstr(&line));
+        first = 0;
+    }
+    str_add(json, "]}");
+    str_free(&line);
+}
+
+/* /events: le righe dopo since. Se since e' piu' vecchio delle righe
+ * tenute, "reset": la pagina rilegge /state. */
+static int api_events(void *ctx, unsigned long long since, int force, Str_t *json)
+{
+    const Live_t *lv = ctx;
+    const unsigned long long oldest = (lv->n > LIVE_KEEP) ? (lv->n - LIVE_KEEP + 1ULL) : 1ULL;
+    unsigned long long k;
+    int reset = (since > lv->n) || ((since + 1ULL) < oldest);
+
+    if (!reset && (since == lv->n) && !force) {
+        return 0;
+    }
+    json_head(lv, json);
+    str_addf(json, "\"reset\":%s,\"lines\":[", reset ? "true" : "false");
+    for (k = since + 1ULL; !reset && (k <= lv->n); k++) {
+        if (k > (since + 1ULL)) {
+            str_addch(json, ',');
+        }
+        http_json_str(json, str_cstr(&lv->keep[k % LIVE_KEEP]));
+    }
+    str_add(json, "]}");
+    return 1;
+}
+
+/* ------------------------------------------------------------------------
  * main
  * ------------------------------------------------------------------------ */
 
@@ -696,8 +792,12 @@ static void live_free(Live_t *lv)
         str_free(&lv->f[i].truth);
         str_free(&lv->f[i].holder);
         str_free(&lv->f[i].queue);
+        str_free(&lv->f[i].name);
     }
     free(lv->f);
+    for (i = 0U; i < LIVE_KEEP; i++) {
+        str_free(&lv->keep[i]);
+    }
     for (i = 0U; i < lv->nl; i++) {
         str_free(&lv->l[i].said);
     }
@@ -707,38 +807,99 @@ static void live_free(Live_t *lv)
     str_free(&lv->exe);
 }
 
+/* Un numero in arg, al piu' max. 0 se non lo e'. */
+static int number_arg(const char *opt, const char *arg, unsigned long max,
+                      unsigned long *out)
+{
+    char *end = NULL;
+
+    *out = strtoul(arg, &end, 10);
+    if ((arg[0] < '0') || (arg[0] > '9') || (*end != '\0') || (*out > max)) {
+        fprintf(stderr, "error: %s: '%s' is not a valid number\n", opt, arg);
+        fputs(usage_text, stderr);
+        return 0;
+    }
+    return 1;
+}
+
+/* Il tempo di /events: LIVE_POLL_S, o GIT_SHARED_TEST_LIVE_POLL. */
+static unsigned poll_ms(void)
+{
+    char *v = sys_getenv("GIT_SHARED_TEST_LIVE_POLL");
+    char *end = NULL;
+    unsigned long s = LIVE_POLL_S;
+
+    if ((v != NULL) && (v[0] >= '0') && (v[0] <= '9')) {
+        s = strtoul(v, &end, 10);
+        if ((*end != '\0') || (s > 3600UL)) {
+            s = LIVE_POLL_S;
+        }
+    }
+    free(v);
+    return (unsigned)(s * 1000UL);
+}
+
+/* Le repo: il registro, le configurazioni, i mutex, poi status dove
+ * serve. */
+static void watch(Live_t *lv, unsigned long long now)
+{
+    size_t i;
+
+    for (i = 0U; i < lv->m.n; i++) {
+        if (repo_live(lv, i) && (lv->r[i].out != 0ULL)) {
+            events_check(lv, i, 1, now);
+            config_check(lv, i, now);
+        }
+    }
+    mutex_check(lv, now);
+    refresh(lv, now);
+}
+
 int main(int argc, char **argv)
 {
     Live_t lv;
+    HttpSrv_t srv;
+    HttpApi_t api;
+    Str_t url = STR_INIT;
     unsigned long long now;
+    unsigned long long next;
     unsigned long long stop = 0ULL;
     unsigned long timeout = 0UL;
-    char *end = NULL;
+    unsigned long port = 0UL;
     size_t i;
-    int porcelain = 0;
+    int port_set = 0;
+    int browser = 1;
+    int serving = 0;
     int code = 0;
     int rc = GS_EXIT_USAGE;
 
     memset(&lv, 0, sizeof lv);
+    memset(&srv, 0, sizeof srv);
     str_init(&lv.exe);
     sys_init(&argc, &argv);
     for (i = 1U; i < (size_t)argc; i++) {
         if (strcmp(argv[i], "--porcelain") == 0) {
-            porcelain = 1;
-        } else if (strcmp(argv[i], "--timeout") == 0) {
+            lv.porcelain = 1;
+        } else if (strcmp(argv[i], "--no-browser") == 0) {
+            browser = 0;
+        } else if ((strcmp(argv[i], "--timeout") == 0) ||
+                   (strcmp(argv[i], "--port") == 0)) {
             if ((i + 1U) >= (size_t)argc) {
-                fputs("error: option '--timeout' requires a value\n", stderr);
+                fprintf(stderr, "error: option '%s' requires a value\n", argv[i]);
                 fputs(usage_text, stderr);
                 goto exit;
+            }
+            if (argv[i][2] == 't') {
+                if (!number_arg(argv[i], argv[i + 1U], 1000000000UL, &timeout)) {
+                    goto exit;
+                }
+            } else {
+                if (!number_arg(argv[i], argv[i + 1U], 65535UL, &port)) {
+                    goto exit;
+                }
+                port_set = 1;
             }
             i++;
-            timeout = strtoul(argv[i], &end, 10);
-            if ((argv[i][0] < '0') || (argv[i][0] > '9') || (*end != '\0')) {
-                fprintf(stderr, "error: --timeout: '%s' is not a number of seconds\n",
-                        argv[i]);
-                fputs(usage_text, stderr);
-                goto exit;
-            }
         } else if (strcmp(argv[i], "-h") == 0) {
             fputs(usage_text, stdout);
             rc = GS_EXIT_OK;
@@ -755,10 +916,10 @@ int main(int argc, char **argv)
             goto exit;
         }
     }
-    if (!porcelain) {
-        fputs("error: the page in the browser is not there yet: use --porcelain\n",
+    if (lv.porcelain && (port_set || (browser == 0))) {
+        fputs("error: --porcelain has no page: --port and --no-browser do not apply\n",
               stderr);
-        rc = GS_EXIT_ERROR;
+        fputs(usage_text, stderr);
         goto exit;
     }
 
@@ -768,12 +929,22 @@ int main(int argc, char **argv)
         rc = (code >= GS_EXIT_FATAL) ? code : GS_EXIT_FATAL;
         goto exit;
     }
+    if (!lv.porcelain) {
+        if (http_open(&srv, (unsigned)port, poll_ms()) != 0) {
+            fprintf(stderr, "error: cannot listen on 127.0.0.1:%lu\n", port);
+            rc = GS_EXIT_ERROR;
+            goto exit;
+        }
+        serving = 1;
+    }
     repos_grow(&lv);
     now = sys_now_ms();
     if (timeout > 0UL) {
         stop = now + ((unsigned long long)timeout * 1000ULL);
     }
-    puts("# live 1");
+    if (lv.porcelain) {
+        puts("# live 1");
+    }
     for (i = 0U; i < lv.m.n; i++) {
         if (repo_live(&lv, i)) {
             repo_read(&lv, i, now);
@@ -781,27 +952,46 @@ int main(int argc, char **argv)
     }
     repos_grow(&lv);
     links_say(&lv, now);
-    puts("# ready");
+    if (lv.porcelain) {
+        puts("# ready");
+    } else {
+        str_addf(&url, "http://127.0.0.1:%u/?t=%s", srv.port, srv.token);
+        printf("git shared live: %s\n", str_cstr(&url));
+        puts("Ctrl-C to stop.");
+        if (browser && (net_open_browser(str_cstr(&url)) != 0)) {
+            fputs("warning: cannot open the browser: open the address above\n", stderr);
+        }
+    }
     rc = GS_EXIT_OK;
+    api.state = api_state;
+    api.events = api_events;
+    api.ctx = &lv;
 
-    while ((fflush(stdout) == 0) && !ferror(stdout)) {
+    next = now;
+    while ((fflush(stdout) == 0) && (!lv.porcelain || !ferror(stdout))) {
         now = sys_now_ms();
         if ((stop != 0ULL) && (now >= stop)) {
             goto exit;
         }
-        for (i = 0U; i < lv.m.n; i++) {
-            if (repo_live(&lv, i) && (lv.r[i].out != 0ULL)) {
-                events_check(&lv, i, 1, now);
-                config_check(&lv, i, now);
-            }
+        if (now >= next) {
+            watch(&lv, now);
+            next = now + LIVE_TICK_MS;
+            now = sys_now_ms();
         }
-        mutex_check(&lv, now);
-        refresh(&lv, now);
-        sys_sleep_ms(LIVE_TICK_MS);
+        if (serving) {
+            /* le socket fino al prossimo giro di guardia */
+            http_serve(&srv, &api, (next > now) ? (unsigned)(next - now) : 0U);
+        } else {
+            sys_sleep_ms((next > now) ? (unsigned)(next - now) : 0U);
+        }
     }
 
 exit:
     (void)fflush(stdout);
+    if (serving) {
+        http_close(&srv);
+    }
+    str_free(&url);
     live_free(&lv);
     return rc;
 }

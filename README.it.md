@@ -490,7 +490,7 @@ git shared unlock include/common.h    # passa il mutex al prossimo in coda
 | `git shared wait [--timeout <secondi>] [<file>...]` | Dorme finché un peer pubblica una versione nuova, o finché un mutex chiesto con `lock` passa a questa repo |
 | `git shared status` | Mostra anche, per ogni file, chi tiene il mutex, fino a quando, e la coda |
 | `git shared maps` | Lo stesso per tutto il gruppo, in una sezione `MUTEX`, e ciò che non va: repo che si aspettano a vicenda, una repo che guarda un'altra cartella dei mutex, una repo che tiene il mutex o lo aspetta ma non c'è più |
-| `git shared live --porcelain` | Resta acceso e stampa, una riga per cosa, quello che succede nel gruppo mentre succede: chi prende, passa o rilascia il mutex, chi pubblica, chi si aggiorna, e il nuovo stato di ogni repo. Con `GIT_SHARED_ACTOR=<nome>` nell'ambiente di ogni agente, le righe dicono quale agente l'ha fatto. Sopra arriverà una pagina nel browser |
+| `git shared live` | Resta acceso e mostra il gruppo in una pagina nel browser, mentre le cose succedono: repo e file come un grafo, chi tiene ogni mutex ingrandito, la coda, le repo indietro, le versioni che viaggiano, le repo che si aspettano a vicenda. La pagina la serve `live` stesso su `127.0.0.1`, con un token nell'indirizzo; `--porcelain` stampa invece le stesse cose come righe. Con `GIT_SHARED_ACTOR=<nome>` nell'ambiente di ogni agente, dice quale agente ha fatto cosa |
 
 Da sapere:
 
