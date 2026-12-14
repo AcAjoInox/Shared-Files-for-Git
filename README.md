@@ -509,7 +509,7 @@ Details: `git shared lock --help`, `git shared unlock --help`, `git shared wait 
 
 ### Tell your agents
 
-An agent does not read this page: it reads the instructions of the project it works in. If you use AI agents locally on several projects in parallel that have shared files in common, **add the content of [doc/AGENTS.md](doc/AGENTS.md) to the instruction file of each project** (`AGENTS.md`, `CLAUDE.md` or whatever your tool reads). It is a short block that tells the agent the cycle above, to always release the mutex, to check its work again when a new version arrives, and to stop and report when it finds a conflict.
+An agent does not read this page: it reads the instructions of the project it works in. If you use AI agents locally on several projects in parallel that have shared files in common, **add the content of [doc/AGENTS.md](doc/AGENTS.md) to the instruction file of each project** (`AGENTS.md`, `CLAUDE.md` or whatever your tool reads). It is a short block that tells the agent the cycle above, to always release the mutex, to check its work again when a new version arrives, to take the versions that arrived before it finishes and check the code that uses the file, and to stop and report when it finds a conflict.
 
 ## FAQ and alternatives
 

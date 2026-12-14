@@ -72,6 +72,26 @@ git shared unlock <file>        # always
 - `git shared wait --timeout 300` returns with exit code 2 after five
   minutes: then run `git shared update --scan -c`, in case a notice was lost.
 
+### Before you finish
+
+Other repositories may have published while you worked. Their versions are
+announced here but not applied: until you take them, this repository keeps
+the old file, and your code was checked only against it.
+
+- Before you end your task, run `git shared status`. A shared file in state
+  `new version to apply` has versions you have not taken.
+- Take them with `git shared update -c`. It changes only this repository,
+  so you do not need the mutex.
+- Look at what arrived: `git show -- <file>` shows the commit that
+  `update -c` just made. Then check the code of this repository that uses
+  the file (what includes or reads it, the build, the tests) and fix your
+  own code if it no longer fits. Do not change the shared file for this
+  without its mutex.
+- If the new version needs work you cannot do now, say so in your report
+  to the person you work for, with the version (`git shared log <file>`).
+- If `git shared update` reports a conflict, stop: see below.
+- Do the same when you start a task: begin from the latest versions.
+
 ### When something is wrong
 
 - You published a version that is wrong or incomplete: take the mutex again,
