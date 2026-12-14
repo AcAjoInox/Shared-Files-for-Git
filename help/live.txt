@@ -53,7 +53,7 @@ THE PAGE
         to GET: it reads, it never acts.
     The page stays up to date by itself; if live stops, the page says
     so and reconnects when live is back at the same address. With
-    '?demo' instead of the token the page shows a simulation, with
+    '&demo' added to the address the page shows a simulation, with
     simulated data only.
 
 OUTPUT

@@ -51,8 +51,8 @@ LA PAGINA
       - risponde solo ai nomi 127.0.0.1 e localhost, e solo a GET:
         legge, non agisce mai.
     La pagina si aggiorna da sola; se live si ferma la pagina lo dice, e
-    si ricollega quando live torna allo stesso indirizzo. Con '?demo' al
-    posto del token la pagina mostra una simulazione, solo con dati
+    si ricollega quando live torna allo stesso indirizzo. Con '&demo'
+    aggiunto all'indirizzo la pagina mostra una simulazione, solo con dati
     simulati.
 
 USCITA

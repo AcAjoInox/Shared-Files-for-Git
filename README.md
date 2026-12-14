@@ -511,6 +511,26 @@ Details: `git shared lock --help`, `git shared unlock --help`, `git shared wait 
 
 An agent does not read this page: it reads the instructions of the project it works in. If you use AI agents locally on several projects in parallel that have shared files in common, **add the content of [doc/AGENTS.md](doc/AGENTS.md) to the instruction file of each project** (`AGENTS.md`, `CLAUDE.md` or whatever your tool reads). It is a short block that tells the agent the cycle above, to always release the mutex, to check its work again when a new version arrives, to take the versions that arrived before it finishes and check the code that uses the file, and to stop and report when it finds a conflict.
 
+### Your agents in real time: git shared live
+
+While your agents work, `git shared live` lets you watch them: open it in any one of the projects and it follows the whole group, in a page in the browser.
+
+![git shared live: five projects, two shared files, two agents at work](doc/live.png)
+
+*Five projects share `common.h` and `api-contract.yaml`. The agent of `bootloader` is changing `common.h`, the one of `app-ui` waits for it (1 in the queue) while it changes `api-contract.yaml`. `hal` has just published a new version of `common.h` and passed the turn: `firmware`, `test-bench` and `app-ui` have not taken it yet (dashed lines).*
+
+```
+$ git shared live
+git shared live: http://127.0.0.1:52817/?t=3f9c0e...
+Ctrl-C to stop.
+```
+
+The page shows the projects and their shared files as a graph, and moves as the agents work: which agent is changing which file and how much time its mutex has left, who waits in the queue and in what order, the new version that travels to the others when an agent publishes, the turn that passes to the next one, the projects that are behind because their agent has not taken the latest version yet. On the side, one line per event: who took the turn, who published, who got the new version. If two agents end up waiting for each other, it says so. Give each agent a name with `GIT_SHARED_ACTOR=<name>` in its environment, and the page says which agent did what.
+
+It only watches: it changes nothing in the projects, never uses the network, and starts no process while nobody does anything. Every `git shared` command that changes something writes one line in `.git/shared/events` of its project, and `live` follows those lines. The page is served by `live` itself, only on `127.0.0.1`, with a random token in its address. It works without agents too, but it is made for them: your own changes you already know.
+
+Options: `--no-browser` prints the address without opening it, `--port <n>` chooses the port, `--porcelain` prints the events as lines for a script, without the page; `&demo` added to the address shows a simulated group. `live` is a separate program, `git-shared-live`, installed next to `git-shared`. Its page: `git shared live --help`.
+
 ## FAQ and alternatives
 
 ### How do I share a single file between multiple Git repositories?
