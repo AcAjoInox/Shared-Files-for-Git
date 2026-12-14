@@ -15,6 +15,11 @@ DESCRIPTION
     To cancel before the commit:
         git restore --staged --worktree .gitshared
 
+    If this repository holds the mutex of the file (git shared lock
+    --help), unlink releases it at once, to the next repository in the
+    queue; if it is in the queue, unlink withdraws the request. After
+    cancelling an unlink, take the mutex again with 'git shared lock'.
+
     With an <id> instead of a path, unlink removes the leftover local
     data of a file that no branch declares any more (status shows it as
     "inconsistent", "not declared in .gitshared"). If a branch still

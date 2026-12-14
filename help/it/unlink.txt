@@ -16,6 +16,11 @@ DESCRIZIONE
     Per annullare prima del commit:
         git restore --staged --worktree .gitshared
 
+    Se questo repository tiene il mutex del file (git shared lock
+    --help), unlink lo rilascia subito, al prossimo repository in coda;
+    se e' in coda, unlink ritira la richiesta. Dopo aver annullato un
+    unlink, riprendi il mutex con 'git shared lock'.
+
     Con un <id> al posto del path, unlink toglie i dati locali rimasti di
     un file che nessun branch dichiara piu' (status lo mostra come
     "inconsistent", "not declared in .gitshared"). Se un branch lo

@@ -13,6 +13,7 @@
 #include "merge.h"
 #include "msg.h"
 #include "inbox.h"
+#include "mutex.h"
 #include "peers.h"
 #include "remote.h"
 #include "sys.h"
@@ -1429,6 +1430,7 @@ eGsErr_t repo_forget(const Repo_t *r, SharedEntry_t *e, GitBatch_t *b)
     ref_if_there(b, str_cstr(&name), &refs);
     err = git_delete_refs(&refs);
     inbox_remove(str_cstr(&r->top), e->id); /* avvisi: suggerimenti */
+    mutex_forget(str_cstr(&r->top), e->id); /* vista del mutex (D-147) */
 
     /* 3. Per ultima la sezione locale, attesa compresa: se ci si ferma
      * prima, il comando successivo ripete tutto. */

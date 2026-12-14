@@ -730,3 +730,40 @@ exit:
     str_free(&lockp);
     return res;
 }
+
+eMutexRes_t mutex_leave(const Repo_t *r, const SharedEntry_t *e, Mutex_t *m)
+{
+    Str_t dir = STR_INIT;
+    const char *me = str_cstr(&r->top);
+    unsigned long expired_at = 0UL;
+    eMutexRes_t res = MUTEX_NOT_HELD;
+
+    mutex_free(m);
+    if (mutex_has_view(me) && mutex_dir(r, &dir)) {
+        mutex_peek(str_cstr(&dir), e->id, m);
+        if (str_eq(&m->holder, me) || (mutex_queued(m, me) < m->nq)) {
+            res = mutex_unlock(r, e, str_cstr(&dir), NULL, m, &expired_at);
+        }
+    }
+    str_free(&dir);
+    return res;
+}
+
+void mutex_forget(const char *top, const char *id)
+{
+    static const char *const suffix[] = { "", ".held", ".new", NULL };
+    Str_t dir = STR_INIT;
+    Str_t path = STR_INIT;
+    size_t i;
+
+    if (view_dir(top, 0, &dir)) {
+        for (i = 0U; suffix[i] != NULL; i++) {
+            str_reset(&path);
+            str_addf(&path, "%s/%s%s", str_cstr(&dir), id, suffix[i]);
+            (void)sys_remove(str_cstr(&path));
+        }
+        (void)sys_rmdir(str_cstr(&dir)); /* se e' rimasta vuota */
+    }
+    str_free(&path);
+    str_free(&dir);
+}

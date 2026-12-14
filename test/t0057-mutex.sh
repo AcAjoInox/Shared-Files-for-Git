@@ -384,4 +384,38 @@ expect_err "worktree secondario, lock: lo dice" "the mutex cannot be used here"
 run git shared unlock p.h
 expect_rc "worktree secondario, unlock: codice 1" 1
 
+# --- unlink: chi smette di condividere il file lascia il mutex --------------
+cd "$TRASH/C" || exit 1
+run git shared unlink -c sub/q.h
+expect_rc "unlink senza mutex: codice 0" 0
+expect_no_out "unlink senza mutex: non ne parla" "mutex"
+expect_fail "unlink senza mutex: nessuna cartella creata" test -e "$MUTEX_DIR"
+(cd "$TRASH/A" && git shared lock p.h >/dev/null)
+git shared lock p.h >/dev/null
+(cd "$TRASH/B" && git shared lock p.h >/dev/null)
+expect_eq "prima di unlink: coda C, B" "$(queue "$IDP")" "$TOP_C $TOP_B "
+run git shared unlink p.h
+expect_rc "unlink di chi e' in coda: codice 0" 0
+expect_out "unlink di chi e' in coda: richiesta ritirata" "p.h: request withdrawn from the queue"
+expect_eq "unlink di chi e' in coda: resta B" "$(queue "$IDP")" "$TOP_B "
+git commit -q -m "C non condivide piu' p.h"
+git shared status >/dev/null 2>&1
+expect_fail "unlink completato: nessuna vista in C" test -e ".git/shared/mutex/$IDP"
+cd "$TRASH/A" || exit 1
+run git shared unlink p.h
+expect_rc "unlink di chi tiene il mutex: codice 0" 0
+expect_out "unlink di chi tiene il mutex: passato a B" "p.h: mutex passed to $TOP_B"
+expect_eq "unlink di chi tiene il mutex: lo tiene B" "$(holder "$IDP")" "$TOP_B"
+git commit -q -m "A non condivide piu' p.h"
+git shared status >/dev/null 2>&1
+expect_fail "unlink completato: nessuna vista in A" test -e ".git/shared/mutex/$IDP"
+expect_fail "unlink completato: nessun segno in A" test -e ".git/shared/mutex/$IDP.held"
+cd "$TRASH/B" || exit 1
+git shared lock p.h >/dev/null
+run git shared unlink -c p.h
+expect_rc "unlink dell'ultima repo, che tiene il mutex: codice 0" 0
+expect_out "unlink dell'ultima repo: rilasciato" "p.h: mutex released"
+expect_fail "unlink dell'ultima repo: nessuna verita' rimasta" test -e "$MUTEX_DIR"
+expect_fail "unlink dell'ultima repo: nessuna vista" test -e ".git/shared/mutex/$IDP"
+
 done_testing

@@ -126,4 +126,16 @@ eMutexRes_t mutex_lock(const Repo_t *r, const SharedEntry_t *e, const char *dir,
 eMutexRes_t mutex_unlock(const Repo_t *r, const SharedEntry_t *e, const char *dir,
                          const char *next, Mutex_t *m, unsigned long *expired_at);
 
+/*
+ * La repo smette di condividere il file (unlink): rilascia il mutex se lo
+ * tiene, alla prima repo in coda, o ritira la richiesta se e' in coda,
+ * come mutex_unlock. Se la repo non c'entra non scrive e non crea nulla:
+ * MUTEX_NOT_HELD. m: la verita' dopo.
+ */
+eMutexRes_t mutex_leave(const Repo_t *r, const SharedEntry_t *e, Mutex_t *m);
+
+/* Toglie dalla repo con radice top la vista del file e il segno del mutex
+ * tenuto: il file non e' piu' condiviso li'. */
+void mutex_forget(const char *top, const char *id);
+
 #endif /* GS_MUTEX_H */

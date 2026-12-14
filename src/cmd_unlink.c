@@ -21,6 +21,7 @@
 #include "cmd.h"
 #include "cmd_common.h"
 #include "hooks.h"
+#include "mutex.h"
 #include "sys.h"
 
 /* <arg> e' l'ID di una sezione locale che nessun .gitshared dichiara:
@@ -66,6 +67,8 @@ int cmd_unlink(int argc, char **argv)
     int first;
     int opened = 0;
     int hooks = 0;
+    Mutex_t mx = MUTEX_INIT;
+    eMutexRes_t mres;
     int rc = GS_EXIT_USAGE;
 
     first = cmd_parse(argc, argv, CMD_OPT_COMMIT, MSG_USAGE_UNLINK, &o);
@@ -140,6 +143,23 @@ int cmd_unlink(int argc, char **argv)
         str_add(&e->pending_commit, head_hex);
         e->pending = SHARED_PENDING_UNLINK;
         hooks = 1;
+        /* Il mutex del file (D-147): chi smette di condividerlo non lo
+         * tiene e non aspetta piu'. Subito, non al commit: gli altri non
+         * devono aspettare una scadenza; se unlink viene annullato basta
+         * un altro lock. */
+        mres = mutex_leave(&repo, e, &mx);
+        if (mres == MUTEX_PASSED) {
+            printf(msg(MSG_UNLOCK_PASSED), str_cstr(&full), str_cstr(&mx.holder));
+            putchar('\n');
+        } else if (mres == MUTEX_RELEASED) {
+            printf(msg(MSG_UNLOCK_RELEASED), str_cstr(&full));
+            putchar('\n');
+        } else if (mres == MUTEX_WITHDRAWN) {
+            printf(msg(MSG_UNLOCK_WITHDRAWN), str_cstr(&full));
+            putchar('\n');
+        } else {
+            /* la repo non lo teneva e non era in coda */
+        }
     }
 
     if (o.commit == 0U) {
@@ -184,5 +204,6 @@ exit:
     str_free(&text);
     str_free(&name);
     str_free(&full);
+    mutex_free(&mx);
     return rc;
 }
