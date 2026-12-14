@@ -540,6 +540,82 @@ static void print_heirs(const SharedEntry_t *e, GitBatch_t *b)
 }
 
 /*
+ * B-59: la base del .gitshared del working tree non e' quella di HEAD (un
+ * update non committato, poi rimandato a mano o tolto dallo staging).
+ * Committare .gitshared porta in HEAD quella base: giusto se il file ha le
+ * modifiche della versione, altrimenti publish annulla la versione nei
+ * peer. Il file com'e' in HEAD e' il caso pericoloso; ha gia' il contenuto
+ * della versione, o altro, la nota dice come confermare o rinunciare.
+ * Dopo update in staging lo dice gia' lo stato (in attesa di commit), e
+ * durante un'unione pure. Nessun processo se .gitshared e' quello di HEAD;
+ * altrimenti due (la base di HEAD, l'oid del file).
+ */
+static void print_uncommitted_base(const Repo_t *r, const SharedEntry_t *e,
+                                   GitBatch_t *b, eState_t st)
+{
+    const char *args[] = { "-C", str_cstr(&r->top), "hash-object", "--",
+                           str_cstr(&e->path), NULL };
+    char hb[GS_OID_HEX_MAX + 1U];
+    char ver[8];
+    const char *kind = "other";
+    Str_t name = STR_INIT;
+    Str_t out = STR_INIT;
+    Oid_t want;
+    Oid_t vc;
+    Oid_t hd;
+    Oid_t wt;
+    int code = 1;
+    eMsgId_t id = MSG_STATUS_BASE_UNCOMMITTED;
+
+    if ((st == STATE_TO_COMMIT) || (st == STATE_MERGING) || (st == STATE_PENDING) ||
+        (st == STATE_UNLINKED) || !e->in_config || !e->in_gitshared || !e->valid ||
+        !oid_from_hex(&want, e->base, strlen(e->base))) {
+        return; /* none, zero, assente o non valida: lo dicono altri */
+    }
+    state_head_base(r, e, b, hb);
+    if (strcmp(hb, e->base) == 0) {
+        return;
+    }
+    str_addf(&name, "%s:content", e->base);
+    if (git_batch_blob(b, str_cstr(&name), &vc) == 0) {
+        goto exit; /* non e' una versione: lo dira' il commit (controllo 1) */
+    }
+    str_reset(&name);
+    str_addf(&name, "HEAD:%s", str_cstr(&e->path));
+    if (git_batch_blob(b, str_cstr(&name), &hd) == 0) {
+        hd.len = 0U;
+    }
+    wt.len = 0U;
+    if ((git_capture(args, PROC_STDERR_NULL, &out, &code) == GS_OK) && (code == 0)) {
+        str_trim_eol(&out);
+        if (!oid_from_hex(&wt, str_cstr(&out), out.len)) {
+            wt.len = 0U;
+        }
+    }
+    if ((wt.len > 0U) && oid_eq(&wt, &vc)) {
+        kind = "version";
+    } else if ((wt.len > 0U) && (hd.len > 0U) && oid_eq(&wt, &hd)) {
+        kind = "head";
+        id = MSG_STATUS_BASE_RESTORED;
+    } else {
+        /* modificato, o non letto: la nota generale */
+    }
+    if (s_porc != 0) {
+        cmd_porc(s_eol, "uncommitted-base", e->id, "%s %s", e->base, kind);
+    } else {
+        memcpy(ver, e->base, sizeof ver - 1U);
+        ver[sizeof ver - 1U] = '\0';
+        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+        printf(msg(id), ver, str_cstr(&e->path));
+        putchar('\n');
+    }
+
+exit:
+    str_free(&out);
+    str_free(&name);
+}
+
+/*
  * La nascita scritta in .gitshared ma non ancora committata (D-130): il
  * primo push l'ha messa solo in staging. Senza commit chi clona non la
  * trova. Nessun processo se .gitshared in HEAD e nell'index e' lo stesso;
@@ -1181,6 +1257,8 @@ int cmd_status(int argc, char **argv)
                     putchar('\n');
                 }
             }
+            /* Base nuova in .gitshared, non committata (B-59). */
+            print_uncommitted_base(&repo, e, &batch, st);
             /* Sospeso perche' nessun suo branch esiste piu' (B-21). */
             if (suspended && shared_branches_gone(&names, e, &list)) {
                 if (s_porc != 0) {

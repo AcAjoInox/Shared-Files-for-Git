@@ -306,6 +306,8 @@ typedef enum {
     MSG_STATUS_STRANGER,     /* repo non peer */
     MSG_STATUS_TO_MERGE,     /* repo che ha annunciato */
     MSG_STATUS_RENAMED,      /* path di prima */
+    MSG_STATUS_BASE_UNCOMMITTED, /* versione, path (B-59) */
+    MSG_STATUS_BASE_RESTORED, /* versione, path (B-59) */
     MSG_STATUS_CREATOR_UNREACHABLE, /* ruolo, url */
     MSG_STATUS_HEIR_FOUND,   /* url, posizione, autorita', path (D-114) */
     MSG_STATUS_HEIR_OTHER,   /* url, autorita', autorita', path */

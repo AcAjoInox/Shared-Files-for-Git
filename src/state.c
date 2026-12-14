@@ -243,21 +243,23 @@ static size_t same_content(const OidList_t *blobs, size_t n, const size_t *pa,
     return b;
 }
 
-/* La base scritta nel .gitshared di HEAD, in out ("" se assente). Se
- * .gitshared nell'index e' quello di HEAD vale quella gia' letta, senza
- * processi; se no si legge da HEAD:.gitshared. */
-static void head_base(const SharedEntry_t *e, GitBatch_t *b, char *out)
+/* La base scritta nel .gitshared di HEAD, in out ("" se assente). Se il
+ * .gitshared letto dal working tree e' il blob di HEAD vale quella gia'
+ * letta, senza processi; se no si legge da HEAD:.gitshared. L'index non
+ * basta: dopo un update non committato e un git reset l'index e' quello di
+ * HEAD e il working tree ha la base nuova (B-61). */
+static void head_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                      char *out)
 {
     const char *args[] = { "config", "--blob", "HEAD:.gitshared", "--get",
                            NULL, NULL };
     Str_t key = STR_INIT;
     Str_t val = STR_INIT;
     Oid_t hd;
-    Oid_t ix;
     int code = 1;
 
-    if (git_batch_blob(b, "HEAD:.gitshared", &hd) &&
-        git_batch_blob(b, ":.gitshared", &ix) && oid_eq(&hd, &ix)) {
+    if ((r->gitshared_wt.len > 0U) && git_batch_blob(b, "HEAD:.gitshared", &hd) &&
+        oid_eq(&hd, &r->gitshared_wt)) {
         memcpy(out, e->base, strlen(e->base) + 1U);
         goto exit;
     }
@@ -280,16 +282,23 @@ exit:
     str_free(&key);
 }
 
+void state_head_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                     char *out)
+{
+    head_base(r, e, b, out);
+}
+
 /* Controllo 1 veloce: la base di HEAD c'e', e' leggibile e, se e' un oid
  * non zero, e' una versione (un commit con la voce "content"). */
-static eBaseProblem_t base_quick_check(const SharedEntry_t *e, GitBatch_t *b)
+static eBaseProblem_t base_quick_check(const Repo_t *r, const SharedEntry_t *e,
+                                       GitBatch_t *b)
 {
     char br[GS_OID_HEX_MAX + 1U];
     Str_t name = STR_INIT;
     Oid_t x;
     eBaseProblem_t p = BASE_OK;
 
-    head_base(e, b, br);
+    head_base(r, e, b, br);
     if (br[0] == '\0') {
         p = BASE_MISSING;
     } else if (br[0] == '?') {
@@ -645,7 +654,6 @@ eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     Near_t near;
     eGsErr_t err;
 
-    (void)r;
     if (written != NULL) {
         written[0] = '\0';
     }
@@ -669,7 +677,7 @@ eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     }
 
     /* 1. La base scritta: una versione della catena. */
-    head_base(e, b, br);
+    head_base(r, e, b, br);
     if (br[0] == '\0') {
         *problem = BASE_MISSING;
         goto exit;
@@ -908,7 +916,7 @@ eGsErr_t state_derive(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
      * oid e' una versione (ha "content"). Una query al cat-file gia'
      * aperto, nessun processo. L'appartenenza alla catena di questo file si
      * controlla sotto, quando la catena si legge. */
-    problem = base_quick_check(e, b);
+    problem = base_quick_check(r, e, b);
     if (problem != BASE_OK) {
         si.base_problem = problem;
         goto exit; /* *st resta STATE_INCONSISTENT */

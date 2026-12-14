@@ -99,10 +99,15 @@ typedef struct {
     size_t n;
     size_t cap;
     unsigned char no_peer_update; /* shared.peerUpdate = false (D-115) */
+    Oid_t gitshared_wt; /* oid del blob del .gitshared letto dal working
+                         * tree, calcolato in C (len 0 = non calcolato:
+                         * file assente, letto da git, formato ignoto). Le
+                         * voci di HEAD valgono quelle lette solo se e' il
+                         * blob di HEAD (B-61). */
 } Repo_t;
 
 #define REPO_INIT { STR_INIT, STR_INIT, STR_INIT, STR_INIT, STR_INIT, STR_INIT, \
-                    STR_INIT, STR_INIT, NULL, 0U, 0U, 0U }
+                    STR_INIT, STR_INIT, NULL, 0U, 0U, 0U, { 0U, { 0U } } }
 
 /*
  * Apre la repo della cartella corrente e carica i file shared.

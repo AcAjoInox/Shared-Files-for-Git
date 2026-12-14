@@ -756,6 +756,16 @@ static const char *const msg_en[] = {
     [MSG_AUTH_HOW] = "accept with 'git shared crown --accept %s', or '--reject'",
     [MSG_STATUS_RENAMED] =
         "renamed from '%s': commit it with .gitshared to confirm",
+    [MSG_STATUS_BASE_UNCOMMITTED] =
+        "version %s is the base in .gitshared, not committed: commit "
+        ".gitshared with %s if the file has its changes; if you gave up "
+        "the update, restore only .gitshared: "
+        "'git restore -s HEAD -SW -- .gitshared'",
+    [MSG_STATUS_BASE_RESTORED] =
+        "version %s is the base in .gitshared, not committed, and %s is "
+        "back as in HEAD: committing .gitshared would make 'publish' undo "
+        "that version. Restore it: 'git restore -s HEAD -SW -- .gitshared', "
+        "or apply the version again: 'git shared update'",
     [MSG_STATUS_BRANCHES_GONE] =
         "none of its active branches exists (%s): "
         "git shared branch %s -a <branch>",

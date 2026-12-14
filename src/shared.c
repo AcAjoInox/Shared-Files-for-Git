@@ -16,6 +16,7 @@
 #include "mutex.h"
 #include "peers.h"
 #include "remote.h"
+#include "sha.h"
 #include "sys.h"
 
 /* Chiavi dell'attesa nel formato fino alla v0.9.0 (D-113): si leggono
@@ -616,12 +617,56 @@ static void gitshared_key_fn(void *ctx, const char *sect, const char *sub,
 }
 
 /*
+ * L'oid del blob che git farebbe del testo di .gitshared, in
+ * r->gitshared_wt, senza processi (B-61): head_base lo confronta con
+ * HEAD:.gitshared. Gli a capo CRLF diventano LF, come fa git con
+ * core.autocrlf: per git config il testo e' lo stesso, e con le stesse
+ * voci la scorciatoia e' giusta. Se il blob di HEAD ha CRLF non coincide:
+ * si legge da HEAD, solo piu' lento. Formato degli oid ignoto: len 0.
+ */
+static void gitshared_blob_oid(Repo_t *r, const Str_t *text)
+{
+    Str_t lf = STR_INIT;
+    Str_t hdr = STR_INIT;
+    const Str_t *src = text;
+    Sha_t sha;
+    size_t i;
+    unsigned rawlen = 0U;
+
+    r->gitshared_wt.len = 0U;
+    if (str_eq(&r->objfmt, "sha1")) {
+        rawlen = SHA1_LEN;
+    } else if (str_eq(&r->objfmt, "sha256")) {
+        rawlen = SHA256_LEN;
+    } else {
+        return;
+    }
+    if ((text->len > 0U) && (memchr(text->buf, '\r', text->len) != NULL)) {
+        for (i = 0U; i < text->len; i++) {
+            if ((text->buf[i] != '\r') || ((i + 1U) == text->len) ||
+                (text->buf[i + 1U] != '\n')) {
+                str_addch(&lf, text->buf[i]);
+            }
+        }
+        src = &lf;
+    }
+    str_addf(&hdr, "blob %lu", (unsigned long)src->len);
+    sha_init(&sha, rawlen);
+    sha_update(&sha, str_cstr(&hdr), hdr.len + 1U); /* con lo '\0' */
+    sha_update(&sha, str_cstr(src), src->len);
+    sha_final(&sha, r->gitshared_wt.raw);
+    r->gitshared_wt.len = (uint8_t)rawlen;
+    str_free(&hdr);
+    str_free(&lf);
+}
+
+/*
  * Il file in C: 1 se letto (anche se non c'e': nessuna chiave, come git),
  * 0 se il parser rinuncia e serve git config. Il parser puo' rinunciare a
  * meta' file, dopo aver gia' passato delle chiavi: per non lasciare voci
  * che il ripiego aggiungerebbe di nuovo, la prima lettura va in una repo di
  * prova, e solo se tutto torna il testo si rilegge nella repo vera
- * (microsecondi, nessun processo).
+ * (microsecondi, nessun processo). Letto, anche l'oid del blob.
  */
 static int gitshared_read_c(Repo_t *r, const char *path, int with_branches)
 {
@@ -633,6 +678,7 @@ static int gitshared_read_c(Repo_t *r, const char *path, int with_branches)
     size_t got;
     int ok;
 
+    r->gitshared_wt.len = 0U;
     if (f == NULL) {
         return !sys_is_dir(path); /* assente: nessuna chiave, come git */
     }
@@ -650,6 +696,9 @@ static int gitshared_read_c(Repo_t *r, const char *path, int with_branches)
     if (ok) {
         l.r = r;
         ok = cfg_text_parse(&text, gitshared_key_fn, &l);
+    }
+    if (ok) {
+        gitshared_blob_oid(r, &text);
     }
     repo_close(&tmp);
     str_free(&l.rec);

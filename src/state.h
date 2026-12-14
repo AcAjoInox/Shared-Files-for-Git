@@ -83,6 +83,15 @@ int state_base_with_file(const Repo_t *r, const SharedEntry_t *e,
                          const char *br);
 
 /*
+ * La base scritta nel .gitshared di HEAD (D-137), in out (almeno
+ * GS_OID_HEX_MAX + 1 byte): "" se assente, "?" se non valida. Nessun
+ * processo se il .gitshared del working tree e' quello di HEAD (B-61),
+ * altrimenti uno.
+ */
+void state_head_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                     char *out);
+
+/*
  * Base nella storia del file (path e old_paths, che puo' essere NULL) tra
  * le versioni di chain (v[0] = T, indici crescenti = piu' vecchie):
  * *found = 0 se nessuna versione compare; altrimenti *base e' il suo

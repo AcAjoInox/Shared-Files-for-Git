@@ -205,6 +205,14 @@ PORCELAIN
     chain-missing <id>
     elsewhere <id> <branch>             absent: the branch declaring it
     renamed <id> <old path>
+    uncommitted-base <id> <version> <file>
+                                        the base in .gitshared is not the
+                                        one in HEAD and is not committed;
+                                        file: version (the file is that
+                                        version), head (the file is as in
+                                        HEAD: committing .gitshared would
+                                        make publish undo the version),
+                                        other
     branches-gone <id>
     announced <id> <repo>               announced, not received
     stranger <id> <repo>                announced by a non-peer

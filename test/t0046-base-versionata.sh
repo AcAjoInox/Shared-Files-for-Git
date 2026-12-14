@@ -312,6 +312,107 @@ rm -f .git/hooks/pre-commit
 applica B
 expect_eq "senza hook: allineato" "$(stato B)" aligned
 
+# --- B-61: la base di HEAD si legge da HEAD, non dal working tree ----------------------
+# update senza commit, poi git reset: l'index torna uguale a HEAD, il file e
+# .gitshared restano modificati nel working tree. La base di HEAD e' quella
+# di prima: la versione nuova e' da applicare, non c'e' niente da pubblicare.
+pubblica A quindici
+V15=$(tip A)
+cd "$TRASH/B" || exit 1
+BH=$(base_head B)
+git shared update >/dev/null 2>&1
+git reset -q
+expect_eq "B-61: index uguale a HEAD" "$(git diff --cached --name-only)" ""
+expect_eq "B-61: base nuova solo nel working tree" "$(base_wt B)" "$V15"
+expect_eq "B-61: base di HEAD invariata" "$(base_head B)" "$BH"
+expect_eq "B-61: da applicare, non da pubblicare" "$(stato B)" to-apply
+run git shared update
+expect_no_out "B-61: update non manda a publish" "run 'git shared publish'"
+run git shared publish
+expect_rc "B-61: publish rifiuta" 1
+expect_err_none "B-61: non per la storia del file" "was never in this file's history"
+expect_eq "B-61: nessuna versione nuova" "$(tip B)" "$V15"
+git checkout -q -- f.h .gitshared
+expect_eq "B-61: ripristinati, ancora da applicare" "$(stato B)" to-apply
+applica B
+expect_eq "B-61: poi update -c, allineato" "$(stato B)" aligned
+
+# Lo stesso dopo un'unione conclusa e non committata: righe lontane, senza
+# conflitto. La base di HEAD e' quella di prima: divergente.
+printf 'uno\ndue\ntre\nquattro\ncinque\n' >f.h
+git commit -q -a -m "cinque righe"
+git shared publish >/dev/null 2>&1
+applica A
+cd "$TRASH/A" || exit 1
+filtra f.h sed '1s/.*/UNO/'
+git commit -q -a -m "A: riga 1"
+git shared publish >/dev/null 2>&1
+cd "$TRASH/B" || exit 1
+filtra f.h sed '5s/.*/CINQUE/'
+git commit -q -a -m "B: riga 5"
+run git shared update
+expect_rc "B-61 unione: update unisce" 0
+expect_eq "B-61 unione: contenuto unito" "$(sed -n '1p;5p' f.h | tr '\n' ' ')" "UNO CINQUE "
+git reset -q
+expect_eq "B-61 unione: dopo il reset, divergente" "$(stato B)" diverged
+run git shared publish
+expect_err_none "B-61 unione: publish non parla della storia" "was never in this file's history"
+git checkout -q -- f.h .gitshared
+applica B
+expect_eq "B-61 unione: poi update -c, da pubblicare" "$(stato B)" to-publish
+git shared publish >/dev/null 2>&1
+applica A
+
+# .gitshared cambiato nel working tree per un altro file: la base di f.h e'
+# la stessa e lo stato non cambia (il ripiego legge HEAD:.gitshared).
+cd "$TRASH/B" || exit 1
+printf 'g\n' >g.h
+git add g.h
+git commit -q -m g.h
+git shared set -c g.h >/dev/null
+git shared unlink g.h >/dev/null 2>&1
+git reset -q
+expect_eq "B-61: .gitshared cambiato per un altro file, allineato" "$(stato B)" aligned
+git checkout -q -- .gitshared
+expect_eq "B-61: ripristinato, allineato" "$(stato B)" aligned
+
+# --- B-59: la nota di status sulla base non committata ----------------------------------
+# nota <repo>: la riga uncommitted-base di f.h, senza tipo e id
+nota() {
+	git -C "$TRASH/$1" shared status --porcelain 2>/dev/null |
+		sed -n "s/^uncommitted-base $ID //p"
+}
+expect_eq "nota: allineato, nessuna nota" "$(nota B)" ""
+pubblica A sedici
+V16=$(tip A)
+cd "$TRASH/B" || exit 1
+git shared update >/dev/null 2>&1
+expect_eq "nota: update in staging, lo dice lo stato" "$(stato B)" to-commit
+expect_eq "nota: update in staging, nessuna nota" "$(nota B)" ""
+git reset -q
+expect_eq "nota: tolto dallo staging, il file e' la versione" "$(nota B)" "$V16 version"
+run git shared status
+expect_out "nota: come confermare o rinunciare" \
+	"is the base in .gitshared, not committed: commit .gitshared with f.h if the file has its changes"
+git checkout -q -- f.h
+expect_eq "nota: file ripristinato, come in HEAD" "$(nota B)" "$V16 head"
+run git shared status
+expect_out "nota: il commit farebbe annullare la versione" \
+	"f.h is back as in HEAD: committing .gitshared would make 'publish' undo that version"
+printf 'mio\n' >f.h
+expect_eq "nota: file ripristinato e poi cambiato" "$(nota B)" "$V16 other"
+git checkout -q -- f.h .gitshared
+expect_eq "nota: tutto ripristinato, nessuna nota" "$(nota B)" ""
+# il gesto del manuale per rinunciare a un'unione, sul solo file (B-59)
+git shared update >/dev/null 2>&1
+git restore -s HEAD -SW -- f.h
+expect_eq "nota: restore del solo file, .gitshared in staging" "$(nota B)" "$V16 head"
+git restore -s HEAD -SW -- .gitshared
+expect_eq "nota: restore anche di .gitshared, nessuna nota" "$(nota B)" ""
+expect_eq "nota: da applicare" "$(stato B)" to-apply
+applica B
+expect_eq "nota: update -c, nessuna nota" "$(nota B)" ""
+
 # --- versione di soli metadati (push del creatore): la base la attraversa -------------
 # Repo a parte: il creatore cambia cio' che verify controlla.
 make_repo E
