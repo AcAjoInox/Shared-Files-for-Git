@@ -469,6 +469,17 @@ The measurements are scripts in `test/prestazioni/`: `sh test/prestazioni/run.sh
 
 Make it shared in one repository with `git shared set <file>`, link it from the others with `git shared link`, which gives them a real copy of the file, and from then on use `git shared publish` and `git shared update` to move new versions around. See the [two-minute tour](#two-minute-tour). The path can be different in each repository.
 
+### What if only part of a file is common?
+
+Share only that part, as a file of its own, and include it from the file of each project. The additions of a project stay in its own file, so the shared one stays *aligned* instead of being always *to publish*. Most languages and formats have a way to include a file:
+
+- C and C++: `#include "common.h"`; Python: `import`; shell: `source common.sh`
+- Make: `include common.mk`; CMake: `include(common.cmake)`; GNU ld linker scripts: `INCLUDE common.ld`
+- Git config: `[include] path = ...`; OpenSSH config: `Include`
+- Some JSON and YAML files have their own: `extends` in `tsconfig.json`, `include:` in `.gitlab-ci.yml`
+
+When the format has no include (plain JSON, INI), build the file from the two parts in a build step, for example `jq -s '.[0] * .[1]' common.json local.json > config.json`: the shared file is `common.json`, and `config.json` is a build output.
+
 ### Why not a git submodule?
 
 A submodule brings in a whole repository, not a single file, and it lives in its own folder at a fixed path. For one header you would need a repository just for that file, and every clone needs `git submodule update`. Changes are made and committed inside the submodule, then recorded again in the parent project. Here the file is a regular file of each project, at the path each project prefers.
