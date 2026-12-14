@@ -144,6 +144,12 @@ PORCELAIN
     bad-vector <id> <commit> <from>     a received version has an invalid
                                         version vector, or carries one
                                         that has: not taken
+    dup-coordinate <id> <commit> <axis> <n> <from>
+                                        a received version repeats
+                                        version <n> of the writer <axis>,
+                                        which here is another version: a
+                                        copied repository or a forged
+                                        version, not taken
     unsigned <id> <commit> <from>       a received version is not signed
                                         by an admitted key: not taken
     branch <id> <branch>                one per active branch

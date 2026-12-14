@@ -312,9 +312,25 @@ announce "$X2"
 run git shared status
 expect_eq "coordinata gia' usata da un'altra versione: T non avanza" "$(tip)" "$X1"
 expect_out "coordinata gia' usata: status lo dice" \
-	"has an invalid version vector: not taken"
+	"version $(printf '%.10s' "$X2") from $TRASH/M repeats version 2 of the writer Test Author ($(printf '%.10s' "$AX")), which here is another version: a copied repository or a forged version, not taken"
+expect_no_out "coordinata gia' usata: non e' un vettore non valido" \
+	"invalid version vector"
+announce "$X2"
+run git shared status --porcelain
+expect_out "coordinata gia' usata, porcelain" "dup-coordinate $IDM $X2 $AX 2 $TRASH/M"
+expect_no_out "coordinata gia' usata, porcelain: niente bad-vector" "bad-vector $IDM"
 expect_eq "coordinata gia' usata: niente da unire" \
 	"$(git shared status 2>/dev/null | grep -c 'merge')" "0"
+
+# La versione ripetuta sta sotto quella che arriva: X3 nasce da X2 con un
+# asse suo, e segue la regola; e' X2, che porta con se', a ripetere.
+TM=$X2
+X3=$(hand "$AX 2 6\n$VG 1 0\nbig-bang 1 7\n" x3)
+announce "$X3"
+run git shared status
+expect_eq "coordinata ripetuta sotto: T non avanza" "$(tip)" "$X1"
+expect_out "coordinata ripetuta sotto: status lo dice per la versione arrivata" \
+	"version $(printf '%.10s' "$X3") from $TRASH/M repeats version 2 of the writer"
 
 # --- distanze da T all'ultima versione vista sull'autorita' (status) --------------
 git config --global shared.heir false

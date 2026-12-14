@@ -508,6 +508,9 @@ exit:
 static int remote_side(Crown_t *c, const char *url, Oid_t *u, Auth_t *au)
 {
     Auth_t ta = AUTH_INIT;
+    VecAxis_t dup;
+    eVecCheck_t vc = VEC_CHECK_OK;
+    Str_t who = STR_INIT;
     int res = 1;
 
     fetch_tip(c, url, u);
@@ -523,9 +526,20 @@ static int remote_side(Crown_t *c, const char *url, Oid_t *u, Auth_t *au)
         msg_error(MSG_ERR_CROWN_OTHER_CREATOR, str_cstr(&c->e->path), url,
                   str_cstr(&au->creator));
         res = -1;
-    } else if (!vec_check(c->b, &c->t, u, 0)) {
+    } else if ((vc = vec_check(c->b, &c->t, u, 0, &dup)) == VEC_CHECK_BAD) {
         /* D-142: i vettori delle versioni che T non ha */
         msg_error(MSG_ERR_BAD_VECTOR, url, c->e->id);
+        res = -1;
+    } else if ((vc == VEC_CHECK_OK) && !oid_eq(u, &c->t) &&
+               !chain_is_ancestor(c->b, u, &c->t) &&
+               ((vc = vec_check(c->b, &c->t, u, 1, &dup)) == VEC_CHECK_BAD)) {
+        /* u e' nuova: la sua coordinata si guarda di nuovo, sapendolo */
+        msg_error(MSG_ERR_BAD_VECTOR, url, c->e->id);
+        res = -1;
+    } else if (vc == VEC_CHECK_DUP) {
+        /* D-142: una coordinata che T ha gia' in un'altra versione */
+        cmd_axis_label(c->b, &dup.axis, &who);
+        msg_error(MSG_ERR_DUP_COORD, url, c->e->id, dup.n, str_cstr(&who));
         res = -1;
     } else if (!same_family(c, u)) {
         /* Stesso creatore scritto, un'altra nascita (D-130): una copia con
@@ -535,6 +549,7 @@ static int remote_side(Crown_t *c, const char *url, Oid_t *u, Auth_t *au)
     } else {
         /* stesso file */
     }
+    str_free(&who);
     auth_free(&ta);
     return res;
 }

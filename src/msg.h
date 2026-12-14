@@ -168,6 +168,8 @@ typedef enum {
     MSG_STATUS_ALIEN,        /* versione, da dove (D-130) */
     MSG_STATUS_BAD_VECTOR,   /* versione, da dove (D-142) */
     MSG_ERR_BAD_VECTOR,      /* url o repo, uuid (D-142) */
+    MSG_STATUS_DUP_COORD,    /* versione, da dove, contatore, chi scrive (D-142) */
+    MSG_ERR_DUP_COORD,       /* url, uuid, contatore, chi scrive (D-142) */
     MSG_STATUS_BIRTH_CHANGED, /* nascita della catena, di .gitshared (D-130) */
     MSG_ERR_LINK_NEED_BIRTH, /* argomento (D-130) */
     MSG_ERR_LINK_BAD_BIRTH,  /* argomento (D-130) */

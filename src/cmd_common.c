@@ -1689,6 +1689,23 @@ void cmd_axis_author(GitBatch_t *b, const Oid_t *axis, Str_t *out)
     str_free(&body);
 }
 
+void cmd_axis_label(GitBatch_t *b, const Oid_t *axis, Str_t *out)
+{
+    char hex[OID_HEX_SIZE];
+    Str_t author = STR_INIT;
+
+    oid_to_hex(axis, hex);
+    hex[10] = '\0'; /* abbreviato, come nei messaggi */
+    cmd_axis_author(b, axis, &author);
+    str_reset(out);
+    if (author.len > 0U) {
+        str_addf(out, "%s (%s)", str_cstr(&author), hex);
+    } else {
+        str_add(out, hex);
+    }
+    str_free(&author);
+}
+
 void cmd_porc(int eol, const char *type, const char *key, const char *fmt, ...)
 {
     va_list ap;

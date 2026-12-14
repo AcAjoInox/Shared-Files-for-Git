@@ -49,6 +49,7 @@ void received_free(Received_t *rv)
     str_free(&rv->heir_gone);
     str_free(&rv->alien_from);
     str_free(&rv->vector_from);
+    str_free(&rv->dup_from);
     str_free(&rv->unsigned_from);
     changes_free(rv);
 }
@@ -887,13 +888,23 @@ static void alien_note(Received_t *rv, const Oid_t *v, const char *from)
     }
 }
 
-/* La prima versione con un vettore che non vale, per status (D-142). */
-static void vector_note(Received_t *rv, const Oid_t *v, const char *from)
+/* La prima versione con un vettore che non vale, o la prima che ripete una
+ * coordinata, per status (D-142). */
+static void vector_note(Received_t *rv, const Oid_t *v, const char *from,
+                        eVecCheck_t why, const VecAxis_t *dup)
 {
-    if (rv->vector_v.len == 0U) {
+    if ((why == VEC_CHECK_DUP) && (rv->dup_v.len == 0U)) {
+        rv->dup_v = *v;
+        str_reset(&rv->dup_from);
+        str_add(&rv->dup_from, from);
+        rv->dup_axis = dup->axis;
+        rv->dup_n = dup->n;
+    } else if ((why != VEC_CHECK_DUP) && (rv->vector_v.len == 0U)) {
         rv->vector_v = *v;
         str_reset(&rv->vector_from);
         str_add(&rv->vector_from, from);
+    } else {
+        /* la prima basta */
     }
 }
 
@@ -915,14 +926,19 @@ static void decide_filter(Decide_t *d, OidList_t *cand, const Tips_t *tips,
     int with_creator;
     int unsig;
     eCand_t res;
+    eVecCheck_t why;
+    VecAxis_t dup;
 
     for (k = 0U; k < cand->n; k++) {
         /* D-142: prima di ogni altra domanda il vettore della versione, e
          * di quelle nuove che porta con se', si verifica sui genitori. Da
          * qui le domande sulla storia si leggono dai vettori. */
-        if (!oid_eq(&cand->v[k], &d->t) && !vec_check(d->b, &d->t, &cand->v[k], 0)) {
+        why = oid_eq(&cand->v[k], &d->t)
+                  ? VEC_CHECK_OK
+                  : vec_check(d->b, &d->t, &cand->v[k], 0, &dup);
+        if (why != VEC_CHECK_OK) {
             oidlist_add(dropped, &cand->v[k]);
-            vector_note(rv, &cand->v[k], source_of(&cand->v[k], tips, in));
+            vector_note(rv, &cand->v[k], source_of(&cand->v[k], tips, in), why, &dup);
             continue;
         }
         res = judge(d, &cand->v[k], &ca, &with_creator, &repl, &gone, &accepted);
@@ -1088,6 +1104,8 @@ static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
     size_t k;
     size_t pick;
     eGsErr_t err = GS_OK;
+    eVecCheck_t why;
+    VecAxis_t dup;
 
     if ((cand->n == 1U) && oidlist_has(d->desc, &cand->v[0])) {
         /* una sola candidata, che discende da T: resta lei, e git non
@@ -1107,12 +1125,13 @@ static eGsErr_t advance(const SharedEntry_t *e, Decide_t *d, Oid_t *t,
          * si controllano; T e' della famiglia per ipotesi. */
         if (!oid_from_hex(&in, h, (size_t)(nl - h))) {
             in.len = 0U; /* riga non valida */
-        } else if (!oid_eq(&in, t) && !vec_check(d->b, t, &in, 1)) {
+        } else if (!oid_eq(&in, t) &&
+                   ((why = vec_check(d->b, t, &in, 1, &dup)) != VEC_CHECK_OK)) {
             /* D-142: qui la versione e' nuova di sicuro (nessun'altra la
              * contiene): se la sua coordinata e' gia' in T, e' di un'altra
              * versione, e non entra */
             oidlist_add(dropped, &in);
-            vector_note(rv, &in, source_of(&in, tips, ins));
+            vector_note(rv, &in, source_of(&in, tips, ins), why, &dup);
         } else if (oid_eq(&in, t) || family_ok(d, &in)) {
             oidlist_add(&tops, &in);
         } else if (in.len > 0U) {
@@ -1313,7 +1332,7 @@ eGsErr_t receive_restore_chain(const SharedEntry_t *e, GitBatch_t *b, Oid_t *t)
             }
         }
     }
-    if ((found != 0) && !vec_check(b, NULL, &tip, 0)) {
+    if ((found != 0) && (vec_check(b, NULL, &tip, 0, NULL) != VEC_CHECK_OK)) {
         msg_error(MSG_ERR_BAD_VECTOR, str_cstr(&src), e->id); /* D-142 */
         found = 0;
     }
@@ -1443,6 +1462,10 @@ static void received_reset(Received_t *rv)
     str_reset(&rv->alien_from);
     rv->vector_v.len = 0U;
     str_reset(&rv->vector_from);
+    rv->dup_v.len = 0U;
+    str_reset(&rv->dup_from);
+    rv->dup_axis.len = 0U;
+    rv->dup_n = 0UL;
     rv->unsigned_v.len = 0U;
     str_reset(&rv->unsigned_from);
     changes_free(rv);

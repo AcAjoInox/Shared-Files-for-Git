@@ -105,12 +105,20 @@ typedef struct {
                       * versione che porta con se', non vale (D-142): non
                       * candidata; len = 0 se nessuna */
     Str_t vector_from; /* da dove */
+    Oid_t dup_v;     /* una versione ricevuta che ripete una coordinata che T
+                      * ha gia' in un'altra versione (D-142): una repo
+                      * copiata o una versione falsa; non candidata; len = 0
+                      * se nessuna */
+    Str_t dup_from;  /* da dove */
+    Oid_t dup_axis;  /* l'asse ripetuto */
+    unsigned long dup_n; /* e il contatore */
 } Received_t;
 
 #define RECEIVED_INIT { OIDLIST_INIT, STR_INIT, STR_INIT, STR_INIT, STR_INIT, \
                         STR_INIT, 0, { 0U, { 0U } }, NULL, 0U, 0, 0, STR_INIT, \
                         { 0U, { 0U } }, { 0U, { 0U } }, STR_INIT, { 0U, { 0U } }, \
-                        STR_INIT, { 0U, { 0U } }, STR_INIT }
+                        STR_INIT, { 0U, { 0U } }, STR_INIT, { 0U, { 0U } }, \
+                        STR_INIT, { 0U, { 0U } }, 0UL }
 
 void received_free(Received_t *rv);
 

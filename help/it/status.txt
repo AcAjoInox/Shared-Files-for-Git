@@ -148,6 +148,13 @@ PORCELAIN
                                         vettore delle versioni non
                                         valido, o ne porta una che ce
                                         l'ha: non si prende
+    dup-coordinate <id> <commit> <asse> <n> <da dove>
+                                        una versione ricevuta ripete la
+                                        versione <n> di chi scrive
+                                        sull'asse <asse>, che qui e'
+                                        un'altra versione: una repo
+                                        copiata o una versione falsa, non
+                                        si prende
     unsigned <id> <commit> <da dove>    una versione ricevuta non e'
                                         firmata da una chiave ammessa:
                                         non si prende

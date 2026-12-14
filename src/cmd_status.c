@@ -581,6 +581,34 @@ static void print_bad_vector(const SharedEntry_t *e, const Received_t *rv)
     putchar('\n');
 }
 
+/* Una versione ricevuta che ripete una coordinata che T ha gia' in
+ * un'altra versione (D-142): una repo copiata o una versione falsa. Non
+ * candidata. */
+static void print_dup_coord(const SharedEntry_t *e, GitBatch_t *b, const Received_t *rv)
+{
+    char hex[OID_HEX_SIZE];
+    char ax[OID_HEX_SIZE];
+    Str_t who = STR_INIT;
+
+    if (rv->dup_v.len == 0U) {
+        return;
+    }
+    oid_to_hex(&rv->dup_v, hex);
+    if (s_porc != 0) {
+        oid_to_hex(&rv->dup_axis, ax);
+        cmd_porc(s_eol, "dup-coordinate", e->id, "%s %s %lu %s", hex, ax, rv->dup_n,
+                 str_cstr(&rv->dup_from));
+        return;
+    }
+    hex[10] = '\0'; /* abbreviato, come nei messaggi */
+    cmd_axis_label(b, &rv->dup_axis, &who);
+    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+    printf(msg(MSG_STATUS_DUP_COORD), hex, str_cstr(&rv->dup_from), rv->dup_n,
+           str_cstr(&who));
+    putchar('\n');
+    str_free(&who);
+}
+
 /* Una versione ricevuta non firmata da una chiave ammessa (D-133). Non
  * candidata. */
 static void print_unsigned(const SharedEntry_t *e, const Received_t *rv)
@@ -1038,6 +1066,7 @@ int cmd_status(int argc, char **argv)
             if (received) {
                 print_alien(e, &rv);
                 print_bad_vector(e, &rv);
+                print_dup_coord(e, &batch, &rv);
                 print_unsigned(e, &rv);
             }
             /* Cambi di autorita' da decidere (D-111): una riga, non uno

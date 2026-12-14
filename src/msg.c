@@ -481,6 +481,14 @@ static const char *const msg_en[] = {
     [MSG_ERR_BAD_VECTOR] =
         "%s: the chain of %s has a version with an invalid version vector: "
         "not taken",
+    [MSG_STATUS_DUP_COORD] =
+        "version %s from %s repeats version %lu of the writer %s, which here "
+        "is another version: a copied repository or a forged version, not "
+        "taken",
+    [MSG_ERR_DUP_COORD] =
+        "%s: the chain of %s repeats version %lu of the writer %s, which here "
+        "is another version: a copied repository or a forged version, not "
+        "taken",
     [MSG_ERR_LINK_NEED_BIRTH] =
         "%s: give the signed ID <uuid><birth>, as 'git shared status' "
         "shows it in a repository that has the file",

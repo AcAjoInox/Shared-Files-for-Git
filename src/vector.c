@@ -598,7 +598,8 @@ int vec_is_ancestor(GitBatch_t *b, const Oid_t *a, const Oid_t *c)
     return res;
 }
 
-int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c, int known_new)
+eVecCheck_t vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c, int known_new,
+                      VecAxis_t *dup)
 {
     const int with_t = (t != NULL) && (t->len > 0U);
     OidList_t stack = OIDLIST_INIT;
@@ -615,9 +616,15 @@ int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c, int known_new)
     size_t ax = 0U;
     int limited = 0;
     int deferred = 0;
+    int dupl = 0;   /* il no viene da una coordinata ripetuta */
     int has = 0;
     int ok = 1;
 
+    if (dup != NULL) {
+        dup->axis.len = 0U;
+        dup->n = 0UL;
+        dup->at = 0UL;
+    }
     if (with_t) {
         ok = (vec_of(b, t, &vt, &has) == GS_OK) && (has != 0);
     }
@@ -661,14 +668,20 @@ int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c, int known_new)
                  * confronto che fa comunque: qui nessun processo, e c non
                  * diventa verificata */
                 ok = (known_new == 0);
+                dupl = !ok;
                 deferred = 1;
-                continue;
+            } else {
+                if (limited == 0) {
+                    ok = new_versions(t, c, &news);
+                    limited = 1;
+                }
+                /* nuova, eppure con una coordinata che t ha gia' */
+                dupl = ok && oidlist_has(&news, &v);
+                ok = ok && !dupl;
             }
-            if (limited == 0) {
-                ok = new_versions(t, c, &news);
-                limited = 1;
+            if ((dupl != 0) && (dup != NULL)) {
+                *dup = got.v[ax];
             }
-            ok = ok && !oidlist_has(&news, &v);
             continue;
         }
         if (ok) {
@@ -693,7 +706,7 @@ int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c, int known_new)
     oidlist_free(&news);
     oidlist_free(&done);
     oidlist_free(&stack);
-    return ok;
+    return ok ? VEC_CHECK_OK : ((dupl != 0) ? VEC_CHECK_DUP : VEC_CHECK_BAD);
 }
 
 void vec_created(const Oid_t *version)

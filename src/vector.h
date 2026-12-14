@@ -120,8 +120,22 @@ void vec_created(const Oid_t *version);
  * versioni nuove e richiamera' con 1.
  * Domande al cat-file e letture dal lettore aperto; un processo
  * (rev-list) solo se c non sta poco sopra t. Al piu' GS_SCAN_MAX versioni.
+ *
+ * Esito: VEC_CHECK_OK; VEC_CHECK_DUP se una versione nuova segue la regola
+ * ma ripete una coordinata che t ha gia' in un'altra versione (una repo
+ * copiata, o una versione falsa): in *dup (se non e' NULL) l'asse e il
+ * contatore ripetuti; VEC_CHECK_BAD per tutto il resto (voce assente o
+ * malformata, regola non rispettata, storia troppo lunga, git che non
+ * risponde). Con t NULL il caso DUP non si vede.
  */
-int vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c, int known_new);
+typedef enum {
+    VEC_CHECK_OK = 0,
+    VEC_CHECK_BAD,
+    VEC_CHECK_DUP
+} eVecCheck_t;
+
+eVecCheck_t vec_check(GitBatch_t *b, const Oid_t *t, const Oid_t *c, int known_new,
+                      VecAxis_t *dup);
 
 /*
  * La versione v e' della catena locale (la sua punta, o una versione che

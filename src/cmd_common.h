@@ -352,6 +352,10 @@ eBirth_t cmd_birth(const SharedEntry_t *e, GitBatch_t *b, Oid_t *out);
  */
 void cmd_axis_author(GitBatch_t *b, const Oid_t *axis, Str_t *out);
 
+/* Chi scrive su un asse, per i messaggi: "<autore> (<asse abbreviato>)",
+ * o solo l'asse abbreviato se l'autore non si legge. */
+void cmd_axis_label(GitBatch_t *b, const Oid_t *axis, Str_t *out);
+
 /*
  * Riga "<tipo> <chiave>[ <campi>]" di --porcelain (D-119, D-120): eol '\n',
  * o NUL con -z; fmt NULL = nessun campo; chiave NULL o vuota = "-". Al piu'
