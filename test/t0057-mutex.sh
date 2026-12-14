@@ -136,6 +136,28 @@ expect_eq "vista in C aggiornata" "$(view C "$IDP")" "$(truth "$IDP")"
 run git shared wait --timeout 0
 expect_rc "wait di chi e' in coda: codice 2" 2
 
+# --- status: chi lo tiene e la coda ------------------------------------------
+run git shared status
+expect_rc "status di chi e' in coda: codice 0" 0
+expect_out "status: chi lo tiene" "    mutex  held by $TOP_A until "
+expect_out "status: la coda, con questa repo" "           queue: this repository, $TOP_C"
+expect_no_out "status: q.h non ha mutex" "sub/q.h${nl}    mutex"
+run git shared status --porcelain
+EXP=$(sed -n 's/^holder \([0-9]* [0-9]*\) /\1 /p' "$MUTEX_DIR/$IDP")
+expect_out "status --porcelain: riga mutex" "mutex $IDP $EXP"
+expect_out "status --porcelain: coda, prima B" "mutex-queue $IDP $(sed -n 's/^queue //p' "$MUTEX_DIR/$IDP" | sed -n 1p)"
+expect_out "status --porcelain: coda, poi C" "mutex-queue $IDP $(sed -n 's/^queue //p' "$MUTEX_DIR/$IDP" | sed -n 2p)"
+expect_no_out "status --porcelain: nessuna riga per q.h" "mutex $IDQ"
+BEFORE=$(truth "$IDP")
+run git shared status --no-receive --porcelain
+expect_out "status --no-receive: riga mutex" "mutex $IDP "
+expect_eq "status non tocca la verita'" "$(truth "$IDP")" "$BEFORE"
+cd "$TRASH/A" || exit 1
+run git shared status
+expect_out "status di chi lo tiene" "    mutex  yours until "
+expect_out "status di chi lo tiene: la coda" "           queue: $TOP_B, $TOP_C"
+cd "$TRASH/B" || exit 1
+
 # --- publish e update sono trasparenti ------------------------------------
 BEFORE=$(truth "$IDP")
 change p.h b1
@@ -170,6 +192,9 @@ run git shared wait --timeout 0 p.h
 expect_rc "wait: lo ridice finche' lock non conferma" 0
 run git shared wait --timeout 0 sub/q.h
 expect_rc "wait su un altro file: codice 2" 2
+run git shared status
+expect_out "status: passato e non confermato" "    mutex  passed to this repository, yours until "
+expect_out "status: passato, il comando" "(git shared lock p.h)"
 run git shared lock p.h
 expect_rc "lock conferma: codice 0" 0
 expect_out "lock conferma: preso" "p.h: mutex taken, yours until "
@@ -213,6 +238,10 @@ expect_fail "libero: la cartella dei mutex non c'e'" test -e "$MUTEX_DIR"
 expect_fail "libero: nessuna vista in A" test -e ".git/shared/mutex/$IDP"
 expect_fail "libero: nessuna vista in B" test -e "$TRASH/B/.git/shared/mutex/$IDP"
 expect_fail "libero: nessuna vista in C" test -e "$TRASH/C/.git/shared/mutex/$IDP"
+run git shared status
+expect_no_out "status con il mutex libero: nessuna riga" "mutex"
+run git shared status --porcelain
+expect_no_out "status --porcelain con il mutex libero: nessuna riga" "mutex"
 run git shared unlock p.h
 expect_rc "unlock di un mutex libero: codice 1" 1
 expect_err "unlock di un mutex libero: errore" "'p.h': this repository does not hold the mutex"
@@ -339,6 +368,8 @@ expect_rc "cartelle diverse: codice 1" 1
 expect_err "cartelle diverse: chi lo tiene" "'p.h': $TOP_A holds the mutex until "
 expect_err "cartelle diverse: il rimedio" "set the same shared.mutexDir in both"
 expect_fail "cartelle diverse: niente nell'altra cartella" test -e "$TRASH/.other/$IDP"
+run git -c shared.mutexDir="$TRASH/.other" shared status
+expect_out "cartelle diverse: status mostra la vista" "    mutex  held by $TOP_A until "
 run git -c shared.mutexDir=rel/dir shared lock p.h
 expect_rc "shared.mutexDir relativo: codice 1" 1
 expect_err "shared.mutexDir relativo: errore" "shared.mutexDir must be an absolute path"

@@ -78,6 +78,11 @@ DESCRIPTION
                           created before set): the note says on which
                           branch it is shared. Nothing to do.
 
+    If a repository holds the mutex of the file (git shared lock
+    --help), a line "mutex" says which one and until when, and the
+    next line the repositories waiting in the queue, in order. status
+    only reads the mutex.
+
 OPTIONS
     --peers
         Also shows, for each peer: same version; older version (publish);
@@ -204,6 +209,10 @@ PORCELAIN
     announced <id> <repo>               announced, not received
     stranger <id> <repo>                announced by a non-peer
     to-merge <id> <repo>
+    mutex <id> <since> <expires> <repo> the repository that holds the
+                                        mutex of the file
+    mutex-queue <id> <asked at> <repo>  a repository in the queue, one
+                                        line each, in order
     peer <id> <state> <repo>            --peers: same, behind, newer,
                                         none, announced, left, gone,
                                         unreachable

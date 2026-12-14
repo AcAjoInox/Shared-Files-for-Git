@@ -530,6 +530,17 @@ static int own_path(const Repo_t *r, const char *id, const char *suffix,
     return ok;
 }
 
+void mutex_view(const Repo_t *r, const char *id, Mutex_t *m)
+{
+    Str_t path = STR_INIT;
+
+    mutex_free(m);
+    if (own_path(r, id, "", 0, &path)) {
+        load(str_cstr(&path), m);
+    }
+    str_free(&path);
+}
+
 /* <id>.held: "<da quando> <scadenza>". 1 se c'e' e vale. */
 static int held_read(const Repo_t *r, const char *id, unsigned long *since,
                      unsigned long *expires)
@@ -614,9 +625,7 @@ eMutexRes_t mutex_lock(const Repo_t *r, const SharedEntry_t *e, const char *dir,
     } else if (t.holder.len == 0U) {
         /* Libero qui, ma per la vista di un'altra repo, non scaduta: le
          * due repo guardano cartelle diverse. */
-        if (own_path(r, e->id, "", 0, &path)) {
-            load(str_cstr(&path), &view);
-        }
+        mutex_view(r, e->id, &view);
         if ((view.holder.len > 0U) && !str_eq(&view.holder, me) &&
             (view.expires > now)) {
             mismatch = 1;

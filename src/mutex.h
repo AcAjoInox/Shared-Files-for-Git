@@ -87,6 +87,10 @@ int mutex_has_view(const char *top);
  */
 void mutex_peek(const char *dir, const char *id, Mutex_t *m);
 
+/* La vista del file in questa repo, com'e' scritta: senza applicare le
+ * scadenze. m libero se non c'e' o non vale. */
+void mutex_view(const Repo_t *r, const char *id, Mutex_t *m);
+
 /* 1 se questa repo sa gia' di tenere il mutex da `since` (<id>.held). */
 int mutex_acked(const Repo_t *r, const char *id, unsigned long since);
 

@@ -48,6 +48,7 @@
 #include "mem.h"
 #include "merge.h"
 #include "msg.h"
+#include "mutex.h"
 #include "inbox.h"
 #include "peers.h"
 #include "receive.h"
@@ -62,6 +63,69 @@ static int s_porc = 0;
 /* --vectors: con --porcelain, il vettore di T di ogni file (D-142). */
 static int s_vectors = 0;
 static int s_eol = '\n';
+
+/*
+ * Il mutex del file tra le repo locali (D-147, mutex.h), se qualcuno lo
+ * tiene: chi, fino a quando, e la coda. Si legge la verita' (mdir: la
+ * cartella dei mutex, "" se non si ricava), senza scrivere nulla; se li'
+ * e' libero vale la vista di questa repo non ancora scaduta, quella di
+ * una repo che guarda un'altra cartella. Nessun processo.
+ * --porcelain: "mutex <id> <da quando> <scadenza> <repo>" e, per ogni repo
+ * in coda nell'ordine, "mutex-queue <id> <ora della richiesta> <repo>".
+ */
+static void print_mutex(const Repo_t *r, const SharedEntry_t *e, const char *mdir)
+{
+    Mutex_t m = MUTEX_INIT;
+    Str_t list = STR_INIT;
+    char when[32];
+    const char *me = str_cstr(&r->top);
+    size_t i;
+
+    if (mdir[0] != '\0') {
+        mutex_peek(mdir, e->id, &m);
+    }
+    if (m.holder.len == 0U) {
+        mutex_view(r, e->id, &m);
+        if ((m.holder.len > 0U) && (str_eq(&m.holder, me) || (m.expires <= mutex_now()))) {
+            mutex_free(&m); /* scaduta, o di questa repo e non piu' vera */
+        }
+    }
+    if (m.holder.len == 0U) {
+        goto exit;
+    }
+    if (s_porc != 0) {
+        cmd_porc(s_eol, "mutex", e->id, "%lu %lu %s", m.since, m.expires,
+                 str_cstr(&m.holder));
+        for (i = 0U; i < m.nq; i++) {
+            cmd_porc(s_eol, "mutex-queue", e->id, "%lu %s", m.q[i].at, m.q[i].repo);
+        }
+        goto exit;
+    }
+    (void)cmd_local_date(m.expires, when, sizeof when);
+    printf("    %-6s ", msg(MSG_STATUS_FIELD_MUTEX));
+    if (!str_eq(&m.holder, me)) {
+        printf(msg(MSG_STATUS_MUTEX_HELD), str_cstr(&m.holder), when);
+    } else if (mutex_acked(r, e->id, m.since)) {
+        printf(msg(MSG_STATUS_MUTEX_MINE), when);
+    } else {
+        printf(msg(MSG_STATUS_MUTEX_PASSED), when, str_cstr(&e->path));
+    }
+    putchar('\n');
+    if (m.nq > 0U) {
+        for (i = 0U; i < m.nq; i++) {
+            str_addf(&list, "%s%s", (i > 0U) ? ", " : "",
+                     (strcmp(m.q[i].repo, me) == 0) ? msg(MSG_STATUS_MUTEX_HERE)
+                                                    : m.q[i].repo);
+        }
+        printf("    %-6s ", "");
+        printf(msg(MSG_STATUS_MUTEX_QUEUE), str_cstr(&list));
+        putchar('\n');
+    }
+
+exit:
+    str_free(&list);
+    mutex_free(&m);
+}
 
 /* Una nota per ogni repo dell'elenco (compatto); kw: tipo della riga di
  * --porcelain. Un avviso di una repo che non e' un peer (stranger): la
@@ -847,6 +911,7 @@ int cmd_status(int argc, char **argv)
     Str_t elsewhere = STR_INIT; /* branch che dichiara il file (B-16) */
     Str_t alt_path = STR_INIT;
     Str_t chain = STR_INIT;      /* refs/shared/<id> (B-51) */
+    Str_t mdir = STR_INIT;       /* cartella dei mutex (D-147) */
     Oid_t tip;
     Str_t *urls = NULL;          /* --remote: creatori */
     unsigned char *sel = NULL;   /* --remote: file da chiedere */
@@ -920,6 +985,7 @@ int cmd_status(int argc, char **argv)
     }
     batch_open = 1;
     rc = GS_EXIT_OK;
+    (void)mutex_dir(&repo, &mdir); /* "" se non si ricava: solo la vista */
     if (no_receive) {
         /* niente da scrivere: attese e selfPath restano come sono */
     } else {
@@ -1135,6 +1201,9 @@ int cmd_status(int argc, char **argv)
                     print_notes(e, &rv.to_merge, MSG_STATUS_TO_MERGE, "to-merge");
                 }
             }
+            if (e->in_config && e->valid) {
+                print_mutex(&repo, e, str_cstr(&mdir));
+            }
             /* Peer: per i file collegati e non in attesa di set o link. */
             if (with_peers && e->in_config && (e->pending != SHARED_PENDING_SET) &&
                 (e->pending != SHARED_PENDING_LINK)) {
@@ -1171,5 +1240,6 @@ exit:
     str_free(&chain);
     str_free(&elsewhere);
     str_free(&list);
+    str_free(&mdir);
     return rc;
 }

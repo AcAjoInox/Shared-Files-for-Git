@@ -530,6 +530,12 @@ typedef enum {
     MSG_UNLOCK_RELEASED,     /* file */
     MSG_UNLOCK_PASSED,       /* file, repo che lo riceve */
     MSG_UNLOCK_WITHDRAWN,    /* file */
+    MSG_STATUS_FIELD_MUTEX,
+    MSG_STATUS_MUTEX_MINE,   /* scadenza */
+    MSG_STATUS_MUTEX_PASSED, /* scadenza, file */
+    MSG_STATUS_MUTEX_HELD,   /* repo che lo tiene, scadenza */
+    MSG_STATUS_MUTEX_QUEUE,  /* elenco delle repo in coda */
+    MSG_STATUS_MUTEX_HERE,
 
     MSG_COUNT
 } eMsgId_t;

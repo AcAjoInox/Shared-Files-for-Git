@@ -1162,6 +1162,13 @@ static const char *const msg_en[] = {
     [MSG_UNLOCK_RELEASED] = "%s: mutex released",
     [MSG_UNLOCK_PASSED] = "%s: mutex passed to %s",
     [MSG_UNLOCK_WITHDRAWN] = "%s: request withdrawn from the queue",
+    [MSG_STATUS_FIELD_MUTEX] = "mutex",
+    [MSG_STATUS_MUTEX_MINE] = "yours until %s",
+    [MSG_STATUS_MUTEX_PASSED] =
+        "passed to this repository, yours until %s (git shared lock %s)",
+    [MSG_STATUS_MUTEX_HELD] = "held by %s until %s",
+    [MSG_STATUS_MUTEX_QUEUE] = "queue: %s",
+    [MSG_STATUS_MUTEX_HERE] = "this repository",
 };
 
 _Static_assert(sizeof msg_en / sizeof msg_en[0] == MSG_COUNT,

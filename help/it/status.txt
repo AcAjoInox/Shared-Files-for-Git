@@ -77,6 +77,10 @@ DESCRIZIONE
     lo dice. Una nota dice anche quando una versione ricevuta toglie un
     erede: non si prende.
 
+    Se un repository tiene il mutex del file (git shared lock --help),
+    una riga "mutex" dice quale e fino a quando, e la riga dopo i
+    repository in coda, nell'ordine. status il mutex lo legge soltanto.
+
     Se qui manca la catena delle versioni di un file, status la
     ricostruisce dall'ultima versione vista sul creatore, senza rete, o
     da un peer locale, e lo dice. Se nessuno ce l'ha, una nota dice di
@@ -211,6 +215,11 @@ PORCELAIN
     announced <id> <repo>               annunciata, non ricevuta
     stranger <id> <repo>                annunciata da chi non e' un peer
     to-merge <id> <repo>
+    mutex <id> <da quando> <scadenza> <repo>
+                                        il repository che tiene il mutex
+                                        del file
+    mutex-queue <id> <richiesta> <repo> un repository in coda, una riga
+                                        ciascuno, nell'ordine
     peer <id> <stato> <repo>            --peers: same, behind, newer,
                                         none, announced, left, gone,
                                         unreachable
