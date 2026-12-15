@@ -23,7 +23,7 @@ make install    # copia git-shared, git-shared-maps e git-shared-live in ~/bin (
 git shared -h   # verifica
 ```
 
-Se `git shared` non viene trovato, la cartella con l'eseguibile al `PATH`. Su Windows, per avere anche `git shared --help`, lancia `make install` da amministratore.
+Se `git shared` non viene trovato, aggiungi la cartella con l'eseguibile al `PATH`. Su Windows, per avere anche `git shared --help`, lancia `make install` da amministratore.
 
 ## In due minuti
 
@@ -45,8 +45,8 @@ git shared publish                    # A riceve un avviso
 # In A adotto la versione nuova
 cd ~/progetti/A
 git shared status                     # opzionale, common.h: notifica versione nuova da applicare
-git shared update
-git commit -m "aggiorno common.h"
+git shared update                     # ottieni la nuova versione del file
+git commit -m "aggiorno common.h"     # conferma la nuova versione del file
 ```
 
 ```mermaid
@@ -80,18 +80,18 @@ Il primo argomento è una cartella, quindi è la repo da aggiornare: è come `gi
 git shared update --peers
 ```
 
-I peer lavorano in parallelo. In ognuno si applica solo una versione nuova su un file senza modifiche locali. I casi da guardare a mano vengono saltati, ognuno con il motivo: modifiche locali, divergenza, merge o rebase in corso. Una repo che non vuole essere aggiornata da fuori si esclude con `git config shared.peerUpdate false`.
+I peer lavorano in parallelo. In ognuno si applica solo una versione nuova su un file senza modifiche locali. I casi da guardare a mano vengono saltati, ognuno con la propria motivazione: modifiche locali, divergenza, merge o rebase in corso. Una repo che non vuole essere aggiornata da fuori si esclude con `git config shared.peerUpdate false`.
 
 ## Come funziona
 
 - **Nessuna repo principale.** Tutte le repo che usano il file (i *peer*) sono alla pari, e tutte possono modificarlo. Non c'è un server: le repo si parlano direttamente.
 - **`.gitshared`.** Elenca i file shared della repo. Lo gestisce l'estensione e si versiona con la repo, come `.gitmodules`.
-- **Una storia per file.** Ogni file shared ha una sua piccola storia di versioni, uguale in tutti i peer e separata da quella del progetto. Serve a capire quale versione è più recente.
-- **Pubblicare, ricevere, applicare.** `publish` crea una versione e avvisa i peer. Ogni peer la riceve da sé al suo primo comando `git shared`, senza toccare i tuoi file. `update` la porta nel progetto, e tu confermi con un commit.
+- **Una storia per file.** Ogni file shared ha una sua piccola storia di versioni, uguale in tutti i peer e separata da quella del progetto.
+- **Pubblicare, ricevere, applicare.** `publish` crea una versione e avvisa i peer. Ogni peer riceve la notifica di una nuova versione da sé al suo primo comando `git shared`, senza modificare il file shared. `update` la porta nel progetto, e tu confermi con un commit. L'utente ha sempre facoltà di decidere.
 
 ## Il file `.gitshared`
 
-`.gitshared` sta nella radice della repo e si committa come ogni altro file: ogni commit porta l'elenco dei suoi file shared e, per ognuno, la versione da cui viene il suo contenuto. Lo scrive l'estensione; tu lo leggi nei diff e nelle pull request. Un esempio, con due file shared:
+`.gitshared` sta nella radice della repo e si committa come ogni altro file: ogni commit porta l'elenco dei suoi file shared e, per ognuno, la versione da cui viene il suo contenuto. Il file viene gestito in automatico dall'estensione. Un esempio, con due file shared:
 
 ```ini
 # Managed by 'git shared': do not edit by hand.
@@ -114,15 +114,15 @@ I peer lavorano in parallelo. In ognuno si applica solo una versione nuova su un
 
 | Voce | Che cosa dice | Chi la scrive |
 |---|---|---|
-| `[shared "<nome>"]` | Il nome del file nel gruppo: uguale in tutti i peer, anche dove il path è diverso | `set`, `link` |
+| `[shared "<nome>"]` | Il nome del file shared: uguale in tutti i peer, anche dove il path è diverso | `set`, `link` |
 | `id` | L'UUID del file shared, la chiave della sua storia di versioni | `set`; `link` lo copia |
-| `birth` | La nascita: la versione con cui il file è entrato in un remoto (il creatore). Con l'UUID forma l'ID firmato `<uuid><nascita>` che mostra `git shared status`. Zero finché il file è solo locale | il primo `push` (con un suo commit di `.gitshared`) |
+| `birth` | La nascita: la versione con cui il file è entrato in una repo remota per la prima volta (il creatore). Con l'UUID forma l'ID firmato `<uuid><nascita>` che mostra `git shared status`. Assume valore Zero finché il file è solo locale | il primo `push` (con un suo commit di `.gitshared`) |
 | `path` | Dove sta il file in questa repo | `set`, `link`, `mv` |
 | `oldpath` | I path che aveva prima di un `git shared mv`, uno per riga | `mv` |
 | `branch` | I branch di default dove il file è shared, uno per riga. `set`, `link` e una repo clonata li copiano nell'elenco locale, che cambia `git shared branch`; su un branch che non è nell'elenco il file è un file normale (*sospeso*) | `set`, `link`, `git shared branch --default` |
 | `base` | La versione da cui viene il contenuto committato: è ciò che distingue una versione nuova da applicare da una tua modifica da pubblicare. Zero vuol dire la prima versione; `none` che non c'è ancora una versione in comune (dopo `link --merge`) | `link`, e `update`, `pull`, `update --peers` insieme al file |
 
-Qualche cosa da sapere:
+Da sapere sul file `.gitshared`:
 
 - **Viaggia con i commit.** Cambiare branch, fare un reset, un merge o il pull di un branch di un collega porta con sé il `.gitshared` giusto, quindi lo stato del file è sempre quello del commit su cui sei. `publish` non lo tocca: la versione nuova ricorda invece il commit da cui viene (`From: <commit>`).
 - **Non modificarlo a mano.** Una `base` che non è una versione del file, o nessuna `base`, rende il file *incoerente*. `publish` rifiuta una `base` entrata con un commit che non ha toccato il file, perché pubblicare su una base spostata a mano annullerebbe le versioni dei peer. `verify --base` fallisce se cambiano `id` o `birth`, o se `base` torna indietro.
@@ -163,7 +163,7 @@ Qualche cosa da sapere:
 | `git shared relocate [--copy]` | Avvisa i peer che la repo è stata spostata o copiata |
 | `git shared lang [en\|it]` | Lingua del manuale |
 
-Ogni comando ha la sua pagina: `git shared <comando> --help`. Le stesse pagine sono nella cartella [`help/`](help/) (in italiano in [`help/it/`](help/it/)).
+Ogni comando ha una sua pagina dedicata: `git shared <comando> --help`. Le stesse pagine sono nella cartella [`help/`](help/) (in italiano in [`help/it/`](help/it/)).
 
 ## Gli stati
 
@@ -173,7 +173,7 @@ Ogni comando ha la sua pagina: `git shared <comando> --help`. Le stesse pagine s
 | da applicare | C'è una versione più recente | `git shared update` |
 | da committare | Hai applicato con `update`, manca il commit | `git commit` |
 | da pubblicare | Hai una modifica, o una versione unita, che i peer non hanno | `git shared publish` |
-| divergente | Tu e un peer avete modificato il file separatamente | `git shared update` |
+| divergente | Tu e un peer avete modificato il file separatamente | `git shared update`, se vuoi |
 | unione in corso | `update` ha trovato un conflitto | Correggi, `git add`, `git shared update`; oppure `git shared update --ours` / `--theirs` |
 | in attesa di commit | `set`, `link`, `unlink` o `mv` non ancora committato | `git commit` o `git restore` |
 | sospeso | Su questo branch il file non è shared | Niente, o `git shared branch` |
@@ -236,41 +236,17 @@ git shared push
 git shared pull -c
 ```
 
-Chi non può scrivere sul creatore è un **lettore**: la sua personale versione resta con lui, in locale e sul suo remote, e git shared non la consegna al creatore. Per proporre una modifica, il lettore può aprire una pull request sulla repository del creatore, come per qualunque altro file di quella repository; dopo il merge, `git shared publish` (a mano o dalla CI) ne fa una versione nuova.
-
-### Le firme
-
-Sull'hosting basta un token per pubblicare, e un token si ruba. Un file può nascere **firmato**: da quel momento ogni sua versione è un commit firmato con la chiave SSH di chi la crea, e chi la riceve dal remoto la prende solo se la firma è di una chiave ammessa. È una scelta che si fa una volta, al primo push:
-
-```sh
-git config user.signingKey ~/.ssh/id_ed25519   # la chiave che usi già per GitHub
-git shared push --sign origin common.h
-```
-
-Le chiavi ammesse (i **signers**) viaggiano con il file, come il creatore e gli eredi. La prima è la tua, scritta nella nascita del file: la garantisce l'ID firmato, quindi nessuno deve fidarsi della prima chiave che vede. Un file nato senza `--sign` resta senza firme.
-
-```sh
-git shared signers common.h                       # le chiavi del file
-git shared signers add ~/chiavi/eva.pub common.h  # ammette un'editrice (solo l'autorità)
-git shared signers remove ~/chiavi/eva.pub common.h   # la revoca
-git shared push
-```
-
-- Chi ha solo il token non pubblica più: la sua versione non è firmata da una chiave ammessa, `pull` non la prende e `status` la mostra. Il file resta all'ultima versione valida.
-- Un erede porta con sé la sua chiave, che non firma niente finché un signer non la **ratifica**: `push` e `publish` lo chiedono (`ratify? [y/N]`), oppure `git shared signers ratify <url> <file>`. Se la risposta è no (`signers remove`), l'erede esce dalla linea di successione.
-- Un erede ratificato che si incorona firma con una chiave già ammessa. Un sovrano fuori dalla linea no: il cambio aspetta la tua decisione (`crown --accept` o `--reject`), e `status` dice che non è firmato. L'ultima parola è sempre tua.
-
-Servono git 2.34 e `ssh-keygen` (Git for Windows ce l'ha). I dettagli sono in `git shared signers --help`.
+Chi non può scrivere sul creatore è un **lettore**: la sua personale versione resta con lui, in locale e sul suo remote, e git shared non la consegna al creatore. Per proporre una modifica, il lettore può aprire una pull request sulla repository del creatore, come per qualunque altro file di quella repository.
 
 ### E se il creatore sparisce?
 
-Il creatore non cambia mai: è l'identità remota immutabile del file. Può capitare però che la sua repository venga cancellata, o che tu non riesca più a raggiungerla. Non si perde nulla, perché ogni repository che usa il file conserva tutta la storia; si perde solo il punto d'incontro. git shared ti permette di sceglierne uno nuovo: il **sovrano**, mentre il creatore resta immutato. Il remoto da cui arrivano e verso cui vanno le versioni, il creatore o l'ultimo sovrano, rappresenta l'**autorità** del file.
+Il creatore non cambia mai: è l'identità remota immutabile del file. Può capitare però che la repository venga cancellata, o che tu non riesca più a raggiungerla. Non si perde nulla, perché ogni repository che usa il file conserva tutta la storia; si perde solo il punto d'incontro. git shared ti permette di sceglierne uno nuovo: il **sovrano**, mentre il creatore resta immutato. Il remoto da cui arrivano e verso cui vanno le versioni, il creatore o l'ultimo sovrano, rappresenta l'**autorità** del file.
 
 Tre regole lo fanno funzionare:
 
-- **Gli eredi si conoscono prima.** Le prime due repo che fanno push del file sull'autorità dal proprio remote, e che hanno i permessi per scrivere, diventano i suoi **eredi** (Adamo ed Eva). I loro indirizzi viaggiano nella storia delle versioni, quindi ogni repository li conosce prima che servano, e `git shared status` li elenca. Si definisce **casata** un proprietario su un hosting, per esempio le repo`github.com/tu/A` e `github.com/tu/B` appartengono ad una stessa casata. I due eredi sono di casate diverse per prevenire il caso più grave  della sparizione delle repo in seguito ad una cancellazione di un account. Ogni nuovo sovrano ha i suoi eredi allo stesso modo. Per escludere il tuo remote dagli eredi: `git config shared.heir false`.
+- **Gli eredi.** Le prime due repo che fanno push del file sull'autorità dal proprio remote, e che hanno i permessi per scrivere, diventano i suoi **eredi** (Adamo ed Eva). I loro indirizzi viaggiano nella storia delle versioni, quindi ogni repository li conosce a priori, e `git shared status` li elenca. Si definisce **casata** un proprietario su un hosting: per esempio le repo `github.com/tu/A` e `github.com/tu/B` appartengono ad una stessa casata `github.com/tu`. I due eredi sono di casate diverse per prevenire il caso più grave della sparizione delle repo in seguito ad una cancellazione di un account. Ogni nuovo sovrano ha i suoi eredi allo stesso modo. Per escludere il tuo remote dagli eredi: `git config shared.heir false`.
 - **Decide l'utente.** Non si può distinguere un remoto sparito da uno che momentaneamente non risponde, quindi nessun remoto diventa autorità in maniera automatica. Quando l'autorità smette di rispondere, `push` dice a un erede che può prenderne il posto con `git shared crown <file>` (senza remoto, `crown` incorona il tuo `origin`).
-- **Gli altri trovano il nuovo sovrano da soli, e decidono.** Quando l'autorità non risponde, `git shared pull` prova gli eredi nell'ordine di successione. Quando uno di loro si è incoronato, `pull` lo mostra e chiede se seguirlo; in uno script o in CI si ferma con il comando da lanciare, `git shared crown <url> <file>`. Trovare il nuovo sovrano è automatico, seguirlo no: un cambio di autorità è proprio ciò che una persona deve vedere. Un'autorità che risponde ma non ha più il file non è sparita: `pull` lo dice e non cerca gli eredi.
+- **Gli altri trovano il nuovo sovrano da soli, e decidono.** Quando l'autorità non risponde, `git shared pull` prova gli eredi nell'ordine di successione. Quando uno di loro si è incoronato, `pull` lo mostra e chiede se seguirlo; in uno script o in CI si ferma con il comando da lanciare, `git shared crown <url> <file>`. Trovare il nuovo sovrano è automatico, seguirlo no: un cambio di autorità deve essere accettato dall'utente. Un'autorità che risponde ma non ha più il file non è sparita: `pull` lo comunica e non cerca gli eredi.
 
 ```mermaid
 sequenceDiagram
@@ -304,7 +280,31 @@ Se D smette di rispondere, `pull` prova G, poi H, poi B.
 
 Gli eredi sono un suggerimento, non un obbligo. Chi può scrivere su un qualsiasi altro remoto può farne il sovrano con `git shared crown <remote> <file>`; gli altri lo seguono con lo stesso comando e il suo URL, senza permessi di scrittura. Un sovrano che non è un erede `pull` lo segnala, con il comando per seguirlo, ma non lo segue da solo. Un cambio di autorità che ti arriva da un peer locale, o dall'autorità stessa, aspetta che tu lo accetti (`git shared crown --accept`) o lo rifiuti (`--reject`).
 
-Attenzione, Il creatore può sempre ritornare. `git shared status --remote` lo segnala, e `git shared crown --restore` ti permette di tornare a seguirlo. Un sovrano che era uno dei suoi eredi può anche restituirgli la corona, e tutti i suoi lettori tornano con lui.
+Attenzione, il creatore può sempre ritornare. `git shared status --remote` lo segnala, e `git shared crown --restore` ti permette di tornare a seguirlo. Un sovrano che era uno dei suoi eredi può anche restituirgli la corona, e tutti i suoi lettori tornano con lui.
+
+### Le firme
+
+Un file può nascere **firmato**: da quel momento ogni sua versione è un commit firmato con la chiave SSH di chi la crea, e chi la riceve dal remoto la prende solo se la firma è di una chiave ammessa. È una scelta che si fa una volta, al primo push:
+
+```sh
+git config user.signingKey ~/.ssh/id_ed25519   # la chiave che usi già per GitHub
+git shared push --sign origin common.h
+```
+
+Le chiavi ammesse (i **signers**) viaggiano con il file, come il creatore e gli eredi. La prima è la tua, scritta nella nascita del file: la garantisce l'ID firmato, quindi nessuno deve fidarsi della prima chiave che vede. Un file nato senza `--sign` resta senza firme.
+
+```sh
+git shared signers common.h                       # le chiavi del file
+git shared signers add ~/chiavi/eva.pub common.h  # ammette un'editrice (solo l'autorità)
+git shared signers remove ~/chiavi/eva.pub common.h   # la revoca
+git shared push
+```
+
+- Chi ha solo il token non pubblica più: la sua versione non è firmata da una chiave ammessa, `pull` non la prende e `status` la mostra. Il file resta all'ultima versione valida.
+- Un erede porta con sé la sua chiave, che non firma niente finché un signer non la **ratifica**: `push` e `publish` lo chiedono (`ratify? [y/N]`), oppure `git shared signers ratify <url> <file>`. Se la risposta è no (`signers remove`), l'erede esce dalla linea di successione.
+- Un erede ratificato che si incorona firma con una chiave già ammessa. Un sovrano fuori dalla linea no: il cambio aspetta la tua decisione (`crown --accept` o `--reject`), e `status` dice che non è firmato. L'ultima parola è sempre tua.
+
+Servono git 2.34 e `ssh-keygen` (Git for Windows ce l'ha). I dettagli sono in `git shared signers --help`.
 
 ### Il controllo nella CI: git shared verify
 
@@ -413,11 +413,11 @@ Quando una repo tiene il mutex di un file (vedi [Uso in locale con agenti AI](#u
 
 Non cambia nulla, né qui né nelle altre repo: legge soltanto, con `git shared status --porcelain --no-receive` e `git shared log --porcelain --no-receive` in ognuna, e non usa mai la rete. I lettori di un file remoto restano invisibili: compaiono solo gli editori diventati eredi o sovrani.
 
-`maps` è un programma a parte, `git-shared-maps`, installato accanto a `git-shared`: se `git-shared` non ha un comando, `git shared <nome>` lancia `git-shared-<nome>` dal `PATH`, come fa git con `git-<nome>`. Il core non lo conosce. La sua pagina: `git shared maps --help`.
+`maps` è un programma a parte, `git-shared-maps`. Installalo accanto a `git-shared`. Per consultare il manuale dedicato: `git shared maps --help`.
 
 ## Prestazioni
 
-Gli stessi comandi sui tre sistemi, con git 2.56.1 (dicembre 2026). Ogni comando avvia lo stesso numero di processi git su Windows, Linux e macOS: li conta la colonna *processi git*.
+Gli stessi comandi sui tre sistemi, con git 2.56.1 (ultimo aggiornamento dicembre 2026). Ogni comando avvia lo stesso numero di processi git su Windows, Linux e macOS: li conta la colonna *processi git*.
 
 | Comando | Scenario | processi git | Windows | Linux | macOS |
 |---|---|---:|---:|---:|---:|
@@ -442,36 +442,36 @@ Gli stessi comandi sui tre sistemi, con git 2.56.1 (dicembre 2026). Ogni comando
 
 Come sono state misurate:
 
-- **Windows**: Windows 11, a mano, su una macchina senza altro in esecuzione. Ogni valore è la mediana di 7 esecuzioni, la migliore registrata finora; da un giro all'altro i tempi cambiano del 25–30%.
+- **Windows**: Windows 11, a mano, su una macchina senza altro in esecuzione. Ogni valore è la mediana di 7 esecuzioni, la migliore registrata finora.
 - **Linux e macOS**: un giro del workflow GitHub `prestazioni` (Linux su x86_64, macOS su arm64). I runner di GitHub sono macchine virtuali condivise, quindi questi tempi sono solo indicativi. Il trattino indica un valore non ancora riportato qui.
-- **Remoto**: verso una repository sullo stesso disco, quindi è il lavoro di git shared senza la rete. Verso GitHub si aggiunge la rete: nelle nostre prove un comando che la usa ha impiegato da 2 a 7 secondi, come un `git fetch` o un `git push`. Usano la rete solo `push`, `pull`, `status --remote`, `link <url>`, `ls` e `crown`; tutto il resto resta locale.
+- **Remoto**: verso GitHub si aggiunge la rete: nelle nostre prove un comando che la usa ha impiegato da 2 a 7 secondi, come un `git fetch` o un `git push`. Usano la rete solo `push`, `pull`, `status --remote`, `link <url>`, `ls` e `crown`; tutto il resto resta locale.
 
 `status` non legge la storia del progetto, quindi non rallenta quando la repository cresce.
 
 ### Perché Windows è più lento
 
-git shared lavora attraverso git, e git gira come processi separati: da 4 per uno `status` fino a circa 100 per un `update --peers` su 32 peer. Su Linux e macOS avviare un processo costa poco. Git è nato su Linux: su Windows gira attraverso uno strato di compatibilità che emula quello che Linux offre (MinGW e MSYS2), e Windows non ha nulla di simile alla `fork` di Linux, quindi ogni processo viene creato da zero e l'emulazione va preparata ogni volta. Il risultato è un costo per processo git di circa 20–26 ms su Windows, contro 1,5 ms su Linux e 3–6 ms su macOS; `git --version` da solo impiega circa 30 ms su Windows e 1 ms su Linux.
+git shared lavora attraverso git, e git richiama N processi separati: da 4 per uno `status` fino a circa 100 per un `update --peers` su 32 peer. Su Linux e macOS avviare un processo costa poco. Git è nato su Linux: su Windows gira attraverso uno strato di compatibilità che emula quello che Linux offre pagando il costo in prestazioni. Il risultato è un costo per processo git di circa 20–26 ms su Windows, contro 1,5 ms su Linux e 3–6 ms su macOS; `git --version` da solo impiega circa 30 ms su Windows e 1 ms su Linux.
 
-Su Windows quindi il tempo è quasi tutto processi, ed è togliendone che si guadagna. Dove i processi costano poco emerge il lavoro dentro git shared: ricevere 20 file su Linux richiede 92 ms con soli 6 processi, spesi soprattutto nelle domande fatte una per una a `git cat-file`. Non ancora misurati: i file con le firme.
+Su Windows quindi il tempo di esecuzione è quasi tutto occupato dall'avvio dei processi, ed è riducendone il numero che si guadagna in prestazioni. È stato fatto un lavoro di ottimizzazione per cercare di ridurre il più possibile il numero di processi da eseguire per rendere la UX godibile anche su Windows. C'è ancora strada da fare. Non ancora misurati: i file con le firme.
 
 ### Misurarle da sé
 
-Le misure sono script in `test/prestazioni/`: `sh test/prestazioni/run.sh` le lancia tutte, e ogni valore riporta il numero di processi git che il comando avvia. Il workflow `prestazioni`, da lanciare a mano dalla scheda Actions, esegue gli stessi script su Linux e macOS. Lì controlla solo i processi, contro i limiti scritti in `test/prestazioni/processi.sh`: non dipendono dal carico della macchina, quindi un processo in più è una regressione.
+Le misure sono script in `test/prestazioni/`: `sh test/prestazioni/run.sh` le lancia tutte, e ogni valore riporta il numero di processi git che il comando avvia. Il workflow `prestazioni`, da lanciare a mano dalla scheda Actions, esegue gli stessi script su Linux e macOS.
 
 ## Limiti di Shared Files for Git
 
 - Al massimo 32 peer locali per file.
-- L'estensione va installata su ogni macchina che pubblica o applica versioni. Chi non ce l'ha usa la repo normalmente.
+- L'estensione va installata su ogni macchina che pubblica o applica versioni. Chi non ce l'ha usa la repo normalmente e il file shared resta un normale file.
 
 ## Uso in locale con agenti AI
 
-Più agenti AI lavorano sulla stessa macchina, ognuno nel suo progetto, e i progetti hanno file shared in comune: un header, un contratto di API, una configurazione. `git shared` permette loro di lavorare su quei file a turno, senza conflitti e senza un orchestratore esterno: nessun agente dirige gli altri, e le regole sono uguali per tutti.
+Più agenti AI lavorano sulla stessa macchina, ognuno nel suo progetto, e i progetti hanno file shared in comune. `git shared` permette loro di lavorare su quei file a turno, senza conflitti e senza un orchestratore esterno: nessun agente dirige gli altri, e le regole sono uguali per tutti.
 
 Lo rendono possibile due cose. `git shared wait` fa dormire un agente finché qualcosa cambia, invece di chiedere di continuo, e un **mutex** per ogni file shared dice a chi tocca modificarlo.
 
 ### Il mutex
 
-Il mutex di un file lo tiene una repo alla volta; le altre aspettano in coda, nell'ordine in cui l'hanno chiesto. Chi lo tiene parte dall'ultima versione e nessun altro pubblica nel frattempo: ogni versione segue la precedente, quindi non c'è nulla da unire.
+Il mutex di un file è un gettone che una repo alla volta detiene; le altre aspettano in coda, nell'ordine in cui l'hanno chiesto. Chi lo tiene parte dall'ultima versione e nessun altro pubblica nel frattempo: ogni versione segue la precedente, quindi non c'è nulla da unire.
 
 ```
 git shared lock include/common.h      # prende il mutex, o si mette in coda
@@ -507,11 +507,11 @@ Dettagli: `git shared lock --help`, `git shared unlock --help`, `git shared wait
 
 ### Dillo ai tuoi agenti
 
-Un agente non legge questa pagina: legge le istruzioni del progetto in cui lavora. Se usi agenti AI in locale su più progetti in parallelo che hanno file shared in comune, **aggiungi il contenuto di [doc/AGENTS.md](doc/AGENTS.md) al file di istruzioni di ogni progetto** (`AGENTS.md`, `CLAUDE.md` o quello che legge il tuo strumento). È un blocco breve, in inglese, che dice all'agente il ciclo qui sopra, di rilasciare sempre il mutex, di ricontrollare il suo lavoro quando arriva una versione nuova, di prendere le versioni arrivate prima di finire e di ricontrollare il codice che usa il file, e di fermarsi e segnalare quando trova un conflitto.
+Un agente legge le istruzioni del progetto in cui lavora. Se usi agenti AI in locale su più progetti in parallelo che hanno file shared in comune, **aggiungi il contenuto di [doc/AGENTS.md](doc/AGENTS.md) al file di istruzioni di ogni progetto** (`AGENTS.md`, `CLAUDE.md` o quello che legge il tuo strumento). È un blocco breve, che spiega all'agente il ciclo qui sopra: rilasciare sempre il mutex, ricontrollare il suo lavoro quando arriva una versione nuova, prendere le versioni arrivate prima di finire e ricontrollare il codice che usa il file, fermarsi e segnalare quando trova un conflitto.
 
 ### I tuoi agenti in tempo reale: git shared live
 
-Mentre i tuoi agenti lavorano, `git shared live` te li fa guardare: lo apri in uno qualunque dei progetti e segue tutto il gruppo, in una pagina nel browser.
+Mentre i tuoi agenti lavorano, `git shared live` ti mostra il flusso di lavoro tramite interfaccia interattiva: lo apri in uno qualunque dei progetti e segue il lavoro di tutto il gruppo di agenti, in una pagina nel browser.
 
 ![git shared live: cinque progetti, due file shared, due agenti al lavoro](doc/live.png)
 
@@ -527,7 +527,7 @@ La pagina mostra i progetti e i loro file shared come un grafo, e si muove mentr
 
 Guarda e basta: non cambia niente nei progetti, non usa mai la rete e non lancia processi finché nessuno fa niente. Ogni comando `git shared` che cambia qualcosa scrive una riga in `.git/shared/events` del suo progetto, e `live` segue quelle righe. La pagina la serve `live` stesso, solo su `127.0.0.1`, con un token casuale nell'indirizzo. Funziona anche senza agenti, ma è fatto per loro: le tue modifiche le conosci già.
 
-Opzioni: `--no-browser` stampa l'indirizzo senza aprirlo, `--port <n>` sceglie la porta, `--porcelain` stampa gli eventi come righe per uno script, senza la pagina; `&demo` aggiunto all'indirizzo mostra un gruppo simulato. `live` è un programma a parte, `git-shared-live`, installato accanto a `git-shared`. La sua pagina: `git shared live --help`.
+Opzioni: `--no-browser` stampa l'indirizzo senza aprirlo, `--port <n>` sceglie la porta, `--porcelain` stampa gli eventi come righe per uno script, senza la pagina; `&demo` aggiunto all'indirizzo mostra un gruppo simulato. `live` è un programma a parte, `git-shared-live`, installato accanto a `git-shared`. Per consultare il manuale dedicato: `git shared live --help`.
 
 ## Domande frequenti e alternative
 
