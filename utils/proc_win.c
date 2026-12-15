@@ -19,6 +19,10 @@
 #include "proc.h"
 #include "sys_win.h"
 
+/* Flag interno di proc_start per proc_hand_over: il figlio usa stdin,
+ * stdout e stderr del padre, p->out resta NULL. */
+#define PROC_STDIO_INHERIT 0x10U
+
 /*
  * Aggiunge un argomento alla riga di comando con le regole di
  * CommandLineToArgvW: tra virgolette se contiene spazi o virgolette;
@@ -394,5 +398,17 @@ eGsErr_t proc_finish(Proc_t *p, int *exit_code)
 
 exit:
     (void)CloseHandle(h);
+    return err;
+}
+
+/* Windows non ha exec: il programma e' un figlio, e lo si aspetta. */
+eGsErr_t proc_hand_over(const char *const argv[], int *exit_code)
+{
+    Proc_t p;
+    eGsErr_t err = proc_start(&p, argv, PROC_STDIO_INHERIT);
+
+    if ((err == GS_OK) && (proc_finish(&p, exit_code) != GS_OK)) {
+        *exit_code = GS_EXIT_FATAL;
+    }
     return err;
 }

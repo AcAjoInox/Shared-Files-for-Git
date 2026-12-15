@@ -132,13 +132,13 @@ static int ext_name_ok(const char *name)
 /*
  * D-124: lancia git-shared-<argv[1]> dal PATH con gli argomenti che
  * seguono, con stdin, stdout e stderr di questo processo, e ne restituisce
- * il codice di uscita. -1 se non c'e'.
+ * il codice di uscita. -1 se non c'e'. Su POSIX ritorna solo in questo
+ * caso: lo strato prende il posto di questo processo (proc_hand_over).
  */
 static int run_extension(int argc, char **argv)
 {
     const char **args;
     Str_t exe = STR_INIT;
-    Proc_t p;
     int code = -1;
     int i;
 
@@ -153,10 +153,8 @@ static int run_extension(int argc, char **argv)
     }
     args[argc - 1] = NULL;
     (void)fflush(stdout);
-    if (proc_start(&p, args, PROC_STDIO_INHERIT) == GS_OK) {
-        if (proc_finish(&p, &code) != GS_OK) {
-            code = GS_EXIT_FATAL;
-        }
+    if (proc_hand_over(args, &code) != GS_OK) {
+        code = -1;
     }
     free(args);
     str_free(&exe);

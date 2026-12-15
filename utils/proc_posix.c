@@ -1,5 +1,5 @@
 /*
- * proc_posix.c - processi figli su Linux (fork + exec).
+ * proc_posix.c - processi figli su Linux e macOS (fork + exec).
  */
 #define _POSIX_C_SOURCE 200809L /* fork, pipe, fdopen, waitpid con -std=c11 */
 
@@ -32,23 +32,28 @@ static void close_fd(int *fd)
     *fd = -1;
 }
 
-/* Nel figlio, dopo fork: collega i descrittori e lancia il programma.
- * fd_out < 0: stdin, stdout e stderr del padre (PROC_STDIO_INHERIT); se
- * l'exec fallisce, un byte su fd_fail (chiuso all'exec) lo dice al padre. */
-static _Noreturn void child_exec(const char *const argv[], unsigned flags,
-                                 int fd_in, int fd_out, int fd_fail)
+/* execv/execvp non modificano argv: il cast toglie solo il const. Ritorna
+ * solo se il programma non parte. */
+static void exec_program(const char *const argv[])
 {
-    int null_fd = (fd_out >= 0) ? open("/dev/null", O_RDWR) : -1;
+    if (strchr(argv[0], '/') != NULL) {
+        (void)execv(argv[0], (char *const *)argv);
+    } else {
+        (void)execvp(argv[0], (char *const *)argv);
+    }
+}
+
+/* Nel figlio, dopo fork: collega i descrittori e lancia il programma. */
+static _Noreturn void child_exec(const char *const argv[], unsigned flags,
+                                 int fd_in, int fd_out)
+{
+    int null_fd = open("/dev/null", O_RDWR);
     size_t i;
-    char fail = 1;
 
     if ((flags & PROC_CLEAN_ENV) != 0U) {
         for (i = 0U; proc_repo_env[i] != NULL; i++) {
             (void)unsetenv(proc_repo_env[i]); /* solo nel figlio */
         }
-    }
-    if (fd_out < 0) {
-        goto run; /* i descrittori del padre (D-124) */
     }
     if (fd_in >= 0) {
         (void)dup2(fd_in, STDIN_FILENO);
@@ -69,59 +74,15 @@ static _Noreturn void child_exec(const char *const argv[], unsigned flags,
         (void)dup2(fd_out, STDERR_FILENO);
     }
     (void)close(fd_out);
-
-run:
-    /* execv/execvp non modificano argv: il cast toglie solo il const. */
-    if (strchr(argv[0], '/') != NULL) {
-        (void)execv(argv[0], (char *const *)argv);
-    } else {
-        (void)execvp(argv[0], (char *const *)argv);
-    }
-    if (fd_fail >= 0) {
-        (void)!write(fd_fail, &fail, 1U);
-    }
+    exec_program(argv);
     _exit(127); /* come la shell quando il comando non si trova */
 }
 
-/* PROC_STDIO_INHERIT (D-124): fork, exec con i descrittori del padre, e
- * una pipe chiusa all'exec che resta muta se il programma parte. */
-static eGsErr_t start_inherit(Proc_t *p, const char *const argv[],
-                              unsigned flags)
+eGsErr_t proc_hand_over(const char *const argv[], int *exit_code)
 {
-    int fail_fd[2] = { -1, -1 };
-    pid_t pid;
-    ssize_t n;
-    char b = 0;
-    eGsErr_t err = GS_ERR_PROC;
-
-    if (pipe(fail_fd) != 0) {
-        goto exit;
-    }
-    set_cloexec(fail_fd[0]);
-    set_cloexec(fail_fd[1]);
-    pid = fork();
-    if (pid < 0) {
-        goto exit;
-    }
-    if (pid == 0) {
-        (void)close(fail_fd[0]);
-        child_exec(argv, flags, -1, -1, fail_fd[1]);
-    }
-    close_fd(&fail_fd[1]);
-    do {
-        n = read(fail_fd[0], &b, 1U);
-    } while ((n < 0) && (errno == EINTR));
-    if (n > 0) {
-        (void)waitpid(pid, NULL, 0); /* exec fallito: programma assente */
-        goto exit;
-    }
-    p->handle = (intptr_t)pid;
-    err = GS_OK;
-
-exit:
-    close_fd(&fail_fd[0]);
-    close_fd(&fail_fd[1]);
-    return err;
+    (void)exit_code; /* lo da' il programma, al posto nostro */
+    exec_program(argv);
+    return GS_ERR_PROC;
 }
 
 eGsErr_t proc_start(Proc_t *p, const char *const argv[], unsigned flags)
@@ -136,9 +97,6 @@ eGsErr_t proc_start(Proc_t *p, const char *const argv[], unsigned flags)
     p->handle = 0;
     p->reaped = 0;
     p->status = 0;
-    if ((flags & PROC_STDIO_INHERIT) != 0U) {
-        return start_inherit(p, argv, flags);
-    }
     if (pipe(out_fd) != 0) {
         goto exit;
     }
@@ -156,7 +114,7 @@ eGsErr_t proc_start(Proc_t *p, const char *const argv[], unsigned flags)
     if (pid == 0) {
         close_fd(&out_fd[0]);
         close_fd(&in_fd[1]);
-        child_exec(argv, flags, in_fd[0], out_fd[1], -1);
+        child_exec(argv, flags, in_fd[0], out_fd[1]);
     }
     close_fd(&out_fd[1]);
     close_fd(&in_fd[0]);

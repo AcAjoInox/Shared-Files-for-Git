@@ -40,12 +40,6 @@ typedef struct {
 /* Lo stderr del figlio va nella stessa pipe dello stdout: il padre
  * raccoglie tutto il testo di un figlio insieme (update --peers, D-115). */
 #define PROC_STDERR_OUT  0x8U
-/* Il figlio usa stdin, stdout e stderr del padre: p->out resta NULL e si
- * attende con proc_finish (git-shared-<nome>, D-124). Esclude gli altri
- * flag sui descrittori. Un programma che non si trova fa fallire
- * proc_start anche su POSIX, dove l'exec avviene dopo il fork. */
-#define PROC_STDIO_INHERIT 0x10U
-
 /* Variabili tolte da PROC_CLEAN_ENV; l'elenco termina con NULL. */
 extern const char *const proc_repo_env[];
 
@@ -89,5 +83,17 @@ eGsErr_t proc_collect(Proc_t *p, Str_t *out, int *exit_code);
 /* proc_start + proc_collect. */
 eGsErr_t proc_capture(const char *const argv[], unsigned flags, Str_t *out,
                       int *exit_code);
+
+/*
+ * Cede il posto ad argv[0], con stdin, stdout e stderr di questo processo
+ * (git-shared-<nome>, D-124). GS_OK con il codice di uscita del programma
+ * quando e' finito; GS_ERR_PROC se non parte (es. non si trova). Prima
+ * svuotare stdout.
+ *
+ * Su POSIX, se il programma parte, non ritorna: prende il posto di questo
+ * processo (exec). Cosi' un segnale arriva al programma: con un figlio,
+ * "kill" su git shared live fermava solo noi e live restava acceso.
+ */
+eGsErr_t proc_hand_over(const char *const argv[], int *exit_code);
 
 #endif /* GS_PROC_H */

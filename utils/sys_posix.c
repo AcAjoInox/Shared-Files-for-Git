@@ -1,7 +1,10 @@
 /*
- * sys_posix.c - servizi del sistema operativo su Linux.
+ * sys_posix.c - servizi del sistema operativo su Linux e macOS.
  */
 #define _POSIX_C_SOURCE 200809L
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE /* st_mtimespec, nascosto da _POSIX_C_SOURCE */
+#endif
 
 #include "sys.h"
 
@@ -18,6 +21,13 @@
 #include <unistd.h>
 
 #include "mem.h"
+
+/* L'ora di modifica con i nanosecondi: su macOS ha un altro nome. */
+#ifdef __APPLE__
+#define ST_MTIM st_mtimespec
+#else
+#define ST_MTIM st_mtim
+#endif
 
 char *sys_getenv(const char *name)
 {
@@ -234,8 +244,8 @@ int sys_file_stamp(const char *path, SysStamp_t *st)
     st->mtime = 0ULL;
     if (stat(path, &s) == 0) {
         st->size = (unsigned long long)s.st_size;
-        st->mtime = ((unsigned long long)s.st_mtim.tv_sec * 1000000000ULL) +
-                    (unsigned long long)s.st_mtim.tv_nsec;
+        st->mtime = ((unsigned long long)s.ST_MTIM.tv_sec * 1000000000ULL) +
+                    (unsigned long long)s.ST_MTIM.tv_nsec;
         rc = 0;
     }
     return rc;

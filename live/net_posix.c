@@ -2,6 +2,9 @@
  * net_posix.c - socket per git-shared-live su POSIX. Vedi net.h.
  */
 #define _POSIX_C_SOURCE 200809L
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE /* INADDR_LOOPBACK, nascosto da _POSIX_C_SOURCE */
+#endif
 
 #include <arpa/inet.h>
 #include <errno.h>
