@@ -88,6 +88,7 @@ typedef enum {
     MSG_ERR_UNLINK_ELSEWHERE, /* id, branch */
     MSG_ERR_PRUNE,           /* file, peer */
     MSG_ERR_NOT_LINKED,      /* path */
+    MSG_ERR_INCONSISTENT,    /* path */
     MSG_ERR_BRANCH_RESET_ALONE,
     MSG_ERR_BRANCH_DEFAULT_OP,
     MSG_ERR_BRANCH_COMMIT,
@@ -258,6 +259,9 @@ typedef enum {
     MSG_PUSH_NOTHING_NEW,    /* file, ruolo, URL, quando */
     MSG_PUSH_SKIPPED,        /* path, separati da ", " */
     MSG_SKIP_STATE,          /* file, stato */
+    MSG_SKIP_UNLINKED,       /* file, stato */
+    MSG_SKIP_INCONSISTENT,   /* file, stato */
+    MSG_UPD_DISCARDED,       /* file */
     MSG_UPD_RECEIVED,        /* file */
     MSG_UPD_APPLIED,         /* file */
     MSG_UPD_COMMITTED,       /* file */
@@ -324,6 +328,10 @@ typedef enum {
     MSG_STATUS_AUTH_NO_FILE, /* ruolo */
     MSG_LINK_COPY,           /* url, autorita' (D-111) */
     MSG_STATUS_CHAIN_MISSING, /* path (D-112, B-51) */
+    MSG_STATUS_MOVED,        /* path nuovo, path, path nuovo */
+    MSG_STATUS_GONE,         /* path, path */
+    MSG_STATUS_ENTRY_REMOVED,
+    MSG_STATUS_ENTRY_ORPHAN, /* id */
     MSG_CREATOR_SEEN,        /* data (D-112, B-53) */
     MSG_AUTH_CHANGE,         /* url, provenienza, versione (D-111) */
     MSG_AUTH_BY_PEER,        /* peer */

@@ -34,7 +34,8 @@ DESCRIZIONE
                           modificato a mano, oppure nessun branch dichiara
                           piu' il file: mv <vecchio> <nuovo> per una
                           rinomina, unlink (con l'id, nell'ultimo caso),
-                          oppure restore di .gitshared
+                          oppure restore di .gitshared. Una nota dice
+                          quale
     suspended on this branch (...)
                           questo branch non e' tra i branch del file: qui
                           e' un file normale. Lo stato vero e' tra
@@ -213,6 +214,13 @@ PORCELAIN
     auth-change-from <id> <versione> <repo>
     auth-change-creator <id> <versione> <url>
     chain-missing <id>
+    missing <id> <path nuovo>           incoerente: l'ultimo commit non ha
+                                        il file; il path a cui e' stato
+                                        rinominato, vuoto se non si sa
+    undeclared <id> <head|none>         incoerente: il file non e' in
+                                        .gitshared; head: l'ultimo commit
+                                        ha ancora la sua voce; none: non
+                                        l'ha nessun branch
     elsewhere <id> <branch>             absent: il branch che lo dichiara
     renamed <id> <path di prima>
     uncommitted-base <id> <versione> <file>

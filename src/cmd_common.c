@@ -51,6 +51,7 @@ int cmd_parse(int argc, char **argv, unsigned allowed, eMsgId_t usage,
     o->from_copy = 0U;
     o->sign = 0U;
     o->dashdash = 0U;
+    o->named = 0U;
     while ((i < argc) && (end_opts == 0) && (argv[i][0] == '-') &&
            (argv[i][1] != '\0')) {
         if (strcmp(argv[i], "--") == 0) {
@@ -1342,6 +1343,28 @@ int cmd_repo_path(const Repo_t *r, const char *user_path, Str_t *out)
     return ok && (out->len <= GS_PATH_MAX);
 }
 
+int cmd_skip_entry(const char *path, eState_t st, int named)
+{
+    eMsgId_t id = MSG_SKIP_STATE;
+    int rc = GS_EXIT_OK;
+
+    if ((st == STATE_INCONSISTENT) && (named != 0)) {
+        msg_error(MSG_ERR_INCONSISTENT, path);
+        rc = GS_EXIT_ERROR;
+    } else {
+        if (st == STATE_INCONSISTENT) {
+            id = MSG_SKIP_INCONSISTENT;
+        } else if (st == STATE_UNLINKED) {
+            id = MSG_SKIP_UNLINKED;
+        } else {
+            /* in attesa: basta il commit */
+        }
+        printf(msg(id), path, state_name(st));
+        putchar('\n');
+    }
+    return rc;
+}
+
 int cmd_select(Repo_t *r, const char *user_path, unsigned char *sel)
 {
     Str_t full = STR_INIT;
@@ -1377,11 +1400,11 @@ int cmd_select(Repo_t *r, const char *user_path, unsigned char *sel)
         for (i = 0U; i < r->n; i++) {
             e = &r->v[i];
             if (e->in_gitshared && e->valid && (sel[i] == 0U)) {
-                printf(msg(MSG_SKIP_STATE), str_cstr(&e->path),
-                       state_name((e->pending != SHARED_PENDING_NONE)
-                                      ? STATE_PENDING
-                                      : STATE_UNLINKED));
-                putchar('\n');
+                (void)cmd_skip_entry(str_cstr(&e->path),
+                                     (e->pending != SHARED_PENDING_NONE)
+                                         ? STATE_PENDING
+                                         : STATE_UNLINKED,
+                                     0);
             }
         }
     } else {

@@ -94,7 +94,7 @@ run git shared publish a.h
 expect_rc "scollegato, publish <file>: codice 1" 1
 run git shared update
 expect_rc "scollegato, update: codice 0" 0
-expect_out "scollegato, update: riga per il file saltato" "a.h: unlinked, nothing to do"
+expect_out "scollegato, update: riga per il file saltato" "a.h: unlinked, skipped: run 'git shared link' first"
 
 # --- B-16: branch nato prima del set -------------------------------------------
 # Sezione locale c'e', .gitshared del branch non dichiara il file: qui non e'
@@ -132,6 +132,10 @@ expect_out "B-16: su main allineato" "state  aligned"
 git config -f .gitshared --remove-section shared.c.h
 run git shared status
 expect_out "B-16: sezione tolta a mano: incoerente" "inconsistent"
+expect_out "U-06: sezione tolta a mano, nota con il rimedio" \
+	"note   its entry is in the last commit but not in .gitshared: 'git checkout HEAD -- .gitshared' brings it back"
+run git shared status --porcelain
+expect_out "U-06: sezione tolta a mano, porcelain" "undeclared $ID16 head"
 git checkout -- .gitshared
 run git shared status
 expect_out "B-16: ripristinata: allineato" "state  aligned"

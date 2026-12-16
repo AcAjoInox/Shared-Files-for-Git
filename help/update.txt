@@ -87,7 +87,8 @@ DESCRIPTION
 
 OPTIONS
     -f, --force
-        Overwrite changes that are not committed.
+        Overwrite changes that are not committed. A line says for which
+        files there were any.
 
     --peers
         Also update and commit every local peer, in parallel (see

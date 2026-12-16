@@ -139,8 +139,9 @@ int cmd_publish(int argc, char **argv)
             msg_error(MSG_PUB_DIVERGED, label);
             rc = GS_EXIT_ERROR;
         } else {
-            printf(msg(MSG_SKIP_STATE), label, state_name(st));
-            putchar('\n');
+            if (cmd_skip_entry(label, st, (first < argc)) != GS_EXIT_OK) {
+                rc = GS_EXIT_ERROR;
+            }
         }
     }
 

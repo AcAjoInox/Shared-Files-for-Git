@@ -190,6 +190,20 @@ git rm -q c.h
 git commit -q -m "rm c.h"
 run git shared status
 expect_out "cancellato: incoerente" "inconsistent"
+# U-06: la causa e il rimedio; update e publish non dicono "nothing to do"
+expect_out "cancellato: nota con il rimedio" \
+	"note   not in the last commit: if deleted, run 'git shared unlink c.h'; if renamed, 'git shared mv c.h <new path>'"
+run git shared status --porcelain
+expect_out "cancellato, porcelain: missing senza path nuovo" "missing $ID "
+for c in update publish; do
+	run git shared $c
+	expect_rc "cancellato, $c: codice 0" 0
+	expect_out "cancellato, $c: file saltato" \
+		"c.h: inconsistent, skipped: 'git shared status' says why and how to fix it"
+	run git shared $c c.h
+	expect_rc "cancellato, $c <file>: codice 1" 1
+	expect_err "cancellato, $c <file>: errore" "'c.h' is inconsistent"
+done
 run git shared unlink -c c.h
 expect_rc "cancellato: unlink riesce" 0
 expect_fail "cancellato: catena tolta" has_chain "$ID"
@@ -204,6 +218,10 @@ ID=$(shared_id c.h)
 git reset -q --hard HEAD~1
 run git shared status
 expect_out "orfana: incoerente" "inconsistent"
+expect_out "orfana: nota con il rimedio" \
+	"note   no branch declares this file any more: run 'git shared unlink $ID'"
+run git shared status --porcelain
+expect_out "orfana, porcelain: undeclared" "undeclared $ID none"
 run git shared unlink "$ID"
 expect_rc "orfana: codice 0" 0
 expect_out "orfana: messaggio" "Removed the leftover local data of $ID."

@@ -540,6 +540,117 @@ static void print_heirs(const SharedEntry_t *e, GitBatch_t *b)
 }
 
 /*
+ * U-06: il path nuovo di un file rinominato e committato senza git shared
+ * mv, in to ("" se non si ricava: cancellato, o il path di .gitshared non
+ * c'e' mai stato). HEAD non ha il path, quindi l'ultimo commit che lo
+ * tocca e' quello che lo ha tolto: le sue rinomine le trova git. Due
+ * processi, solo per un file che manca da HEAD.
+ */
+static void find_moved(Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                       Str_t *to)
+{
+    const char *path = str_cstr(&e->path);
+    const char *rev[] = { "-C", str_cstr(&r->top), "--literal-pathspecs",
+                          "rev-list", "-1", "HEAD", "--", path, NULL };
+    const char *diff[] = { "-C", str_cstr(&r->top), "diff-tree", "-r", "-M",
+                           "--diff-filter=R", "--name-status", "-z",
+                           "--no-commit-id", NULL, NULL };
+    Str_t commit = STR_INIT;
+    Str_t out = STR_INIT;
+    Str_t name = STR_INIT;
+    const char *p;
+    const char *from;
+    Oid_t oid;
+    int code = 1;
+
+    str_reset(to);
+    if ((git_capture(rev, PROC_STDERR_NULL, &commit, &code) != GS_OK) ||
+        (code != 0)) {
+        goto exit;
+    }
+    str_trim_eol(&commit);
+    if (commit.len == 0U) {
+        goto exit;
+    }
+    diff[9] = str_cstr(&commit);
+    if ((git_capture(diff, PROC_STDERR_NULL, &out, &code) != GS_OK) ||
+        (code != 0)) {
+        goto exit;
+    }
+    /* "R<somiglianza>" NUL <path di prima> NUL <path nuovo> NUL ... */
+    p = str_znext(&out, NULL);
+    while ((p != NULL) && (to->len == 0U)) {
+        from = str_znext(&out, p);
+        p = (from != NULL) ? str_znext(&out, from) : NULL;
+        if (p != NULL) {
+            if (strcmp(from, path) == 0) {
+                str_add(to, p);
+            }
+            p = str_znext(&out, p);
+        }
+    }
+    /* Vale se c'e' ancora, e non e' gia' un altro file shared. */
+    if (to->len > 0U) {
+        str_addf(&name, "HEAD:%s", str_cstr(to));
+        if ((git_batch_blob(b, str_cstr(&name), &oid) == 0) ||
+            (repo_find_path(r, str_cstr(to)) != NULL)) {
+            str_reset(to);
+        }
+    }
+
+exit:
+    str_free(&name);
+    str_free(&out);
+    str_free(&commit);
+}
+
+/*
+ * U-06: perche' il file e' incoerente e con quale comando se ne esce. Qui
+ * le due cause che nessun altro messaggio dice: HEAD non ha il file, e
+ * .gitshared non ha la voce. La catena assente, la nascita diversa e la
+ * base che non vale le dicono le loro note.
+ */
+static void print_inconsistent(Repo_t *r, const SharedEntry_t *e,
+                               GitBatch_t *b, const StateInfo_t *si)
+{
+    const char *path = str_cstr(&e->path);
+    Str_t to = STR_INIT;
+    int declared = 0;
+
+    if (e->in_gitshared && (si->h.len > 0U)) {
+        return;
+    }
+    if (e->in_gitshared) {
+        find_moved(r, e, b, &to);
+    } else if (repo_rev_declares(b, "HEAD", e->id, &declared) != GS_OK) {
+        return; /* solo una nota in meno */
+    } else {
+        /* la voce manca: declared dice se l'ultimo commit ce l'ha */
+    }
+    if (s_porc != 0) {
+        if (e->in_gitshared) {
+            cmd_porc(s_eol, "missing", e->id, "%s", str_cstr(&to));
+        } else {
+            cmd_porc(s_eol, "undeclared", e->id, "%s",
+                     (declared != 0) ? "head" : "none");
+        }
+    } else {
+        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+        if (!e->in_gitshared && (declared != 0)) {
+            fputs(msg(MSG_STATUS_ENTRY_REMOVED), stdout);
+        } else if (!e->in_gitshared) {
+            printf(msg(MSG_STATUS_ENTRY_ORPHAN), e->id);
+        } else if (to.len > 0U) {
+            printf(msg(MSG_STATUS_MOVED), str_cstr(&to), path, str_cstr(&to));
+        } else {
+            printf(msg(MSG_STATUS_GONE), path, path);
+        }
+        putchar('\n');
+    }
+    str_free(&to);
+}
+
+/*
  * B-59: la base del .gitshared del working tree non e' quella di HEAD (un
  * update non committato, poi rimandato a mano o tolto dallo staging).
  * Committare .gitshared porta in HEAD quella base: giusto se il file ha le
@@ -1239,6 +1350,9 @@ int cmd_status(int argc, char **argv)
                         putchar('\n');
                     }
                 }
+            }
+            if ((st == STATE_INCONSISTENT) && (bstate != BIRTH_MISMATCH)) {
+                print_inconsistent(&repo, e, &batch, &si);
             }
             /* Non dichiarato qui: dove lo e' (B-16, D-095). */
             if ((found != 0) && (s_porc != 0)) {

@@ -285,6 +285,8 @@ static const char *const msg_en[] = {
     [MSG_ERR_PRUNE] = "%s: cannot remove peer %s",
     [MSG_ERR_NOT_LINKED] =
         "'%s' is not linked here: run 'git shared link' first",
+    [MSG_ERR_INCONSISTENT] =
+        "'%s' is inconsistent: 'git shared status' says why and how to fix it",
     [MSG_ERR_BRANCH_RESET_ALONE] =
         "--reset cannot be used with --add, --remove or --default",
     [MSG_ERR_BRANCH_DEFAULT_OP] = "--default needs --add or --remove",
@@ -642,6 +644,10 @@ static const char *const msg_en[] = {
         "no creator, not pushed: %s (to choose one: "
         "git shared push <remote> <path>)",
     [MSG_SKIP_STATE] = "%s: %s, nothing to do",
+    [MSG_SKIP_UNLINKED] = "%s: %s, skipped: run 'git shared link' first",
+    [MSG_SKIP_INCONSISTENT] =
+        "%s: %s, skipped: 'git shared status' says why and how to fix it",
+    [MSG_UPD_DISCARDED] = "%s: local changes discarded (-f)",
     [MSG_UPD_RECEIVED] = "%s: new version received",
     [MSG_UPD_ABORTED] =
         "%s: merge abandoned, the file is back to the last commit",
@@ -761,6 +767,17 @@ static const char *const msg_en[] = {
     [MSG_STATUS_CHAIN_MISSING] =
         "the version chain is missing and no copy was found: "
         "run 'git shared unlink %s', then link the file again",
+    [MSG_STATUS_MOVED] =
+        "renamed to '%s' without git shared: run 'git shared mv %s %s'",
+    [MSG_STATUS_GONE] =
+        "not in the last commit: if deleted, run 'git shared unlink %s'; "
+        "if renamed, 'git shared mv %s <new path>'",
+    [MSG_STATUS_ENTRY_REMOVED] =
+        "its entry is in the last commit but not in .gitshared: "
+        "'git checkout HEAD -- .gitshared' brings it back",
+    [MSG_STATUS_ENTRY_ORPHAN] =
+        "no branch declares this file any more: "
+        "run 'git shared unlink %s'",
     [MSG_CREATOR_SEEN] = "seen %s",
     [MSG_AUTH_CHANGE] = "-> %s, %s (version %s)",
     [MSG_AUTH_BY_PEER] = "crowned by the local peer %s",

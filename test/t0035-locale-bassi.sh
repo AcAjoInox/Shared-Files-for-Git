@@ -151,7 +151,30 @@ expect_eq "B-43: il revert resta" "$(cat p.h)" "v1"
 run git shared update -f p.h
 expect_rc "B-43: con -f: codice 0" 0
 expect_eq "B-43: con -f arriva la v3" "$(cat p.h)" "v3"
+expect_out "U-05: -f dice che ha buttato le modifiche" "p.h: local changes discarded (-f)"
 git commit -q -m v3 2>/dev/null
+# U-05: divergente, con un'altra modifica sopra; poi -f senza modifiche
+put p.h "v3 di B"
+cd "$TRASH/A" || exit 1
+git shared update -c p.h >/dev/null 2>&1
+put p.h v3bis
+git shared publish >/dev/null 2>&1
+cd "$TRASH/B" || exit 1
+printf 'bozza\n' >p.h
+run git shared update -f p.h
+expect_rc "U-05: divergente con -f, conflitto: codice 1" 1
+expect_out "U-05: divergente con -f: lo dice" "p.h: local changes discarded (-f)"
+git shared update --theirs p.h >/dev/null 2>&1
+git commit -q -m v3bis
+cd "$TRASH/A" || exit 1
+put p.h v3ter
+git shared publish >/dev/null 2>&1
+cd "$TRASH/B" || exit 1
+run git shared update -f p.h
+expect_rc "U-05: -f senza modifiche: codice 0" 0
+expect_eq "U-05: -f senza modifiche: versione nuova" "$(cat p.h)" "v3ter"
+expect_no_out "U-05: -f senza modifiche: niente da dire" "discarded"
+git commit -q -m v3ter 2>/dev/null
 # un update applicato e non committato resta "da committare" (D-076)
 cd "$TRASH/A" || exit 1
 put p.h v4

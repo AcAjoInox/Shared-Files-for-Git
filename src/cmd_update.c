@@ -253,6 +253,15 @@ exit:
     return step;
 }
 
+/* U-05: -f ha scritto il file sopra le modifiche locali. */
+static void print_discarded(const char *label, int lost)
+{
+    if (lost != 0) {
+        printf(msg(MSG_UPD_DISCARDED), label);
+        putchar('\n');
+    }
+}
+
 /*
  * Unione registrata in refs/shared-merge/<id>. Ritorna 1 se si puo'
  * proseguire con lo stato (nessuna unione, o conclusa), 0 se il file e'
@@ -279,6 +288,7 @@ static int settle_merge(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     Oid_t result;
     Oid_t before; /* T prima della conclusione */
     int unmerged = 0;
+    int lost;
     int has_p2;
     int go_on = 0;
     eStep_t step;
@@ -305,7 +315,8 @@ static int settle_merge(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
         goto exit;
     }
     /* Risoluzione in staging: e' lei il contenuto da unire. */
-    if ((o->force == 0U) && cmd_worktree_differs(r, label)) {
+    lost = cmd_worktree_differs(r, label);
+    if ((o->force == 0U) && (lost != 0)) {
         msg_error(MSG_ERR_LOCAL_CHANGES, label);
         *rc = GS_EXIT_ERROR;
         goto exit;
@@ -335,6 +346,7 @@ static int settle_merge(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     before = tip;
     step = merge_step(r, e, b, &base, &i, &t, &t, has_p2 ? &p2 : NULL, &tip,
                       &result);
+    print_discarded(label, (lost != 0) && (step != STEP_ERROR));
     if (refresh(b, batch_ok) != GS_OK) {
         *rc = GS_EXIT_FATAL;
         goto exit;
@@ -368,6 +380,14 @@ static int merge_in_progress(const SharedEntry_t *e, GitBatch_t *b)
     live = (git_batch_query(b, str_cstr(&name), &k) == GIT_OBJ_COMMIT);
     str_free(&name);
     return live;
+}
+
+/* 1 se -f sta per buttare delle modifiche locali: dopo, lo si dice (U-05). */
+static int force_discards(const Repo_t *r, const SharedEntry_t *e,
+                          GitBatch_t *b, const CmdOpts_t *o)
+{
+    return (o->force != 0U) && (o->as_peer == 0U) &&
+           cmd_has_local_changes(r, e, b);
 }
 
 /* Applica T al file (D-042); rifiuta se ci sono modifiche locali. */
@@ -429,6 +449,7 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     Oid_t result;
     size_t k;
     int was_merged;
+    int lost; /* -f butta delle modifiche locali */
     int go_on = 1;
     int merged_peer = 0; /* il ciclo sotto ha unito una versione */
     /* Messaggio rimandato: se restano versioni dei peer, lo stato lo dice
@@ -498,11 +519,13 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
             later = MSG_UPD_UP_TO_DATE;
         }
     } else if (st == STATE_TO_APPLY) {
+        lost = force_discards(r, e, b, o);
         if ((o->as_peer != 0U) && cmd_has_local_changes(r, e, b)) {
             printf(msg(MSG_UPD_PEER_LOCAL), label);
             putchar('\n');
             *rc = GS_EXIT_ERROR;
         } else if (apply(r, e, b, &si, (int)(o->force | o->as_peer))) {
+            print_discarded(label, lost);
             add_once(&touched->applied, label);
             cur = si.t;
             update_event(r, e, &si.tip, "ff");
@@ -544,8 +567,10 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
             msg_error(MSG_ERR_LOCAL_CHANGES, label);
             *rc = GS_EXIT_ERROR;
         } else {
+            lost = force_discards(r, e, b, o);
             step = merge_step(r, e, b, (si.base.len > 0U) ? &si.base : NULL,
                               &si.h, &si.t, &si.t, NULL, &tip, &result);
+            print_discarded(label, (lost != 0) && (step != STEP_ERROR));
             if (refresh(b, batch_ok) != GS_OK) {
                 *rc = GS_EXIT_FATAL;
                 go_on = 0;
@@ -570,8 +595,9 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
         msg_error(MSG_ERR_CONFLICT_OPEN, label, label);
         *rc = GS_EXIT_ERROR;
     } else {
-        printf(msg(MSG_SKIP_STATE), label, state_name(st));
-        putchar('\n');
+        if (cmd_skip_entry(label, st, (int)o->named) != GS_EXIT_OK) {
+            *rc = GS_EXIT_ERROR;
+        }
     }
 
     /* --- versioni dei peer che non discendono da T: una alla volta ------- */
@@ -606,8 +632,10 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
             *rc = GS_EXIT_ERROR;
             break;
         }
+        lost = force_discards(r, e, b, o);
         step = merge_step(r, e, b, (mb.len > 0U) ? &base : NULL, &cur, &theirs,
                           &cur, &rv.heads.v[k], &tip, &result);
+        print_discarded(label, (lost != 0) && (step != STEP_ERROR));
         if (refresh(b, batch_ok) != GS_OK) {
             *rc = GS_EXIT_FATAL;
             go_on = 0;
@@ -924,11 +952,11 @@ static size_t peer_select(const Repo_t *r, const char *ids, unsigned char *sel)
                        (e->path.len > 0U) ? str_cstr(&e->path) : e->id);
                 putchar('\n');
             } else {
-                printf(msg(MSG_SKIP_STATE), str_cstr(&e->path),
-                       state_name((e->pending != SHARED_PENDING_NONE)
-                                      ? STATE_PENDING
-                                      : STATE_UNLINKED));
-                putchar('\n');
+                (void)cmd_skip_entry(str_cstr(&e->path),
+                                     (e->pending != SHARED_PENDING_NONE)
+                                         ? STATE_PENDING
+                                         : STATE_UNLINKED,
+                                     0);
             }
         }
     }
@@ -1408,6 +1436,7 @@ int cmd_update(int argc, char **argv)
         rc = peer_run(&repo, &batch, sel, &o, &batch_ok);
         goto exit;
     }
+    o.named = (path != NULL) ? 1U : 0U;
     if (!cmd_select(&repo, path, sel)) {
         rc = GS_EXIT_ERROR;
         goto exit;

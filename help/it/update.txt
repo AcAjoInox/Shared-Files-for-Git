@@ -89,7 +89,8 @@ DESCRIZIONE
 
 OPZIONI
     -f, --force
-        Sovrascrive le modifiche non committate.
+        Sovrascrive le modifiche non committate. Una riga dice per quali
+        file ce n'erano.
 
     --peers
         Aggiorna e committa anche ogni peer locale, in parallelo (vedi

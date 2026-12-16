@@ -46,6 +46,7 @@ typedef struct {
     unsigned from_copy : 1U;
     unsigned sign : 1U;
     unsigned dashdash : 1U; /* le opzioni sono finite con "--" */
+    unsigned named : 1U; /* il file l'ha indicato l'utente (lo mette il comando) */
 } CmdOpts_t;
 
 /*
@@ -188,6 +189,14 @@ int cmd_repo_path(const Repo_t *r, const char *user_path, Str_t *out);
  * (errore stampato). sel[i] = 1 per le voci scelte.
  */
 int cmd_select(Repo_t *r, const char *user_path, unsigned char *sel);
+
+/*
+ * Un file su cui publish e update non possono lavorare (in attesa, non
+ * collegato, incoerente): una riga con lo stato e il rimedio (U-06).
+ * Incoerente e indicato dall'utente (named) e' un errore, come gli altri
+ * stati in cmd_select (B-37). Ritorna il codice d'uscita.
+ */
+int cmd_skip_entry(const char *path, eState_t st, int named);
 
 /*
  * Ultima versione vista sull'autorita' per le voci scelte (D-110, D-111):

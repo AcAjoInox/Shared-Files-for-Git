@@ -157,6 +157,13 @@ git shared publish >/dev/null
 git mv lib/common.h lib/c.h
 git commit -q -m "git mv"
 expect_eq "git mv senza git shared: incoerente" "$(status_of lib/common.h)" "inconsistent"
+# U-06: status trova il path nuovo, anche con altri commit dopo la rinomina
+git commit -q --allow-empty -m "altro"
+run git shared status
+expect_out "git mv: nota con il comando" \
+	"note   renamed to 'lib/c.h' without git shared: run 'git shared mv lib/common.h lib/c.h'"
+run git shared status --porcelain
+expect_out "git mv, porcelain: path nuovo" "missing $ID lib/c.h"
 run git shared mv lib/common.h lib/c.h
 expect_rc "mv dopo git mv: codice 0" 0
 expect_eq "mv dopo git mv: path in .gitshared" \

@@ -71,6 +71,7 @@ int cmd_pull(int argc, char **argv)
     for (i = 0U; i < n; i++) {
         str_init(&urls[i]);
     }
+    o.named = (path != NULL) ? 1U : 0U;
     if (!cmd_select(&repo, path, sel)) {
         rc = GS_EXIT_ERROR;
         goto exit;

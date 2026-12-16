@@ -68,7 +68,8 @@ DESCRIPTION
                           'git shared mv', or .gitshared was edited by
                           hand, or no branch declares the file any more:
                           mv <old> <new> for a rename, unlink (with the
-                          id, for the last case), or restore .gitshared
+                          id, for the last case), or restore .gitshared.
+                          A note says which one
     suspended on this branch (...)
                           this branch is not one of the file's branches:
                           it is a regular file here. The real state is
@@ -206,6 +207,13 @@ PORCELAIN
     auth-change-from <id> <version> <repo>
     auth-change-creator <id> <version> <url>
     chain-missing <id>
+    missing <id> <new path>             inconsistent: the last commit does
+                                        not have the file; the path it
+                                        was renamed to, empty if unknown
+    undeclared <id> <head|none>         inconsistent: the file is not in
+                                        .gitshared; head: the last commit
+                                        still has its entry; none: no
+                                        branch has it
     elsewhere <id> <branch>             absent: the branch declaring it
     renamed <id> <old path>
     uncommitted-base <id> <version> <file>
