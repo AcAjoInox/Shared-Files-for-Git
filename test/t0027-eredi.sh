@@ -103,7 +103,7 @@ expect_eq "B push: stesso contenuto" "$(git rev-parse "$(tip B):content")" \
 	"$(git rev-parse "$T0:content")"
 run git shared push
 expect_no_out "B di nuovo: gia' erede" "is now heir"
-expect_out "B di nuovo: niente da fare" "already on the creator"
+expect_out "B di nuovo: niente da fare" "nothing new to push"
 
 reader L luca/L
 run git shared push
@@ -114,7 +114,7 @@ reader M mario/C
 lock luca/A
 run git shared push
 expect_rc "lettore senza permessi: codice 0" 0
-expect_out "lettore senza permessi: come prima" "already on the creator"
+expect_out "lettore senza permessi: come prima" "nothing new to push"
 expect_no_out "lettore senza permessi: non e' erede" "is now heir"
 expect_eq "lettore senza permessi: la sua catena non cambia" "$(tip M)" "$(tip B)"
 unlock luca/A

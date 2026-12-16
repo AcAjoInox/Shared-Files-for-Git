@@ -9,6 +9,7 @@
 
 #include "bounds.h"
 #include "msg.h"
+#include "peers.h"
 #include "sys.h"
 
 void inbox_free(Inbox_t *in)
@@ -273,7 +274,7 @@ void inbox_notify(const char *label, const char *id, const Str_t *peers,
             t->ok++;
         } else {
             t->unreachable++;
-            msg_warning(MSG_WARN_PEER_UNREACHABLE, label, peer);
+            peers_warn_unreachable(label, peer);
         }
     }
     str_free(&dir);

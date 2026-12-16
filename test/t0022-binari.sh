@@ -213,10 +213,12 @@ expect_eq "in staging: contenuto della risoluzione" \
 # --- errori ---------------------------------------------------------------------------
 run git shared update --ours
 expect_rc "senza unione: codice 1" 1
-expect_err "senza unione: messaggio" "no merge in progress"
+expect_err "senza unione: messaggio, con update prima (U-04)" \
+	"no merge in progress: if the versions of a file diverged, run 'git shared update' first"
 run git shared update --theirs f.h
 expect_rc "senza unione <file>: codice 1" 1
-expect_err "senza unione <file>: messaggio" "f.h: no merge in progress"
+expect_err "senza unione <file>: messaggio, con update prima (U-04)" \
+	"f.h: no merge in progress: if the versions diverged, run 'git shared update' first"
 run git shared update --ours --theirs
 expect_rc "--ours e --theirs: uso" 129
 expect_err "--ours e --theirs: messaggio" \

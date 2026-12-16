@@ -120,6 +120,8 @@ typedef enum {
     MSG_ERR_CHOOSE_STAGED,   /* file, path */
     MSG_ERR_NO_MERGE,        /* file */
     MSG_ERR_NO_MERGE_ANY,
+    MSG_ERR_CHOOSE_NO_MERGE, /* file */
+    MSG_ERR_CHOOSE_NO_MERGE_ANY,
     MSG_ERR_ABORT_OPTS,
     MSG_ERR_CHOOSE_OPTS,
     MSG_ERR_PEERS_OPTS,
@@ -144,6 +146,7 @@ typedef enum {
     MSG_WARN_DISCARDED,      /* path (o id) */
     MSG_WARN_PENDING_NO_BRANCH, /* path (o id), branch, id */
     MSG_WARN_PEER_UNREACHABLE, /* file, peer */
+    MSG_WARN_PEER_GONE,      /* file, peer */
     MSG_WARN_SUSPENDED,      /* file */
     MSG_WARN_PEERS_UNPUBLISHED, /* file */
     MSG_WARN_HOOK,           /* path dell'hook */
@@ -252,7 +255,8 @@ typedef enum {
     MSG_PUSH_HEIR_NOTE,      /* file, ruolo, url, posizione, path */
     MSG_PULL_HEIR_FOUND,     /* file, autorita' di prima, posizione, url (D-134) */
     MSG_PUSH_TO_CREATOR,     /* file, ruolo, url */
-    MSG_PUSH_ON_CREATOR,     /* file, ruolo, url */
+    MSG_PUSH_NOTHING_NEW,    /* file, ruolo, URL, quando */
+    MSG_PUSH_SKIPPED,        /* path, separati da ", " */
     MSG_SKIP_STATE,          /* file, stato */
     MSG_UPD_RECEIVED,        /* file */
     MSG_UPD_APPLIED,         /* file */
@@ -260,9 +264,9 @@ typedef enum {
     MSG_UPD_UP_TO_DATE,      /* file */
     MSG_UPD_STRANGER,        /* file, repo non peer */
     MSG_UPD_TO_PUBLISH,      /* file */
-    MSG_UPD_MERGED,          /* file */
-    MSG_UPD_MERGED_COMMITTED, /* file */
-    MSG_UPD_MERGED_PUBLISH,  /* file */
+    MSG_UPD_MERGED,          /* file, comandi (MSG_WORD_RUN_*) */
+    MSG_UPD_MERGED_COMMITTED, /* file, comandi (MSG_WORD_RUN_*) */
+    MSG_UPD_MERGED_PUBLISH,  /* file, comandi (MSG_WORD_RUN_*) */
     MSG_UPD_TO_COMMIT,       /* file */
     MSG_UPD_COMMIT_MSG,      /* path o "shared files" */
     MSG_UPD_ABORTED,         /* file */
@@ -419,6 +423,8 @@ typedef enum {
     MSG_WARN_LINK_SOURCE_DIFFERS, /* sorgente (B-44) */
     MSG_WORD_PUBLISH,        /* parole dentro altri testi (C-15) */
     MSG_WORD_UPDATE,
+    MSG_WORD_RUN_PUBLISH,    /* comandi da lanciare dopo un'unione */
+    MSG_WORD_RUN_PUBLISH_PUSH,
     MSG_WORD_SHARED_FILES,
     MSG_PUSH_UNPUBLISHED,    /* file (U-19) */
     MSG_PUSH_UNPUBLISHED_DIVERGED, /* file (U-19) */

@@ -373,6 +373,12 @@ static const char *const msg_en[] = {
         "'git shared update --abort %s'",
     [MSG_ERR_NO_MERGE] = "%s: no merge in progress",
     [MSG_ERR_NO_MERGE_ANY] = "no merge in progress",
+    [MSG_ERR_CHOOSE_NO_MERGE] =
+        "%s: no merge in progress: if the versions diverged, run "
+        "'git shared update' first, then --ours or --theirs",
+    [MSG_ERR_CHOOSE_NO_MERGE_ANY] =
+        "no merge in progress: if the versions of a file diverged, run "
+        "'git shared update' first, then --ours or --theirs",
     [MSG_ERR_ABORT_OPTS] =
         "--abort cannot be used with -c, -m, -f, --scan or --peers",
     [MSG_ERR_CHOOSE_OPTS] =
@@ -426,6 +432,8 @@ static const char *const msg_en[] = {
         "'%s' is waiting for a commit on branch '%s', which no longer "
         "exists (to drop it: git config --remove-section shared.%s)",
     [MSG_WARN_PEER_UNREACHABLE] = "%s: peer %s not reachable",
+    [MSG_WARN_PEER_GONE] =
+        "%s: peer %s not found: if it was deleted, run 'git shared prune'",
     [MSG_WARN_SUSPENDED] = "%s: suspended on this branch",
     [MSG_WARN_PEERS_UNPUBLISHED] =
         "%s: the peers get the last published version, not your local "
@@ -629,7 +637,10 @@ static const char *const msg_en[] = {
     [MSG_PULL_HEIR_FOUND] =
         "%s: %s is unreachable; heir %u %s has taken over",
     [MSG_PUSH_TO_CREATOR] = "%s: pushed to the %s %s",
-    [MSG_PUSH_ON_CREATOR] = "%s: already on the %s %s",
+    [MSG_PUSH_NOTHING_NEW] = "%s: nothing new to push (%s %s, last seen %s)",
+    [MSG_PUSH_SKIPPED] =
+        "no creator, not pushed: %s (to choose one: "
+        "git shared push <remote> <path>)",
     [MSG_SKIP_STATE] = "%s: %s, nothing to do",
     [MSG_UPD_RECEIVED] = "%s: new version received",
     [MSG_UPD_ABORTED] =
@@ -644,11 +655,11 @@ static const char *const msg_en[] = {
     [MSG_UPD_TO_PUBLISH] =
         "%s: local change not published yet: run 'git shared publish'",
     [MSG_UPD_MERGED] =
-        "%s: merged. Commit it to confirm, then run 'git shared publish'.",
+        "%s: merged. Commit it to confirm, then run %s.",
     [MSG_UPD_MERGED_COMMITTED] =
-        "%s: merged and committed. Run 'git shared publish' to send it.",
+        "%s: merged and committed. Run %s to send it.",
     [MSG_UPD_MERGED_PUBLISH] =
-        "%s: merged, nothing to commit. Run 'git shared publish' to send it.",
+        "%s: merged, nothing to commit. Run %s to send it.",
     [MSG_UPD_TO_COMMIT] =
         "%s: the latest version is applied but not committed: commit it "
         "to confirm",
@@ -921,6 +932,8 @@ static const char *const msg_en[] = {
         "not committed there): linked the latest version",
     [MSG_WORD_PUBLISH] = "publish",
     [MSG_WORD_UPDATE] = "update",
+    [MSG_WORD_RUN_PUBLISH] = "'git shared publish'",
+    [MSG_WORD_RUN_PUBLISH_PUSH] = "'git shared publish', then 'git shared push'",
     [MSG_WORD_SHARED_FILES] = "shared files",
     [MSG_PUSH_UNPUBLISHED] =
         "%s: the last commit is not published, so it was not pushed: run "

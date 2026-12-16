@@ -21,8 +21,9 @@ DESCRIPTION
     a version that does not follow yours, run 'git shared update' to
     merge the two versions, commit, and publish again. A peer that
     cannot be reached is skipped, with a warning: publish again later.
-    A peer whose .git is a file (a secondary worktree) gets the version
-    with git push.
+    For a peer that is "not found" (no repository at its path any more),
+    run 'git shared prune' if it was deleted. A peer whose .git is a file (a
+    secondary worktree) gets the version with git push.
 
     Without <path>, all the shared files; with it, only that one.
 

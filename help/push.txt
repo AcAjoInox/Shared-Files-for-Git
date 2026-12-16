@@ -60,9 +60,13 @@ DESCRIPTION
     key are not sent: nobody would take them.
 
     Without <path>, all the files that have a creator, with one push for
-    each creator; files without a creator are skipped. The first
-    argument is a <remote> when this repository has a remote with that
-    name; after '--' it is always a path.
+    each creator; files without a creator are skipped, and push names
+    them. The first argument is a <remote> when this repository has a
+    remote with that name; after '--' it is always a path.
+
+    A file whose creator already had the latest version when it was last
+    seen is not sent again: "nothing new to push", with that date. The
+    creator is not asked again: 'git shared status --remote' does it.
 
     push never asks for a password: it uses the credentials git already
     has (credential helper, ssh keys). If they are missing, the version

@@ -233,7 +233,7 @@ git shared publish >/dev/null
 mv "$TRASH/D" "$TRASH/D.off"
 run git shared update --peers p.h
 expect_rc "peer sparito: codice 0" 0
-expect_err "peer sparito: irraggiungibile" "not reachable"
+expect_err "peer sparito: lo dice, con il rimedio" "not found: if it was deleted, run 'git shared prune'"
 expect_no_out "peer sparito: nessun figlio" "../D"
 mv "$TRASH/D.off" "$TRASH/D"
 make_repo F

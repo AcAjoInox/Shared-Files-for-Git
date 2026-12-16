@@ -59,9 +59,14 @@ DESCRIZIONE
     da una chiave ammessa non partono: nessuno le prenderebbe.
 
     Senza <path>, tutti i file che hanno un creatore, con un push per
-    creatore; i file senza creatore si saltano. Il primo argomento e' un
-    <remote> se questo repository ha un remote con quel nome; dopo '--'
-    e' sempre un path.
+    creatore; i file senza creatore si saltano, e push li nomina. Il
+    primo argomento e' un <remote> se questo repository ha un remote con
+    quel nome; dopo '--' e' sempre un path.
+
+    Un file il cui creatore aveva gia' l'ultima versione quando e' stato
+    visto l'ultima volta non si rimanda: "nothing new to push", con
+    quella data. Il creatore non viene contattato di nuovo: lo fa
+    'git shared status --remote'.
 
     push non chiede mai la password: usa le credenziali che git ha gia'
     (credential helper, chiavi ssh). Se mancano, la versione non e'

@@ -96,7 +96,7 @@ expect_out "senza avvisi: aggiornato" "p.h: up to date"
 expect_eq "senza avvisi: nessun fetch, nessun avviso di peer" "$ERR" ""
 run git shared update --scan
 expect_rc "--scan: codice 0" 0
-expect_err "--scan: fetch da tutti i peer" "peer $TOP_A not reachable"
+expect_err "--scan: fetch da tutti i peer" "peer $TOP_A not found"
 mv "$TRASH/A.off" "$TRASH/A"
 run git shared update --abort --scan
 expect_rc "--abort con --scan: codice 129" 129
@@ -126,7 +126,8 @@ mv "$TRASH/B" "$TRASH/B.off"
 edit a3 c3
 run git shared publish
 expect_out "B spostata: notificato solo C" "p.h: 1 of 2 peers notified"
-expect_err "B spostata: irraggiungibile" "peer $TOP_B not reachable"
+expect_err "B spostata: non c'e' piu', con il rimedio (U-10)" \
+	"p.h: peer $TOP_B not found: if it was deleted, run 'git shared prune'"
 mv "$TRASH/B.off" "$TRASH/B"
 cd "$TRASH/B" || exit 1
 run git shared status
@@ -169,7 +170,7 @@ run git shared status
 expect_rc "fetch fallito: codice 0" 0
 expect_out "fetch fallito: stato da T" "aligned"
 expect_out "fetch fallito: nota" "note   new version announced by $TOP_A, not received: run 'git shared update'"
-expect_err "fetch fallito: avviso del peer" "peer $TOP_A not reachable"
+expect_err "fetch fallito: avviso del peer" "peer $TOP_A not found"
 expect_eq "fetch fallito: l'avviso resta" "$(notices B)" 1
 run git shared status --porcelain
 expect_out "fetch fallito, porcelain: announced" "announced $ID $TOP_A"

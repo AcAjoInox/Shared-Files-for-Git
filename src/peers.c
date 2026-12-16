@@ -119,12 +119,16 @@ eGsErr_t peers_of(const char *repo, const char *id, Str_t *out)
 /*
  * Un fetch o un push verso il peer e' fallito (C-14): se la repo c'e', il
  * motivo e' un altro (non ha il file, la ref e' bloccata): `exists` lo
- * dice; altrimenti "not reachable".
+ * dice; altrimenti la repo non c'e' piu'.
  */
 static void peer_failed(const char *label, const char *peer, eMsgId_t exists)
 {
-    msg_warning(peers_repo_exists(peer) ? exists : MSG_WARN_PEER_UNREACHABLE, label,
-                peer);
+    msg_warning(peers_repo_exists(peer) ? exists : MSG_WARN_PEER_GONE, label, peer);
+}
+
+void peers_warn_unreachable(const char *label, const char *peer)
+{
+    peer_failed(label, peer, MSG_WARN_PEER_UNREACHABLE);
 }
 
 void peers_incoming_ref(Str_t *ref, const char *id, unsigned k)

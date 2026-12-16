@@ -126,7 +126,7 @@ cd "$TRASH/A" || exit 1
 run git shared push origin
 expect_rc "push origin con creatore: codice 0" 0
 expect_eq "push origin: nessuna versione nuova" "$(tip A)" "$T1"
-expect_out "push dal creatore: il creatore ha gia' T" "p.h: already on the creator $SRV_A"
+expect_out "push dal creatore: il creatore ha gia' T" "p.h: nothing new to push (creator $SRV_A, last seen 20"
 expect_no_out "push dal creatore: niente copia su se stesso" "copied"
 run git shared push -- origin
 expect_rc "push -- origin: e' un path, codice 1" 1
@@ -207,7 +207,7 @@ cd "$TRASH/C" || exit 1
 run git shared push
 expect_rc "C push da allineato: codice 0" 0
 expect_out "C push: copia su srv/C.git" "p.h: versions copied to $SRV_C"
-expect_out "C push: niente push al creatore" "p.h: already on the creator $SRV_A"
+expect_out "C push: niente push al creatore" "p.h: nothing new to push (creator $SRV_A, last seen 20"
 expect_eq "C push: la catena e' su srv/C.git" "$(srv_tip C)" "$T1"
 git push -q origin main 2>/dev/null
 
@@ -342,7 +342,8 @@ expect_eq "gara: il creatore non cambia" "$(srv_tip A)" "$T3"
 
 run git shared pull -c
 expect_rc "gara: pull unisce" 0
-expect_out "gara: unione" "merged and committed"
+expect_out "gara: unione, poi publish e push (U-15)" \
+	"merged and committed. Run 'git shared publish', then 'git shared push' to send it."
 expect_eq "gara: versione vista" "$(seen B)" "$T3"
 git shared publish >/dev/null 2>&1
 run git shared push
@@ -436,7 +437,7 @@ expect_fail "creatore come opzione: nessun comando eseguito" test -e "$TRASH/pwn
 
 # --- U-19: push con un commit non pubblicato ---------------------------------------
 # push manda le versioni pubblicate: un commit non pubblicato non parte, e
-# push lo dice invece di "already on the creator". Errore se non parte
+# push lo dice invece di "nothing new to push". Errore se non parte
 # niente, avviso se parte una versione di prima.
 git init -q --bare -b main "$TRASH/srv/G.git"
 make_repo G
@@ -451,7 +452,7 @@ run git shared push
 expect_rc "U-19: commit non pubblicato: codice 1" 1
 expect_err "U-19: commit non pubblicato: lo dice" \
 	"g.h: the last commit is not published, so it was not pushed: run 'git shared publish', then 'git shared push'"
-expect_no_out "U-19: commit non pubblicato: non 'already on'" "already on the creator"
+expect_no_out "U-19: commit non pubblicato: non 'nothing new'" "nothing new to push"
 G_T=$(tip G "$ID_G")
 expect_eq "U-19: commit non pubblicato: il creatore non cambia" "$(srv_tip G "$ID_G")" "$G_T"
 git shared publish >/dev/null
@@ -466,7 +467,29 @@ git shared publish >/dev/null
 git shared push >/dev/null 2>&1
 run git shared push
 expect_rc "U-19: tutto pubblicato e inviato: codice 0" 0
-expect_out "U-19: tutto pubblicato e inviato: already on" "g.h: already on the creator"
+expect_out "U-19: tutto pubblicato e inviato: niente di nuovo" "g.h: nothing new to push (creator "
+expect_no_out "U-21: tutti con un creatore: nessuno saltato" "no creator"
+# U-21: senza path i file senza creatore si saltano, e push li nomina
+put loc1.h l1
+put loc2.h l2
+git shared set -c loc1.h >/dev/null
+git shared set -c loc2.h >/dev/null
+run git shared push
+expect_rc "U-21: file senza creatore: codice 0" 0
+expect_out "U-21: file senza creatore: li nomina" "no creator, not pushed: loc"
+expect_out "U-21: file senza creatore: c'e' loc1.h" "loc1.h"
+expect_out "U-21: file senza creatore: c'e' loc2.h" "loc2.h"
+expect_out "U-21: file senza creatore: il comando" "git shared push <remote> <path>"
+run git shared push g.h
+expect_no_out "U-21: con un path: nessuna nota" "no creator"
+# U-16: il creatore non risponde: push dice da quando non lo vede
+mv "$TRASH/srv/G.git" "$TRASH/srv/G.off"
+run git shared push g.h
+expect_out "U-16: creatore muto: l'ultima volta che si e' visto" \
+	"g.h: nothing new to push (creator $TRASH/srv/G.git, last seen 20"
+mv "$TRASH/srv/G.off" "$TRASH/srv/G.git"
+git shared unlink -c loc1.h >/dev/null 2>&1
+git shared unlink -c loc2.h >/dev/null 2>&1
 # divergente: H ha un commit suo e la versione nuova del creatore
 make_repo H
 cd "$TRASH/H" || exit 1
@@ -490,7 +513,7 @@ git checkout -q -b feat
 edit f1 g.h
 run git shared push
 expect_rc "U-19: branch sospeso: codice 0" 0
-expect_out "U-19: branch sospeso: already on" "g.h: already on the creator"
+expect_out "U-19: branch sospeso: niente di nuovo" "g.h: nothing new to push (creator "
 expect_no_out "U-19: branch sospeso: nessuna nota" "not published"
 case "$ERR" in
 *"not published"*) not_ok "U-19: branch sospeso: nessun avviso" "stderr: $ERR" ;;

@@ -81,6 +81,7 @@ expect_fail "abort <file>: unione tolta" has_marker
 run git shared update --abort
 expect_rc "abort senza unione: codice 1" 1
 expect_err "abort senza unione: messaggio" "no merge in progress"
+expect_err_none "abort senza unione: non parla di --ours" "--ours"
 run git shared update --abort f.h
 expect_rc "abort <file> senza unione: codice 1" 1
 expect_err "abort <file> senza unione: messaggio" "f.h: no merge in progress"

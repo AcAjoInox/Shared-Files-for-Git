@@ -47,7 +47,8 @@ eGsErr_t chain_commit(GitBatch_t *b, const char *id, const Oid_t *blob,
 
 /* Come chain_commit, con il commit di origine (D-137): la riga
  * "From: <commit>" nel messaggio dice da quale commit della repo che
- * pubblica viene il contenuto. from NULL o vuoto: nessuna riga. */
+ * pubblica viene il contenuto. Lo scrivono publish e un'unione di update
+ * che lascia il file di HEAD (U-23). from NULL o vuoto: nessuna riga. */
 eGsErr_t chain_commit_from(GitBatch_t *b, const char *id, const Oid_t *blob,
                            const Oid_t *parent, const Oid_t *parent2,
                            const AuthBlobs_t *auth, const char *name,

@@ -21,8 +21,10 @@ DESCRIZIONE
     pubblicato una versione che non segue la tua, lancia
     'git shared update' per unire le due versioni, committa e pubblica
     di nuovo. Un peer che non si raggiunge viene saltato, con un avviso:
-    pubblica di nuovo piu' tardi. Un peer la cui .git e' un file (un
-    worktree secondario) riceve la versione con git push.
+    pubblica di nuovo piu' tardi. Per un peer "not found" (al suo path
+    non c'e' piu' una repo), lancia 'git shared prune' se e' stata
+    cancellata. Un peer la cui .git e' un file (un worktree secondario)
+    riceve la versione con git push.
 
     Senza <path>, tutti i file shared; con <path>, solo quello.
 

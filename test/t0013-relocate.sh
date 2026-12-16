@@ -71,7 +71,7 @@ TOP_B2=$(top B2)
 cd "$TRASH/A" || exit 1
 put p.h v2
 run git shared publish
-expect_err "spostata: i peer non la trovano" "peer $TOP_B not reachable"
+expect_err "spostata: i peer non la trovano" "peer $TOP_B not found"
 cd "$TRASH/B2" || exit 1
 run git shared status
 expect_err "spostata: avviso con il comando" "this repository was at $TOP_B: if it was moved, run 'git shared relocate'"

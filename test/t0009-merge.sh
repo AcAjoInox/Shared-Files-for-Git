@@ -16,7 +16,8 @@ change a b c d E-b
 expect_eq "pulita: divergente" "$(state)" "    state  diverged"
 run git shared update
 expect_rc "pulita: codice 0" 0
-expect_out "pulita: unita, da committare" "f.h: merged. Commit it to confirm"
+expect_out "pulita: unita, da committare; senza creatore solo publish" \
+	"f.h: merged. Commit it to confirm, then run 'git shared publish'."
 expect_eq "pulita: contenuto unito" "$(tr '\n' ' ' <f.h)" "A1 b c d E-b "
 expect_eq "pulita: in staging, con la base (D-137)" \
 	"$(git diff --cached --name-only | tr '\n' ' ')" ".gitshared f.h "

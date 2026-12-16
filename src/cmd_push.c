@@ -516,6 +516,18 @@ typedef struct {
     const char *own;    /* il proprio remote */
 } Enroll_t;
 
+/* Niente da mandare: l'autorita' aveva gia' T l'ultima volta che si e'
+ * vista. Adesso non la si e' contattata, o non ha risposto: si dice quando
+ * (U-16). */
+static void say_nothing_new(const SharedEntry_t *e, const char *role, const char *url)
+{
+    char date[32];
+
+    printf(msg(MSG_PUSH_NOTHING_NEW), str_cstr(&e->path), role, url,
+           cmd_local_date(e->seen_at, date, sizeof date));
+    putchar('\n');
+}
+
 /*
  * Versioni ufficiali: un push per autorita', con le catene il cui T non e'
  * gia' l'ultima versione vista. GS_EXIT_ERROR se l'autorita' ne rifiuta
@@ -565,9 +577,7 @@ static int push_creators(const Repo_t *r, GitBatch_t *b, const unsigned char *se
                 /* U-19: "already on" farebbe credere mandato il commit */
                 say_unpublished(unpub[j], str_cstr(&r->v[j].path), 1, &rc);
             } else if (oid_eq(&seen[j], &tips[j])) {
-                printf(msg(MSG_PUSH_ON_CREATOR), str_cstr(&r->v[j].path),
-                       auth_role(sov[j]), url);
-                putchar('\n');
+                say_nothing_new(&r->v[j], auth_role(sov[j]), url);
             } else {
                 str_addz(&ids, r->v[j].id);
                 v[m] = tips[j];
@@ -605,8 +615,7 @@ static int push_creators(const Repo_t *r, GitBatch_t *b, const unsigned char *se
                     if (unpub[x] != MSG_COUNT) {
                         say_unpublished(unpub[x], label, 1, &rc);
                     } else {
-                        printf(msg(MSG_PUSH_ON_CREATOR), label, auth_role(sov[x]), url);
-                        putchar('\n');
+                        say_nothing_new(e, auth_role(sov[x]), url);
                     }
                     if (res[k] == (uint8_t)REMOTE_PUSH_REFUSED) {
                         heir_note(b, e, &en->orig[x], en->own, url, sov[x]);
@@ -677,6 +686,7 @@ int cmd_push(int argc, char **argv)
     unsigned char *newer = NULL; /* rifiutato: l'autorita' e' piu' avanti (U-13) */
     Enroll_t en = { NULL, NULL, NULL, NULL, "" };
     Str_t ref = STR_INIT;
+    Str_t skipped = STR_INIT; /* file senza creatore, "a, b" (U-21) */
     const SharedEntry_t *e;
     const char *remote = NULL;
     const char *path = NULL;
@@ -818,7 +828,11 @@ int cmd_push(int argc, char **argv)
         }
         sel[i] = 0U;
         if (path == NULL) {
-            /* senza path nessun file diventa creatore */
+            /* senza path nessun file diventa creatore: lo si dice alla fine */
+            if (skipped.len > 0U) {
+                str_add(&skipped, ", ");
+            }
+            str_add(&skipped, label);
         } else if (remote == NULL) {
             msg_error(MSG_ERR_PUSH_NO_CREATOR, label, label);
             rc = GS_EXIT_ERROR;
@@ -843,6 +857,10 @@ int cmd_push(int argc, char **argv)
         rc = GS_EXIT_ERROR;
     }
     push_copies(&repo, sel, urls, tips, &own);
+    if (skipped.len > 0U) {
+        printf(msg(MSG_PUSH_SKIPPED), str_cstr(&skipped));
+        putchar('\n');
+    }
     /* U-13: per ultimo, urls non serve piu' */
     if ((memchr(newer, 1, n) != NULL) && !fetch_newer(&repo, &batch, newer, urls)) {
         batch_ok = 0;
@@ -850,6 +868,7 @@ int cmd_push(int argc, char **argv)
     }
 
 exit:
+    str_free(&skipped);
     if (urls != NULL) {
         for (i = 0U; i < n; i++) {
             str_free(&urls[i]);

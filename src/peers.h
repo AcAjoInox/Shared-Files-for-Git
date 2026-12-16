@@ -109,6 +109,10 @@ int peers_ref_read(const char *git_dir, const char *ref, Oid_t *oid);
 /* 1 se <repo>/.git esiste (cartella, o file di un worktree). */
 int peers_repo_exists(const char *repo);
 
+/* Avviso per un peer che non risponde: non c'e' piu' nessuna repo a quel
+ * path ("not found", con prune come rimedio), o c'e' ma non si raggiunge. */
+void peers_warn_unreachable(const char *label, const char *peer);
+
 /* Espressione regolare (ERE) che riconosce esattamente a oppure b. */
 void peers_value_regex(Str_t *out, const char *a, const char *b);
 

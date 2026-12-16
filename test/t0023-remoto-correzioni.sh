@@ -75,7 +75,7 @@ expect_no_out "vista altrove: nessuna data" "seen 19"
 run git shared push
 expect_rc "vista altrove: push codice 0" 0
 expect_out "vista altrove: push va al creatore" "p.h: pushed to the creator $SRV_A"
-expect_no_out "vista altrove: non 'already'" "already on the creator"
+expect_no_out "vista altrove: non 'nothing new'" "nothing new to push"
 case "$(seen_key A)" in
 [0-9]*" $SRV_A") ok "push riscrive authoritySeen" ;;
 *) not_ok "push riscrive authoritySeen" "valore: '$(seen_key A)'" ;;

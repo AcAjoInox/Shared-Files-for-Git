@@ -434,4 +434,63 @@ expect_eq "push: allineato" "$(stato E)" aligned
 scrivi E e3
 expect_eq "dopo il push, una modifica: da pubblicare" "$(stato E)" to-publish
 
+# --- U-23: --ours lascia il file di HEAD: niente in .gitshared, la base e' il From ---
+make_repo H
+# scrivi_tre <repo> <riga 1> <riga 2> <riga 3>: f.h con tre righe, committato
+scrivi_tre() {
+	cd "$TRASH/$1" || exit 1
+	printf '%s\n' "$2" "$3" "$4" >f.h
+	git add f.h
+	git commit -q -m "f.h: $2 $3 $4"
+}
+scrivi_tre H l1 l2 l3
+git shared set -c f.h >/dev/null 2>&1
+ID=$(shared_id f.h)
+make_repo K
+cd "$TRASH/K" || exit 1
+put x.txt x
+git shared link -c ../H/f.h >/dev/null 2>&1
+scrivi_tre H l1 H2 l3
+git shared publish >/dev/null 2>&1
+scrivi_tre K l1 K2 l3
+git shared update >/dev/null 2>&1
+run git shared update --ours
+expect_rc "U-23: --ours: codice 0" 0
+expect_out "U-23: --ours: lo dice" "merged, nothing to commit"
+expect_eq "U-23: --ours: davvero niente da committare" "$(git status --porcelain)" ""
+expect_eq "U-23: --ours: From = HEAD" "$(from "$(tip K)" K)" "$(git rev-parse HEAD)"
+expect_eq "U-23: --ours: da pubblicare" "$(stato K)" to-publish
+run git shared publish
+expect_rc "U-23: publish dell'unione: codice 0" 0
+expect_eq "U-23: dopo publish: allineato" "$(stato K)" aligned
+# una modifica dopo parte dall'unione: si pubblica, senza unirla con se stessa
+scrivi_tre K l1 K2 K3
+expect_eq "U-23: la modifica dopo: da pubblicare" "$(stato K)" to-publish
+run git shared publish
+expect_rc "U-23: la modifica dopo: publish accettato" 0
+cd "$TRASH/H" || exit 1
+git shared update -c >/dev/null 2>&1
+expect_eq "U-23: H riceve tutto" "$(tr '\n' ' ' <f.h)" "l1 K2 K3 "
+# con -c non nasce un commit vuoto
+scrivi_tre H l1 H4 K3
+git shared publish >/dev/null 2>&1
+scrivi_tre K l1 K4 K3
+HK=$(git rev-parse HEAD)
+git shared update -c >/dev/null 2>&1
+run git shared update -c --ours
+expect_rc "U-23: --ours -c: codice 0" 0
+expect_eq "U-23: --ours -c: nessun commit" "$(git rev-parse HEAD)" "$HK"
+expect_eq "U-23: --ours -c: niente da committare" "$(git status --porcelain)" ""
+# un'unione con un contenuto nuovo scrive la base come prima, senza From
+git shared publish >/dev/null 2>&1
+cd "$TRASH/H" || exit 1
+git shared update -c >/dev/null 2>&1
+scrivi_tre H H5 K4 K3
+git shared publish >/dev/null 2>&1
+scrivi_tre K l1 K4 K5
+git shared update -c >/dev/null 2>&1
+expect_eq "U-23: unione con contenuto nuovo: il file" "$(tr '\n' ' ' <f.h)" "H5 K4 K5 "
+expect_eq "U-23: unione con contenuto nuovo: la base in HEAD" "$(base_head K)" "$(tip K)"
+expect_eq "U-23: unione con contenuto nuovo: nessun From" "$(from "$(tip K)" K)" ""
+
 done_testing

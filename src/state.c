@@ -11,7 +11,7 @@
  *   2. B avanza sulle versioni che discendono da B con il suo stesso
  *      contenuto (push, crown, eredi: cambiano solo l'autorita');
  *   3. B avanza sulle versioni proprie: discendono da B e la loro riga
- *      "From: <c>" (publish) dice un commit c antenato di HEAD;
+ *      "From: <c>" (publish, e un'unione uguale a HEAD) dice un commit c antenato di HEAD;
  *   4. B avanza sulla versione che discende da B ed e' uguale al file;
  *   dopo la 3 e la 4 si ripete la 2.
  * Poi: file = B -> da applicare; file != B, B = T -> da pubblicare;

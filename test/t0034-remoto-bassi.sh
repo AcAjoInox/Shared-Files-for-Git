@@ -310,7 +310,7 @@ cd "$TRASH/R9" || exit 1
 run git shared push
 expect_rc "AB-09: push con l'autorita' piu' avanti: codice 0" 0
 expect_err "AB-09: dice di fare pull" "has a newer version: run 'git shared pull'"
-expect_no_out "AB-09: non dice 'already on'" "already on the"
+expect_no_out "AB-09: non dice 'nothing new'" "nothing new to push"
 
 # --- S-12, D-130: un creatore diverso e' un altro file ----------------------------
 # Prima (S-12, B-SA4) un cambio di creatore si decideva con crown --accept

@@ -57,6 +57,7 @@
 #include "peers.h"
 #include "proc.h"
 #include "receive.h"
+#include "remote.h"
 #include "state.h"
 #include "sys.h"
 
@@ -81,6 +82,8 @@ typedef enum {
 typedef struct {
     Str_t applied; /* da committare (o committati con -c) */
     Str_t merged;  /* tra questi, quelli nati da un'unione */
+    Str_t same;    /* uniti con il contenuto di HEAD: la versione ha il suo
+                    * From, e .gitshared non cambia (U-23) */
 } Touched_t;
 
 static void add_once(Str_t *list, const char *label)
@@ -142,6 +145,10 @@ static void drop_marker(const SharedEntry_t *e, GitBatch_t *b)
  * aggiornato. Un risultato uguale a `tip_blob` senza secondo genitore e'
  * la versione che c'e' gia': nessuna versione nuova.
  *
+ * Un risultato uguale al file di HEAD (--ours, uno squash che conteneva
+ * gia' T) non lascia niente da committare: la versione dice "From: <HEAD>",
+ * come quelle di publish, e la base si ricava da li' (D-137, regola 3).
+ *
  * In conflitto: refs/shared-merge/<id> registra *tip e p2, le versioni
  * che la risoluzione incorporera'.
  */
@@ -155,6 +162,8 @@ static eStep_t merge_step(const Repo_t *r, const SharedEntry_t *e,
     Str_t ref = STR_INIT;
     AuthBlobs_t auth;
     Oid_t empty;
+    Oid_t from;
+    Oid_t h;
     Oid_t v;
     int conflict = 0;
     int auth_conflict = 0;
@@ -216,8 +225,14 @@ static eStep_t merge_step(const Repo_t *r, const SharedEntry_t *e,
         if ((auth_conflict != 0) && receive_auth_accepted(e, b, p2)) {
             auth_blobs(b, p2, &auth);
         }
+        str_addf(&ref, "HEAD:%s", path);
+        if ((git_batch_blob(b, str_cstr(&ref), &h) == 0) || !oid_eq(result, &h) ||
+            (git_batch_query(b, "HEAD", &from) != GIT_OBJ_COMMIT)) {
+            from.len = 0U;
+        }
         chain_ref(&ref, e->id);
-        if ((chain_commit(b, e->id, result, tip, p2, &auth, str_cstr(&e->name), &v) != GS_OK) ||
+        if ((chain_commit_from(b, e->id, result, tip, p2, &auth, str_cstr(&e->name),
+                               &from, &v) != GS_OK) ||
             (git_update_ref(str_cstr(&ref), &v, tip, "git shared: merge") != GS_OK)) {
             /* es. un peer ha inviato una versione nel frattempo: il
              * risultato resta nell'index, il prossimo update riparte */
@@ -372,6 +387,29 @@ static int apply(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     return ok;
 }
 
+/*
+ * Messaggio di un'unione (MSG_UPD_MERGED...), con i comandi che restano da
+ * lanciare: publish per i peer locali e, se il file ha un creatore, anche
+ * push (U-15).
+ */
+static void print_merged(eMsgId_t id, const SharedEntry_t *e, GitBatch_t *b)
+{
+    Str_t ref = STR_INIT;
+    Str_t url = STR_INIT;
+    Oid_t t;
+
+    chain_ref(&ref, e->id);
+    if ((git_batch_query(b, str_cstr(&ref), &t) != GIT_OBJ_COMMIT) ||
+        (remote_creator_url(b, &t, &url) != GS_OK)) {
+        str_reset(&url); /* solo un consiglio in meno */
+    }
+    printf(msg(id), str_cstr(&e->path),
+           msg((url.len > 0U) ? MSG_WORD_RUN_PUBLISH_PUSH : MSG_WORD_RUN_PUBLISH));
+    putchar('\n');
+    str_free(&url);
+    str_free(&ref);
+}
+
 /* Un file: ricezione, unione in corso, stato, unioni. Ritorna 0 solo se
  * il comando non puo' proseguire (*rc = GS_EXIT_FATAL). */
 static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
@@ -453,8 +491,8 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     if (st == STATE_ALIGNED) {
         cur = si.t;
         if (was_merged) {
-            printf(msg(MSG_UPD_MERGED_PUBLISH), label);
-            putchar('\n');
+            add_once(&touched->same, label);
+            print_merged(MSG_UPD_MERGED_PUBLISH, e, b);
         } else {
             /* con versioni dei peer: si unisce sotto */
             later = MSG_UPD_UP_TO_DATE;
@@ -521,8 +559,8 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
                 update_event(r, e, &tip, "merge");
                 if (oid_eq(&result, &si.h)) {
                     /* H conteneva gia' T (es. dopo uno squash) */
-                    printf(msg(MSG_UPD_MERGED_PUBLISH), label);
-                    putchar('\n');
+                    add_once(&touched->same, label);
+                    print_merged(MSG_UPD_MERGED_PUBLISH, e, b);
                 } else {
                     add_once(&touched->applied, label);
                 }
@@ -583,15 +621,19 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
         add_once(&touched->merged, label);
         update_event(r, e, &tip, "merge");
         if (oid_eq(&result, &si.h)) {
-            printf(msg(MSG_UPD_MERGED_PUBLISH), label);
-            putchar('\n');
+            add_once(&touched->same, label);
+            print_merged(MSG_UPD_MERGED_PUBLISH, e, b);
         } else {
             add_once(&touched->applied, label);
         }
     }
     if ((later != MSG_COUNT) && (merged_peer == 0) && (cur.len > 0U)) {
-        printf(msg(later), label);
-        putchar('\n');
+        if (later == MSG_UPD_MERGED) {
+            print_merged(later, e, b);
+        } else {
+            printf(msg(later), label);
+            putchar('\n');
+        }
     }
 
 exit:
@@ -619,7 +661,7 @@ static int choose_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     merge_ref(&name, e->id);
     if (git_batch_query(b, str_cstr(&name), &k) != GIT_OBJ_COMMIT) {
         if (named != 0) {
-            msg_error(MSG_ERR_NO_MERGE, label);
+            msg_error(MSG_ERR_CHOOSE_NO_MERGE, label);
             *rc = GS_EXIT_ERROR;
         }
         goto exit;
@@ -697,7 +739,9 @@ exit:
 /*
  * D-137: la base di ogni file applicato o unito e' la sua T di adesso, in
  * .gitshared e nello staging con il file. *written = 1 se almeno una e'
- * stata scritta. 0 se una non si e' potuta scrivere.
+ * stata scritta. 0 se una non si e' potuta scrivere. Non per un'unione che
+ * ha lasciato il file di HEAD (U-23): la sua base e' il From, e un commit
+ * del solo .gitshared farebbe poi rifiutare publish (state_base_with_file).
  */
 static int write_bases(const Repo_t *r, GitBatch_t *b, const unsigned char *sel,
                        const Touched_t *t, int stage, int *written)
@@ -713,7 +757,8 @@ static int write_bases(const Repo_t *r, GitBatch_t *b, const unsigned char *sel,
     for (i = 0U; i < r->n; i++) {
         label = str_cstr(&r->v[i].path);
         if ((sel[i] == 0U) ||
-            (!str_zhas(&t->applied, label) && !str_zhas(&t->merged, label))) {
+            (!str_zhas(&t->applied, label) &&
+             (!str_zhas(&t->merged, label) || str_zhas(&t->same, label)))) {
             continue;
         }
         chain_ref(&ref, r->v[i].id);
@@ -765,12 +810,11 @@ static void commit_failed(const Repo_t *r, const Str_t *applied, int based)
 int cmd_update_run(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
                    CmdOpts_t *o, int rc, int *batch_ok)
 {
-    Touched_t touched = { STR_INIT, STR_INIT };
+    Touched_t touched = { STR_INIT, STR_INIT, STR_INIT };
     BranchNames_t names = BRANCHNAMES_INIT;
     Str_t text = STR_INIT;
     Str_t paths = STR_INIT;
     const char *p;
-    eMsgId_t id;
     size_t i;
     int committed = 0;
     int based = 0;
@@ -815,17 +859,18 @@ int cmd_update_run(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
     for (p = str_znext(&touched.applied, NULL); p != NULL;
          p = str_znext(&touched.applied, p)) {
         if (str_zhas(&touched.merged, p)) {
-            id = (committed != 0) ? MSG_UPD_MERGED_COMMITTED : MSG_UPD_MERGED;
+            print_merged((committed != 0) ? MSG_UPD_MERGED_COMMITTED : MSG_UPD_MERGED,
+                         repo_find_path(r, p), b);
         } else {
-            id = (committed != 0) ? MSG_UPD_COMMITTED : MSG_UPD_APPLIED;
+            printf(msg((committed != 0) ? MSG_UPD_COMMITTED : MSG_UPD_APPLIED), p);
+            putchar('\n');
         }
-        printf(msg(id), p);
-        putchar('\n');
     }
 
 exit:
     str_free(&paths);
     str_free(&text);
+    str_free(&touched.same);
     str_free(&touched.merged);
     str_free(&touched.applied);
     branchnames_free(&names);
@@ -1122,7 +1167,7 @@ static int update_peers(Repo_t *r, GitBatch_t *b, unsigned char *sel,
         chain_of[i] = nc;
         for (p = str_znext(&e->peers, NULL); p != NULL; p = str_znext(&e->peers, p)) {
             if (!peers_repo_exists(p)) {
-                msg_warning(MSG_WARN_PEER_UNREACHABLE, str_cstr(&e->path), p);
+                peers_warn_unreachable(str_cstr(&e->path), p);
                 continue;
             }
             for (k = 0U; (k < n) && !str_eq(&peers[k].root, p); k++) {
@@ -1393,7 +1438,7 @@ int cmd_update(int argc, char **argv)
             }
         }
         if ((chosen == 0) && (path == NULL)) {
-            msg_error(MSG_ERR_NO_MERGE_ANY);
+            msg_error(MSG_ERR_CHOOSE_NO_MERGE_ANY);
             rc = GS_EXIT_ERROR;
         }
         if (refresh(&batch, &batch_ok) != GS_OK) {
