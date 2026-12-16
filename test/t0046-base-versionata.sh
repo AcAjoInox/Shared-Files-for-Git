@@ -493,4 +493,63 @@ expect_eq "U-23: unione con contenuto nuovo: il file" "$(tr '\n' ' ' <f.h)" "H5 
 expect_eq "U-23: unione con contenuto nuovo: la base in HEAD" "$(base_head K)" "$(tip K)"
 expect_eq "U-23: unione con contenuto nuovo: nessun From" "$(from "$(tip K)" K)" ""
 
+# --- B-67, B-68: T applicata in fast-forward, poi conflitto con un altro peer ----
+# insieme <n>: le repo P<n>, Q<n>, R<n>; P e Q pubblicano la stessa riga senza
+# ricevere l'una dall'altra, R ha i due avvisi. Quale delle due diventa T in R
+# dipende dall'ordine: i controlli valgono per entrambe.
+insieme() {
+	make_repo "P$1"
+	scrivi_tre "P$1" l1 l2 l3
+	git shared set -c f.h >/dev/null 2>&1
+	ID=$(shared_id f.h)
+	for r in "Q$1" "R$1"; do
+		make_repo "$r"
+		cd "$TRASH/$r" || exit 1
+		put x.txt x
+		git shared link -c "../P$1/f.h" >/dev/null 2>&1
+	done
+	scrivi_tre "P$1" l1 PP l3
+	git shared publish >/dev/null 2>&1
+	scrivi_tre "Q$1" l1 QQ l3
+	mv .git/shared/inbox inbox.off
+	git shared publish >/dev/null 2>&1
+	mv inbox.off .git/shared/inbox
+	cd "$TRASH/R$1" || exit 1
+}
+
+# B-67: con -c il file in conflitto non si committa
+insieme 1
+HR=$(git rev-parse HEAD)
+run git shared update -c
+expect_rc "B-67: update -c in conflitto: codice 1" 1
+expect_err "B-67: il conflitto e' detto" "merge conflict"
+expect_no_out "B-67: non dice committato" "applied and committed"
+expect_eq "B-67: nessun commit" "$(git rev-parse HEAD)" "$HR"
+expect_eq "B-67: il conflitto resta aperto" "$(git status --porcelain)" "UU f.h"
+expect_eq "B-67: unione in corso" "$(stato R1)" merging
+printf 'l1\nPP QQ\nl3\n' >f.h
+git add f.h
+run git shared update -c
+expect_rc "B-67: risolto: codice 0" 0
+expect_eq "B-67: risolto: il file in HEAD" "$(git show HEAD:f.h | tr '\n' ' ')" "l1 PP QQ l3 "
+expect_eq "B-67: risolto: la base in HEAD" "$(base_head R1)" "$(tip R1)"
+git shared publish >/dev/null 2>&1
+applica P1
+expect_eq "B-67: P riceve la risoluzione" "$(tr '\n' ' ' <"$TRASH/P1/f.h")" "l1 PP QQ l3 "
+
+# B-68: --abort lascia tutto come in HEAD, base compresa
+insieme 2
+BR=$(base_head R2)
+run git shared update
+expect_rc "B-68: update in conflitto: codice 1" 1
+expect_eq "B-68: la base non avanza" "$(base_wt R2)" "$BR"
+run git shared update --abort f.h
+expect_rc "B-68: --abort: codice 0" 0
+expect_eq "B-68: --abort: niente in staging" "$(git status --porcelain)" ""
+printf 'l1\nl2\nR3\n' >f.h
+git commit -q -a -m "lavoro di R"
+expect_eq "B-68: poi una modifica: divergente, non da pubblicare" "$(stato R2)" diverged
+run git shared publish
+expect_rc "B-68: publish rifiutato: le versioni di P e Q restano" 1
+
 done_testing

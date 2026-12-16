@@ -93,6 +93,22 @@ static void add_once(Str_t *list, const char *label)
     }
 }
 
+/* Toglie label dall'elenco, se c'e'. */
+static void list_drop(Str_t *list, const char *label)
+{
+    Str_t out = STR_INIT;
+    const char *p;
+
+    for (p = str_znext(list, NULL); p != NULL; p = str_znext(list, p)) {
+        if (strcmp(p, label) != 0) {
+            str_addz(&out, p);
+        }
+    }
+    str_reset(list);
+    str_addn(list, out.buf, out.len);
+    str_free(&out);
+}
+
 /* Un cat-file nuovo, che veda l'index appena modificato. */
 static eGsErr_t refresh(GitBatch_t *b, int *batch_ok)
 {
@@ -642,6 +658,12 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
             goto exit;
         }
         if (step != STEP_DONE) {
+            /* Applicato o unito poco sopra, ma ora il file puo' avere i
+             * marker: niente commit (B-67), e niente base in .gitshared,
+             * che --abort non toglierebbe (B-68). Le scrive la conclusione
+             * dell'unione. */
+            list_drop(&touched->applied, label);
+            list_drop(&touched->merged, label);
             *rc = GS_EXIT_ERROR;
             break;
         }
