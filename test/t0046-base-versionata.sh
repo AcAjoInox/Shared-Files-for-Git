@@ -565,7 +565,9 @@ ritorno() {
 	for r in "W$1" "Z$1"; do
 		make_repo "$r"
 		cd "$TRASH/$r" || exit 1
-		put x.txt x
+		# contenuto diverso in W e Z: se no, nello stesso secondo, i loro
+		# commit hanno lo stesso hash e la versione di W sembra nata in Z
+		put x.txt "$r"
 		git shared link -c "../V$1/f.h" >/dev/null 2>&1
 	done
 	pubblica "W$1" due
