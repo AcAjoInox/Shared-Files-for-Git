@@ -699,12 +699,10 @@ eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
         have = 1;
     }
 
-    /* 2. Le versioni con lo stesso contenuto. */
-    if (have != 0) {
-        bi = same_content(blobs, n, pa, pb, bi, desc);
-    }
-
-    /* 3. Le versioni proprie: From = un antenato di HEAD (o HEAD). */
+    /* 3. Le versioni proprie: From = un antenato di HEAD (o HEAD). Prima
+     * della regola 2: se un peer torna al contenuto della base scritta, la 2
+     * salterebbe oltre la versione pubblicata da qui, e il file sembrerebbe
+     * una modifica da pubblicare (B-72). */
     if (git_batch_query(b, "HEAD", &head) != GIT_OBJ_COMMIT) {
         head.len = 0U;
     }
@@ -738,9 +736,13 @@ eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
                 break;
             }
         }
-        if (have != 0) {
-            bi = same_content(blobs, n, pa, pb, bi, desc);
-        }
+    }
+
+    /* 2. Le versioni con lo stesso contenuto. Prima della regola 4: chi e'
+     * rimasto alla base scritta e riscrive apposta un contenuto annullato ha
+     * una modifica sua, non una versione vecchia. */
+    if (have != 0) {
+        bi = same_content(blobs, n, pa, pb, bi, desc);
     }
 
     /* 4. La versione uguale al file. */

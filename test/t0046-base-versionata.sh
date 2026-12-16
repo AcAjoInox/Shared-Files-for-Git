@@ -9,7 +9,7 @@
 # modifica prima del commit), B-56 (contenuto nato da un merge di git).
 # Controlli: base che non e' della catena, base spostata in avanti a mano,
 # base che torna indietro (verify --base), base assente, .gitshared in
-# conflitto.
+# conflitto. B-72: un peer torna a un contenuto gia' pubblicato.
 #
 # Scritto prima del codice: sul codice di prima di D-137 i casi nuovi
 # falliscono.
@@ -551,5 +551,67 @@ git commit -q -a -m "lavoro di R"
 expect_eq "B-68: poi una modifica: divergente, non da pubblicare" "$(stato R2)" diverged
 run git shared publish
 expect_rc "B-68: publish rifiutato: le versioni di P e Q restano" 1
+
+# --- B-72: un peer torna a un contenuto gia' pubblicato ----
+# ritorno <n>: V<n>, W<n>, Z<n> con f.h = uno; W pubblica due, V lo prende,
+# rimette uno e lo pubblica. La base scritta in W e' ancora la prima
+# versione, che ha lo stesso contenuto dell'ultima. Z non ha ricevuto niente.
+ritorno() {
+	make_repo "V$1"
+	cd "$TRASH/V$1" || exit 1
+	put f.h uno
+	git shared set -c f.h >/dev/null 2>&1
+	ID=$(shared_id f.h)
+	for r in "W$1" "Z$1"; do
+		make_repo "$r"
+		cd "$TRASH/$r" || exit 1
+		put x.txt x
+		git shared link -c "../V$1/f.h" >/dev/null 2>&1
+	done
+	pubblica "W$1" due
+	applica "V$1"
+	pubblica "V$1" uno
+}
+
+# chi ha pubblicato la versione annullata riceve il ritorno
+ritorno 1
+expect_eq "B-72: W non ha modifiche: da applicare" "$(stato W1)" to-apply
+cd "$TRASH/W1" || exit 1
+run git shared publish
+expect_eq "B-72: publish non rimette la versione annullata" "$(tip W1)" "$(tip V1)"
+run git shared update -c
+expect_rc "B-72: update -c: codice 0" 0
+expect_eq "B-72: W riceve il ritorno" "$(cat f.h)" uno
+expect_eq "B-72: poi allineato" "$(stato W1)" aligned
+expect_eq "B-72: la base e' l'ultima versione" "$(base_head W1)" "$(tip W1)"
+
+# con una modifica sua in piu': divergente, il ritorno non si annulla
+ritorno 2
+scrivi W2 tre
+expect_eq "B-72: ritorno e modifica di W: divergente" "$(stato W2)" diverged
+run git shared publish
+expect_rc "B-72: publish rifiutato: il ritorno resta" 1
+expect_eq "B-72: l'ultima versione e' quella di V" "$(tip W2)" "$(tip V2)"
+
+# contenuti ripetuti piu' volte: uno, due, uno, due, uno
+ritorno 3
+pubblica V3 due
+pubblica V3 uno
+expect_eq "B-72: contenuti ripetuti: da applicare" "$(stato W3)" to-apply
+applica W3
+expect_eq "B-72: contenuti ripetuti: il file" "$(cat "$TRASH/W3/f.h")" uno
+
+# chi e' rimasto alla prima versione e scrive apposta il contenuto annullato
+# ha una modifica sua: update non la toglie
+ritorno 4
+scrivi Z4 due
+expect_eq "B-72: contenuto annullato riscritto apposta: da pubblicare" "$(stato Z4)" to-publish
+applica Z4
+expect_eq "B-72: update non toglie la modifica voluta" "$(cat "$TRASH/Z4/f.h")" due
+
+# W torna da solo a uno prima di ricevere: ha gia' l'ultimo contenuto
+ritorno 5
+scrivi W5 uno
+expect_eq "B-72: W torna a uno da solo: allineato" "$(stato W5)" aligned
 
 done_testing
