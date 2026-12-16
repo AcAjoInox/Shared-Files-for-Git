@@ -214,6 +214,9 @@ git push -q origin main 2>/dev/null
 git clone -q "$TRASH/srv/C.git" "$TRASH/C2" 2>/dev/null
 cd "$TRASH/C2" || exit 1
 expect_eq "clone: scollegato" "$(state_of)" "unlinked"
+run git shared status
+expect_out "clone: nota con l'ID firmato (U-11)" \
+	"run 'git shared link <url> $(sid "$SRV_C" "$ID")' with the URL of its creator or of a copy"
 run git shared link "$SRV_C" "$(sid "$SRV_C" "$ID")"
 expect_rc "ri-aggancio dalla copia: codice 0" 0
 expect_out "ri-aggancio dalla copia: dice che e' una copia" "$SRV_C is a copy: the authority of the file is $SRV_A"

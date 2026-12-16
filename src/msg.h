@@ -67,6 +67,7 @@ typedef enum {
     MSG_ERR_SRC_NO_VERSIONS, /* path, repo sorgente */
     MSG_ERR_SRC_PENDING,     /* path, repo sorgente */
     MSG_ERR_SAME_REPO,
+    MSG_ERR_SAME_REPO_UNLINKED, /* path */
     MSG_ERR_HASH_MISMATCH,   /* algoritmo sorgente, algoritmo destinazione */
     MSG_ERR_DEST_PATH,       /* path */
     MSG_ERR_DEST_EXISTS,     /* path */
@@ -316,6 +317,11 @@ typedef enum {
     MSG_STATUS_STRANGER,     /* repo non peer */
     MSG_STATUS_TO_MERGE,     /* repo che ha annunciato */
     MSG_STATUS_RENAMED,      /* path di prima */
+    MSG_STATUS_RENAMED_GONE, /* path di prima, path */
+    MSG_STATUS_UNLINKING,
+    MSG_STATUS_LINK_LOCAL,   /* comando link */
+    MSG_STATUS_LINK_URL,     /* id, nascita */
+    MSG_STATUS_LINK_PEER,
     MSG_STATUS_BASE_UNCOMMITTED, /* versione, path (B-59) */
     MSG_STATUS_BASE_RESTORED, /* versione, path (B-59) */
     MSG_STATUS_CREATOR_UNREACHABLE, /* ruolo, url */

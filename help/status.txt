@@ -63,7 +63,8 @@ DESCRIPTION
                           update again
     pending commit        set, link, unlink or mv not committed yet:
                           commit, or restore .gitshared to cancel
-    unlinked              declared here but not linked (a clone): link
+    unlinked              declared here but not linked (a clone): link.
+                          A note gives the command
     inconsistent          the file was deleted, or renamed without
                           'git shared mv', or .gitshared was edited by
                           hand, or no branch declares the file any more:
@@ -162,6 +163,8 @@ PORCELAIN
     unsigned <id> <commit> <from>       a received version is not signed
                                         by an admitted key: not taken
     branch <id> <branch>                one per active branch
+    pending-op <id> <set|link|unlink>   what waits for the commit (a
+                                        rename: renamed)
     pending-on <id> <branch>            pending commit on another branch
     head <id> <blob>                    the file in HEAD
     tip <id> <commit> <blob>            the latest version and its content
@@ -216,6 +219,8 @@ PORCELAIN
                                         branch has it
     elsewhere <id> <branch>             absent: the branch declaring it
     renamed <id> <old path>
+    no-file <id>                        renamed in .gitshared to a path
+                                        where there is no file
     uncommitted-base <id> <version> <file>
                                         the base in .gitshared is not the
                                         one in HEAD and is not committed;

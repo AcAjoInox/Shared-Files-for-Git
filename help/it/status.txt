@@ -28,7 +28,8 @@ DESCRIZIONE
     pending commit        set, link, unlink o mv non ancora committato:
                           commit, oppure restore di .gitshared per
                           annullare
-    unlinked              dichiarato qui ma non collegato (un clone): link
+    unlinked              dichiarato qui ma non collegato (un clone): link.
+                          Una nota da' il comando
     inconsistent          il file e' stato cancellato, o rinominato senza
                           'git shared mv', oppure .gitshared e' stato
                           modificato a mano, oppure nessun branch dichiara
@@ -168,6 +169,8 @@ PORCELAIN
                                         firmata da una chiave ammessa:
                                         non si prende
     branch <id> <branch>                una per branch attivo
+    pending-op <id> <set|link|unlink>   che cosa aspetta il commit (una
+                                        rinomina: renamed)
     pending-on <id> <branch>            commit atteso su un altro branch
     head <id> <blob>                    il file in HEAD
     tip <id> <commit> <blob>            l'ultima versione e il contenuto
@@ -223,6 +226,8 @@ PORCELAIN
                                         l'ha nessun branch
     elsewhere <id> <branch>             absent: il branch che lo dichiara
     renamed <id> <path di prima>
+    no-file <id>                        rinominato in .gitshared verso un
+                                        path dove il file non c'e'
     uncommitted-base <id> <versione> <file>
                                         la base in .gitshared non e' quella
                                         di HEAD e non e' committata; file:

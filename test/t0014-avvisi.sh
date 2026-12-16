@@ -95,6 +95,30 @@ expect_rc "scollegato, publish <file>: codice 1" 1
 run git shared update
 expect_rc "scollegato, update: codice 0" 0
 expect_out "scollegato, update: riga per il file saltato" "a.h: unlinked, skipped: run 'git shared link' first"
+# U-11: 'link <file>' del clone dice che serve il file di un'altra repo, e la
+# nota di status da' un comando che funziona cosi' com'e', spazi compresi
+run git shared link a.h
+expect_rc "scollegato, link <file>: codice 1" 1
+expect_err "scollegato, link <file>: che cosa serve" "'a.h' is the file of this repository"
+git clone -q "$TRASH/p" "$TRASH/con spazi"
+git clone -q "$TRASH/con spazi" "$TRASH/c2"
+cd "$TRASH/con spazi" || exit 1
+for d in "con spazi" c2; do
+	cd "$TRASH/$d" || exit 1
+	run git shared status
+	expect_out "scollegato, $d: nota" "note   declared but not linked in this repository: run 'git shared link "
+	CMD=$(printf '%s\n' "$OUT" | sed -n "/^ *path *a.h/,/^$/s/.*run '\(git shared link .*\)'$/\1/p")
+	run eval "$CMD"
+	expect_rc "scollegato, $d: il comando della nota riesce" 0
+	run git shared status --porcelain
+	expect_out "scollegato, $d: ora allineato" "aligned active a.h"
+done
+# la repo clonata non ha il file collegato: resta da indicare un peer
+git clone -q "$TRASH/c" "$TRASH/c3"
+cd "$TRASH/c3" || exit 1
+run git shared status
+expect_out "scollegato, origine scollegata: nota senza path" \
+	"run 'git shared link <file>' with the file in a repository that shares it"
 
 # --- B-16: branch nato prima del set -------------------------------------------
 # Sezione locale c'e', .gitshared del branch non dichiara il file: qui non e'

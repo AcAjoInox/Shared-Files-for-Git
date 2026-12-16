@@ -78,6 +78,17 @@ run git shared publish
 expect_out "mv: publish salta il file" "inc/shared.h: pending commit, nothing to do"
 run git shared update
 expect_out "mv: update salta il file" "inc/shared.h: pending commit, nothing to do"
+# U-07: path cambiato a mano verso un file che non c'e': il commit lo
+# renderebbe incoerente, la nota non lo consiglia
+cp .gitshared "$TRASH/gs.bak"
+git config -f .gitshared shared.common.h.path inc/zz.h
+run git shared status
+expect_out "path a mano, file assente: nota" \
+	"note   renamed from 'inc/common.h' in .gitshared, but 'inc/zz.h' does not exist: restore .gitshared"
+expect_no_out "path a mano, file assente: non consiglia il commit" "to confirm"
+run git shared status --porcelain
+expect_out "path a mano, porcelain: no-file" "no-file $ID"
+cp "$TRASH/gs.bak" .gitshared
 run git shared mv inc/shared.h inc/common.h
 expect_rc "mv indietro prima del commit: codice 0" 0
 expect_eq "mv avanti e indietro: path di prima" \

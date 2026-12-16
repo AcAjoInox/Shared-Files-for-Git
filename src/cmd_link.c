@@ -89,7 +89,7 @@ static void source_free(Source_t *s)
 }
 
 /* Risale dalla path del file alla repo sorgente e alla sua voce (D-005). */
-static const SharedEntry_t *find_source(const Repo_t *r, const char *user_path,
+static const SharedEntry_t *find_source(Repo_t *r, const char *user_path,
                                         Source_t *s)
 {
     Str_t dir = STR_INIT;
@@ -106,7 +106,14 @@ static const SharedEntry_t *find_source(const Repo_t *r, const char *user_path,
         goto exit;
     }
     if (str_eq(&s->top, str_cstr(&r->top))) {
-        msg_error(MSG_ERR_SAME_REPO);
+        /* U-11: il gesto naturale in un clone, 'link <file>' */
+        e = repo_find_path(r, str_cstr(&s->rel));
+        if ((e != NULL) && e->in_gitshared && e->valid && !e->in_config) {
+            msg_error(MSG_ERR_SAME_REPO_UNLINKED, str_cstr(&e->path));
+        } else {
+            msg_error(MSG_ERR_SAME_REPO);
+        }
+        e = NULL;
         goto exit;
     }
     /* Tutti i peer usano lo stesso algoritmo di hash (REQ-NF-009). */

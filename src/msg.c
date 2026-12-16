@@ -271,6 +271,9 @@ static const char *const msg_en[] = {
         "'%s' is not shared yet in %s: commit .gitshared there, "
         "then run link again",
     [MSG_ERR_SAME_REPO] = "source and destination are the same repository",
+    [MSG_ERR_SAME_REPO_UNLINKED] =
+        "'%s' is the file of this repository: to link it, give the same file "
+        "in a repository that shares it ('git shared status' shows the command)",
     [MSG_ERR_HASH_MISMATCH] =
         "the repositories use different hash algorithms (%s, %s)",
     [MSG_ERR_DEST_PATH] = "invalid destination path: '%s'",
@@ -284,7 +287,8 @@ static const char *const msg_en[] = {
         "%s is still shared on branch '%s': run unlink there",
     [MSG_ERR_PRUNE] = "%s: cannot remove peer %s",
     [MSG_ERR_NOT_LINKED] =
-        "'%s' is not linked here: run 'git shared link' first",
+        "'%s' is not linked here: run 'git shared link' first "
+        "('git shared status' shows the command)",
     [MSG_ERR_INCONSISTENT] =
         "'%s' is inconsistent: 'git shared status' says why and how to fix it",
     [MSG_ERR_BRANCH_RESET_ALONE] =
@@ -644,7 +648,9 @@ static const char *const msg_en[] = {
         "no creator, not pushed: %s (to choose one: "
         "git shared push <remote> <path>)",
     [MSG_SKIP_STATE] = "%s: %s, nothing to do",
-    [MSG_SKIP_UNLINKED] = "%s: %s, skipped: run 'git shared link' first",
+    [MSG_SKIP_UNLINKED] =
+        "%s: %s, skipped: run 'git shared link' first "
+        "('git shared status' shows the command)",
     [MSG_SKIP_INCONSISTENT] =
         "%s: %s, skipped: 'git shared status' says why and how to fix it",
     [MSG_UPD_DISCARDED] = "%s: local changes discarded (-f)",
@@ -788,6 +794,21 @@ static const char *const msg_en[] = {
     [MSG_AUTH_HOW] = "accept with 'git shared crown --accept %s', or '--reject'",
     [MSG_STATUS_RENAMED] =
         "renamed from '%s': commit it with .gitshared to confirm",
+    [MSG_STATUS_RENAMED_GONE] =
+        "renamed from '%s' in .gitshared, but '%s' does not exist: "
+        "restore .gitshared",
+    [MSG_STATUS_UNLINKING] =
+        "unlinked, no longer shared here: commit .gitshared to confirm, "
+        "or restore it to undo",
+    [MSG_STATUS_LINK_LOCAL] =
+        "declared but not linked in this repository: run 'git shared link %s'",
+    [MSG_STATUS_LINK_URL] =
+        "declared but not linked in this repository: "
+        "run 'git shared link <url> %s%s' with the URL of its creator "
+        "or of a copy",
+    [MSG_STATUS_LINK_PEER] =
+        "declared but not linked in this repository: run 'git shared link "
+        "<file>' with the file in a repository that shares it",
     [MSG_STATUS_BASE_UNCOMMITTED] =
         "version %s is the base in .gitshared, not committed: commit "
         ".gitshared with %s if the file has its changes; if you gave up "

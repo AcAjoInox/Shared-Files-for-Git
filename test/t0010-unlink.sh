@@ -49,6 +49,10 @@ expect_ok "unlink: catena ancora presente" has_chain "$ID"
 run git shared status
 expect_out "unlink: in attesa di commit" "pending commit"
 expect_out "unlink: path mostrato" "c.h"
+expect_out "unlink: nota, non e' piu' shared (U-09)" \
+	"note   unlinked, no longer shared here: commit .gitshared to confirm, or restore it to undo"
+run git shared status --porcelain
+expect_out "unlink, porcelain: pending-op" "pending-op $ID unlink"
 run git shared unlink c.h
 expect_rc "unlink ripetuto: codice 1" 1
 

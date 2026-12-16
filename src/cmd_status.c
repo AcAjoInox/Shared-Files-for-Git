@@ -50,6 +50,7 @@
 #include "msg.h"
 #include "mutex.h"
 #include "inbox.h"
+#include "path.h"
 #include "peers.h"
 #include "receive.h"
 #include "remote.h"
@@ -650,6 +651,102 @@ static void print_inconsistent(Repo_t *r, const SharedEntry_t *e,
     str_free(&to);
 }
 
+/* La repo da cui questa e' stata clonata, se e' sulla stessa macchina: i
+ * file che dichiara e le catene che ha. Letta al primo file scollegato. */
+typedef struct {
+    Str_t top;    /* radice; "" se non e' una cartella */
+    Str_t chains; /* refs/shared/..., elenco compatto */
+    Repo_t shared;
+    unsigned loaded : 1U;
+} Origin_t;
+
+#define ORIGIN_INIT { STR_INIT, STR_INIT, REPO_INIT, 0U }
+
+static void origin_free(Origin_t *o)
+{
+    str_free(&o->top);
+    str_free(&o->chains);
+    repo_close(&o->shared);
+}
+
+/* Due processi, una volta sola: l'URL di origin e le sue catene. */
+static void origin_load(const Repo_t *r, Origin_t *o)
+{
+    const char *cfg[] = { "-C", str_cstr(&r->top), "config", "--get",
+                          "remote.origin.url", NULL };
+    const char *refs[] = { "-C", NULL, "for-each-ref", "--format=%(refname)",
+                           "refs/shared/", NULL };
+    Str_t out = STR_INIT;
+    Str_t file = STR_INIT;
+    char *line;
+    char *nl;
+    int code = 1;
+
+    if (o->loaded != 0U) {
+        return;
+    }
+    o->loaded = 1U;
+    if ((git_capture(cfg, PROC_STDERR_NULL, &out, &code) != GS_OK) || (code != 0)) {
+        goto exit;
+    }
+    str_trim_eol(&out);
+    if (!path_is_absolute(str_cstr(&out)) || !sys_is_dir(str_cstr(&out))) {
+        goto exit; /* un server: da qui non si sa che cosa c'e' */
+    }
+    str_addf(&file, "%s/.gitshared", str_cstr(&out));
+    if (repo_load_gitshared(&o->shared, str_cstr(&file), 0, 0) != GS_OK) {
+        goto exit;
+    }
+    str_add(&o->top, str_cstr(&out));
+    refs[1] = str_cstr(&o->top);
+    str_reset(&out);
+    if ((git_capture(refs, PROC_STDERR_NULL, &out, &code) == GS_OK) &&
+        (code == 0) && (out.len > 0U)) {
+        for (line = out.buf; (nl = strchr(line, '\n')) != NULL; line = nl + 1) {
+            *nl = '\0';
+            str_addz(&o->chains, line);
+        }
+    }
+
+exit:
+    str_free(&file);
+    str_free(&out);
+}
+
+/*
+ * U-11: un file scollegato (un clone), con il comando che lo collega. Se
+ * la repo clonata e' su questa macchina e ha il file collegato, e' il suo
+ * file; se il file e' entrato in un remoto, il suo ID firmato (D-130), che
+ * vale su ogni URL; se no resta da indicare un peer. Solo per chi legge:
+ * --porcelain non da' consigli.
+ */
+static void print_unlinked(const Repo_t *r, const SharedEntry_t *e, Origin_t *o)
+{
+    const SharedEntry_t *there;
+    const char *q;
+    Str_t ref = STR_INIT;
+    Str_t cmd = STR_INIT;
+
+    origin_load(r, o);
+    there = repo_find_id(&o->shared, e->id);
+    chain_ref(&ref, e->id);
+    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+    if ((there != NULL) && there->valid && str_zhas(&o->chains, str_cstr(&ref))) {
+        str_addf(&cmd, "%s/%s", str_cstr(&o->top), str_cstr(&there->path));
+        q = (strchr(str_cstr(&cmd), ' ') != NULL) ? "\"" : "";
+        str_reset(&ref);
+        str_addf(&ref, "%s%s%s", q, str_cstr(&cmd), q);
+        printf(msg(MSG_STATUS_LINK_LOCAL), str_cstr(&ref));
+    } else if ((e->birth[0] != '\0') && !shared_birth_is_zero(e->birth)) {
+        printf(msg(MSG_STATUS_LINK_URL), e->id, e->birth);
+    } else {
+        fputs(msg(MSG_STATUS_LINK_PEER), stdout);
+    }
+    putchar('\n');
+    str_free(&cmd);
+    str_free(&ref);
+}
+
 /*
  * B-59: la base del .gitshared del working tree non e' quella di HEAD (un
  * update non committato, poi rimandato a mano o tolto dallo staging).
@@ -1104,6 +1201,7 @@ int cmd_status(int argc, char **argv)
     Str_t alt_path = STR_INIT;
     Str_t chain = STR_INIT;      /* refs/shared/<id> (B-51) */
     Str_t mdir = STR_INIT;       /* cartella dei mutex (D-147) */
+    Origin_t origin = ORIGIN_INIT; /* la repo clonata (U-11) */
     Oid_t tip;
     Str_t *urls = NULL;          /* --remote: creatori */
     unsigned char *sel = NULL;   /* --remote: file da chiedere */
@@ -1116,6 +1214,7 @@ int cmd_status(int argc, char **argv)
     size_t shown = 0U;
     int batch_open = 0;
     int found;
+    int gone;
     int suspended;
     int with_peers = 0;
     int with_remote = 0;
@@ -1368,13 +1467,40 @@ int cmd_status(int argc, char **argv)
             if ((st == STATE_PENDING) && (e->pending == SHARED_PENDING_NONE) &&
                 (state_renamed(&batch, e, &alt_path, &found) == GS_OK) &&
                 (found != 0)) {
+                /* U-07: .gitshared cambiato a mano verso un file che non
+                 * c'e': il commit lo renderebbe incoerente. */
+                gone = !cmd_path_exists(&repo, &batch, str_cstr(&e->path));
                 if (s_porc != 0) {
                     cmd_porc(s_eol, "renamed", e->id, "%s", str_cstr(&alt_path));
+                    if (gone != 0) {
+                        cmd_porc(s_eol, "no-file", e->id, NULL);
+                    }
                 } else {
                     printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-                    printf(msg(MSG_STATUS_RENAMED), str_cstr(&alt_path));
+                    if (gone != 0) {
+                        printf(msg(MSG_STATUS_RENAMED_GONE), str_cstr(&alt_path),
+                               str_cstr(&e->path));
+                    } else {
+                        printf(msg(MSG_STATUS_RENAMED), str_cstr(&alt_path));
+                    }
                     putchar('\n');
                 }
+            }
+            /* U-09: in attesa, ma di che cosa: entra o esce? Su un altro
+             * branch lo stato dice gia' dove si aspetta il commit. */
+            if ((e->pending != SHARED_PENDING_NONE) && (s_porc != 0)) {
+                cmd_porc(s_eol, "pending-op", e->id, "%s",
+                         (e->pending == SHARED_PENDING_SET)    ? "set"
+                         : (e->pending == SHARED_PENDING_LINK) ? "link"
+                                                               : "unlink");
+            } else if ((e->pending == SHARED_PENDING_UNLINK) && !e->in_gitshared &&
+                       str_eq(&repo.branch, str_cstr(&e->pending_branch))) {
+                printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+                puts(msg(MSG_STATUS_UNLINKING));
+            } else if ((st == STATE_UNLINKED) && (s_porc == 0)) {
+                print_unlinked(&repo, e, &origin);
+            } else {
+                /* niente da spiegare */
             }
             /* Base nuova in .gitshared, non committata (B-59). */
             print_uncommitted_base(&repo, e, &batch, st);
@@ -1432,6 +1558,7 @@ exit:
     free(sel);
     repo_close(&repo);
     branchnames_free(&names);
+    origin_free(&origin);
     received_free(&rv);
     str_free(&alt_path);
     str_free(&chain);
