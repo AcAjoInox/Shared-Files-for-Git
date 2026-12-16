@@ -224,6 +224,7 @@ static const char *const msg_en[] = {
     [MSG_ERR_UNKNOWN_TOPIC] = "no help for '%s'",
     [MSG_ERR_UNKNOWN_OPT] = "unknown option: '%s'",
     [MSG_ERR_OPT_VALUE] = "option '%s' requires a value",
+    [MSG_ERR_OPT_BAD_VALUE] = "invalid value for '%s': '%s'",
     [MSG_ERR_TOO_MANY_ARGS] = "too many arguments",
     [MSG_ERR_MISSING_PATH] = "missing <path>",
     [MSG_ERR_MISSING_DEST] = "missing <destination>",
@@ -336,6 +337,9 @@ static const char *const msg_en[] = {
         "'%s' already exists and has nothing in common with the shared "
         "file: use --merge to link it and merge them with 'git shared "
         "update', or -f to overwrite it",
+    [MSG_ERR_MV_CASE_COMMIT] =
+        "'%s' -> '%s' changes only the case, and git cannot commit it alone "
+        "here: run 'git shared mv' without -c or -m, then 'git commit'",
     [MSG_ERR_MV_SAME] = "'%s' is already there",
     [MSG_ERR_MV_NO_DIR] = "the folder '%s' does not exist: create it first",
     [MSG_ERR_MV_MERGING] =

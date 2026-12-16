@@ -21,6 +21,7 @@
 #include "cmd.h"
 #include "cmd_common.h"
 #include "merge.h"
+#include "path.h"
 #include "sys.h"
 
 /* "git config -f .gitshared <a1> <a2> [<a3> [<a4>]]"; code puo' essere
@@ -125,8 +126,8 @@ static int dest_path(const Repo_t *r, const char *user_dest, const char *from,
                  (user_dest[n - 1U] != '\\');
         }
     }
-    if (ok && str_eq(to, ".gitshared")) {
-        ok = 0;
+    if (ok && (str_eq(to, ".gitshared") || !path_is_plain(str_cstr(to)))) {
+        ok = 0; /* C-31: anche dentro .git */
     }
     if (!ok) {
         msg_error(MSG_ERR_DEST_PATH, user_dest);
@@ -194,6 +195,8 @@ int cmd_mv(int argc, char **argv)
         msg_error(MSG_ERR_NOT_SHARED_PATH, argv[first]);
         goto exit;
     }
+    str_reset(&from);
+    str_add(&from, str_cstr(&e->path)); /* il path dichiarato (C-29) */
     if (e->pending != SHARED_PENDING_NONE) {
         msg_error(MSG_ERR_PENDING_OP, str_cstr(&from));
         goto exit;
@@ -212,15 +215,30 @@ int cmd_mv(int argc, char **argv)
         goto exit;
     }
     other = repo_find_path(&repo, str_cstr(&to));
-    if (other != NULL) {
+    if ((other != NULL) && (other != e)) {
         msg_error(MSG_ERR_ALREADY_SHARED, str_cstr(&to), str_cstr(&other->name));
         goto exit;
+    }
+
+    /* C-29: cambiano solo le maiuscole e il path vecchio e' in HEAD. Su
+     * Windows "git commit --only" ritrova sul disco anche il nome vecchio
+     * (e' lo stesso file) e lo rimette nel commit: con -c si rifiuta, prima
+     * di toccare qualcosa. */
+    if ((other == e) && (o.commit != 0U)) {
+        str_addf(&text, "HEAD:%s", str_cstr(&from));
+        if (git_batch_blob(&batch, str_cstr(&text), &oid)) {
+            msg_error(MSG_ERR_MV_CASE_COMMIT, str_cstr(&from), str_cstr(&to));
+            goto exit;
+        }
+        str_reset(&text);
     }
 
     /* --- il file: git mv, se non e' gia' stato spostato ----------------- */
     str_addf(&text, ":%s", str_cstr(&from));
     if (git_batch_blob(&batch, str_cstr(&text), &oid)) {
-        if (cmd_path_exists(&repo, &batch, str_cstr(&to))) {
+        /* C-29: other == e se cambiano solo le maiuscole (Windows): il file
+         * che c'e' gia' e' lui, e git mv lo rinomina */
+        if ((other != e) && cmd_path_exists(&repo, &batch, str_cstr(&to))) {
             msg_error(MSG_ERR_DEST_EXISTS, str_cstr(&to));
             goto exit;
         }

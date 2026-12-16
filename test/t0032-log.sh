@@ -132,6 +132,18 @@ run git shared log -n 1
 expect_out "riceve prima: la versione annunciata" "$(abbrev B "$VX") "
 expect_eq "riceve prima: T avanzata" "$(tip B)" "$VX"
 
+# --- -n: solo un numero da 1 a 2147483647 (C-28) -------------------------------------------
+run git shared log -n 2147483647
+expect_rc "log -n INT_MAX: codice 0" 0
+for v in 0 -1 +1 abc 3x '' 2147483648 99999999999999999999; do
+	run git shared log -n "$v"
+	expect_rc "log -n '$v': codice 129" 129
+	expect_err "log -n '$v': valore non valido" "invalid value for '-n': '$v'"
+done
+run git shared log -n
+expect_rc "log -n senza valore: codice 129" 129
+expect_err "log -n senza valore: lo dice" "option '-n' requires a value"
+
 # --- piu' file: quale -----------------------------------------------------------------------
 put q.h q
 git shared set -c q.h >/dev/null

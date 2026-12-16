@@ -6,7 +6,9 @@
 # attesa su due righe (C-09), PATH su Windows (C-10), maiuscole su Windows
 # (C-12), path assoluti (C-13), messaggi dei peer e di ls-files (C-14),
 # intestazione di .gitshared (C-18), link interrotto (C-21), argomenti dei
-# testi della tabella dei messaggi (C-15, C-16).
+# testi della tabella dei messaggi (C-15, C-16), maiuscole nei path dei
+# comandi e in mv su Windows (C-29), path di .gitshared fuori dalla repo o
+# in .git (C-31), ref temporanea dopo un link fallito (C-33).
 
 . "$(dirname "$0")/lib.sh"
 
@@ -221,6 +223,104 @@ MINGW* | MSYS* | CYGWIN*)
 *)
 	skip "C-10: senza PATH: errore" "solo Windows"
 	skip "C-10: il git.exe della cartella non e' partito" "solo Windows"
+	;;
+esac
+
+# --- C-31: path con "..", "." , vuoti o .git: voce non valida, link e mv rifiutano -
+cd "$TRASH/A" || exit 1
+cp .gitshared "$TRASH/gitshared.bak"
+for v in ../fuori.h inc/../../fuori.h ./x.h inc//x.h inc/ .git/x.h inc/.GIT/x.h; do
+	cp "$TRASH/gitshared.bak" .gitshared
+	git config -f .gitshared shared.rotto.id 0123456789abcdef0123456789abcdef
+	git config -f .gitshared shared.rotto.path "$v"
+	run git shared status
+	expect_rc "C-31: path $v: status, codice 0" 0
+	expect_err "C-31: path $v: voce non valida" "ignoring invalid entry 'rotto'"
+	expect_err_none "C-31: path $v: nessun errore di git" "fatal:"
+	expect_out "C-31: path $v: gli altri file ci sono" "p.h"
+done
+cp "$TRASH/gitshared.bak" .gitshared
+# nomi che somigliano ma vanno bene
+for v in .github/x.h ..x.h inc/x..h .gitignore; do
+	cp "$TRASH/gitshared.bak" .gitshared
+	git config -f .gitshared shared.buono.id 0123456789abcdef0123456789abcdef
+	git config -f .gitshared shared.buono.path "$v"
+	run git shared status
+	expect_err_none "C-31: path $v: voce valida" "ignoring invalid entry"
+done
+cp "$TRASH/gitshared.bak" .gitshared
+run git shared mv q.h .git/q.h
+expect_rc "C-31: mv in .git: codice 1" 1
+expect_err "C-31: mv in .git: lo dice" "invalid destination path: '.git/q.h'"
+make_repo L
+cd "$TRASH/L" || exit 1
+put x.txt x
+for v in .git/q.h sub/.git/q.h; do
+	run git shared link ../A/q.h "$v"
+	expect_rc "C-31: link $v: codice 1" 1
+	expect_eq "C-31: link $v: solo il nostro errore" "$ERR" \
+		"error: invalid destination path: '$v'"
+	expect_fail "C-31: link $v: nessun .gitshared" test -e .gitshared
+done
+
+# --- C-33: un link che fallisce dopo il fetch non lascia la ref temporanea --------
+put q.h altro
+run git shared link ../A/q.h
+expect_rc "C-33: link locale senza base: codice 1" 1
+expect_eq "C-33: link locale senza base: nessuna ref temporanea" \
+	"$(git for-each-ref refs/shared-incoming)" ""
+run git shared link --merge ../A/q.h
+expect_rc "C-33: poi con --merge: codice 0" 0
+
+# --- C-29: su Windows i comandi non distinguono le maiuscole dei path -------------
+make_repo W
+cd "$TRASH/W" || exit 1
+mkdir inc
+put inc/w.h w1
+git shared set -c inc/w.h >/dev/null 2>&1
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+	for c in publish update "log -n 1" branch verify; do
+		run git shared $c INC/W.H
+		expect_rc "C-29: $c INC/W.H: codice 0" 0
+		expect_err_none "C-29: $c INC/W.H: trovato" "is not a shared file"
+	done
+	run git shared publish inc/altro.h
+	expect_rc "C-29: un altro nome resta un errore" 1
+	run git shared mv inc/w.h inc/W.h
+	expect_rc "C-29: mv che cambia solo le maiuscole: codice 0" 0
+	expect_eq "C-29: mv: il nome nuovo nell'index" "$(git ls-files inc)" "inc/W.h"
+	expect_eq "C-29: mv: il path in .gitshared" \
+		"$(git config -f .gitshared shared.w.h.path)" "inc/W.h"
+	git commit -q -m mv 2>/dev/null
+	run git shared status
+	expect_out "C-29: mv committato: allineato" "aligned"
+	# git commit --only rimetterebbe il nome vecchio: -c si rifiuta prima
+	run git shared mv -c INC/w.h inc/w.H
+	expect_rc "C-29: mv -c solo maiuscole: codice 1" 1
+	expect_err "C-29: mv -c solo maiuscole: dice come fare" "without -c or -m, then 'git commit'"
+	expect_eq "C-29: mv -c solo maiuscole: niente e' cambiato" "$(git status --porcelain)" ""
+	# gia' rinominato e committato con git mv: -c committa solo .gitshared
+	git mv inc/W.h inc/w.H
+	git commit -q -m "git mv" 2>/dev/null
+	run git shared mv -c inc/W.h inc/w.H
+	expect_rc "C-29: mv -c dopo git mv committato: codice 0" 0
+	expect_eq "C-29: mv -c dopo git mv: il nome in HEAD" \
+		"$(git ls-tree -r --name-only HEAD inc)" "inc/w.H"
+	expect_eq "C-29: mv -c dopo git mv: niente da committare" "$(git status --porcelain)" ""
+	run git shared status
+	expect_out "C-29: mv -c dopo git mv: allineato" "aligned"
+	expect_out "C-29: mv -c dopo git mv: il path nuovo" "inc/w.H"
+	put inc/x.h x1
+	run git shared mv inc/w.H inc/X.H
+	expect_rc "C-29: mv su un altro file che esiste: codice 1" 1
+	expect_err "C-29: mv su un altro file che esiste: lo dice" "already exists"
+	run git shared unlink -c INC/W.h
+	expect_rc "C-29: unlink: codice 0" 0
+	;;
+*)
+	run git shared publish INC/W.H
+	expect_rc "C-29: altrove le maiuscole contano" 1
 	;;
 esac
 

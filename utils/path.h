@@ -19,4 +19,13 @@ void path_split(const char *p, Str_t *dir, const char **name);
  */
 int path_join_norm(const char *base, const char *rel, Str_t *out);
 
+/*
+ * 1 se ogni componente e' un nome che git accetta nell'index: non vuoto,
+ * ne' ".", ne' "..", ne' ".git" (maiuscole comprese, come git).
+ */
+int path_is_plain(const char *p);
+
+/* 1 se i due path sono uguali senza distinzione di maiuscole (ASCII). */
+int path_eq_nocase(const char *a, const char *b);
+
 #endif /* GS_PATH_H */

@@ -26,7 +26,9 @@ DESCRIZIONE
 OPZIONI
     -c, --commit
         Committa subito la rinomina e .gitshared. Nient'altro di cio' che
-        e' in staging entra nel commit.
+        e' in staging entra nel commit. Su Windows non vale per una
+        rinomina che cambia solo le maiuscole (common.h in Common.h): git
+        non sa committarla da sola. Lanciala senza -c, poi 'git commit'.
 
     -m <messaggio>
         Come -c, con <messaggio>.

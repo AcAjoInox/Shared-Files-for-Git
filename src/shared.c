@@ -14,6 +14,7 @@
 #include "msg.h"
 #include "inbox.h"
 #include "mutex.h"
+#include "path.h"
 #include "peers.h"
 #include "remote.h"
 #include "sha.h"
@@ -124,6 +125,21 @@ SharedEntry_t *repo_find_path(Repo_t *r, const char *path)
             found = &r->v[i];
         }
     }
+#ifdef _WIN32
+    if (found == NULL) {
+        size_t hits = 0U;
+
+        for (i = 0U; i < r->n; i++) {
+            if (r->v[i].in_gitshared && path_eq_nocase(str_cstr(&r->v[i].path), path)) {
+                found = &r->v[i];
+                hits++;
+            }
+        }
+        if (hits > 1U) {
+            found = NULL; /* non si sa quale */
+        }
+    }
+#endif
     return found;
 }
 
@@ -277,14 +293,15 @@ void shared_null_birth(const Repo_t *r, char out[GS_OID_HEX_MAX + 1U])
     out[n] = '\0';
 }
 
-/* Path relativo (D-003): non vuoto, senza '/' o '\' iniziale ne' "C:". */
+/* Path relativo (D-003): non vuoto, senza '/' o '\' iniziale ne' "C:", con
+ * componenti che git accetta: niente "..", niente ".git" (C-31). */
 static int path_is_valid(const Str_t *p)
 {
     const unsigned char *c = (const unsigned char *)str_cstr(p);
     const char *s = str_cstr(p);
 
     if ((s[0] == '\0') || (s[0] == '/') || (s[0] == '\\') || (s[1] == ':') ||
-        (p->len > GS_PATH_MAX) || shared_path_reserved(s)) {
+        (p->len > GS_PATH_MAX) || shared_path_reserved(s) || !path_is_plain(s)) {
         return 0;
     }
     /* C-08: un carattere di controllo (un a capo) sfaserebbe domande e

@@ -47,7 +47,6 @@
  * solo se l'URL e' l'autorita' che la catena dichiara: da una copia si
  * rifiuta, con l'URL dell'autorita'. Poi tutto come per ID firmato.
  */
-#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,33 +88,6 @@ static void source_free(Source_t *s)
     repo_close(&s->shared);
 }
 
-#ifdef _WIN32
-/* La voce con il path uguale senza distinzione di maiuscole (ASCII), se e'
- * una sola; NULL altrimenti. */
-static const SharedEntry_t *find_path_nocase(const Repo_t *r, const char *path)
-{
-    const SharedEntry_t *hit = NULL;
-    const char *a;
-    const char *b;
-    size_t i;
-    unsigned n = 0U;
-
-    for (i = 0U; i < r->n; i++) {
-        a = str_cstr(&r->v[i].path);
-        b = path;
-        while ((*a != '\0') && (tolower((unsigned char)*a) == tolower((unsigned char)*b))) {
-            a++;
-            b++;
-        }
-        if ((*a == '\0') && (*b == '\0')) {
-            hit = &r->v[i];
-            n++;
-        }
-    }
-    return (n == 1U) ? hit : NULL;
-}
-#endif
-
 /* Risale dalla path del file alla repo sorgente e alla sua voce (D-005). */
 static const SharedEntry_t *find_source(const Repo_t *r, const char *user_path,
                                         Source_t *s)
@@ -146,17 +118,10 @@ static const SharedEntry_t *find_source(const Repo_t *r, const char *user_path,
     str_addf(&file, "%s/.gitshared", str_cstr(&s->top));
     if (repo_load_gitshared(&s->shared, str_cstr(&file), 0, 0) == GS_OK) {
         e = repo_find_path(&s->shared, str_cstr(&s->rel));
-#ifdef _WIN32
-        /* C-12: il file system di Windows non distingue le maiuscole:
-         * COMMON.H e' common.h, se e' l'unico con quel nome. */
-        if (e == NULL) {
-            e = find_path_nocase(&s->shared, str_cstr(&s->rel));
-        }
         if (e != NULL) {
             str_reset(&s->rel);
-            str_add(&s->rel, str_cstr(&e->path)); /* il path dichiarato */
+            str_add(&s->rel, str_cstr(&e->path)); /* il path dichiarato (C-12) */
         }
-#endif
     }
     if ((e == NULL) || !e->valid) {
         msg_error(MSG_ERR_SRC_NOT_SHARED, user_path); /* D-019 */
@@ -793,6 +758,7 @@ int cmd_link(int argc, char **argv)
     int opened = 0;
     int hooks = 0;
     int undo = 0;     /* C-21: sezione e attesa da togliere se fallisce */
+    int incoming = 0; /* C-33: ref temporanea da togliere se fallisce */
     int gs_new = 0;   /* .gitshared non c'era */
     int rc = GS_EXIT_USAGE;
 
@@ -863,6 +829,8 @@ int cmd_link(int argc, char **argv)
                          &want) != GS_EXIT_OK) {
             goto exit;
         }
+        str_add(&id, uuid);
+        incoming = 1;
         /* Se .gitshared dice gia' una nascita (un clone), deve essere
          * quella della catena. */
         e = repo_find_id(&repo, uuid);
@@ -870,15 +838,9 @@ int cmd_link(int argc, char **argv)
             oid_to_hex(&want, hex);
             if (strcmp(hex, e->birth) != 0) {
                 msg_error(MSG_ERR_LINK_BIRTH_DIFFERS, str_cstr(&e->path), e->birth);
-                str_reset(&text);
-                peers_incoming_ref(&text, uuid, 0U);
-                str_addz(&paths, str_cstr(&text));
-                (void)git_delete_refs(&paths);
-                str_reset(&paths);
                 goto exit;
             }
         }
-        str_add(&id, uuid);
         if (npos >= 2) {
             str_add(&second, argv[first + 1]);
         } else {
@@ -915,6 +877,7 @@ int cmd_link(int argc, char **argv)
             goto exit;
         }
         str_add(&id, uuid);
+        incoming = 1;
     } else {
         se = find_source(&repo, argv[first], &src);
         if (se == NULL) {
@@ -927,7 +890,8 @@ int cmd_link(int argc, char **argv)
     /* --- destinazione (D-028) ----------------------------------------- */
     if (has_dest) {
         if (!cmd_repo_path(&repo, argv[argc - 1], &dest) ||
-            (strchr(argv[argc - 1], '\n') != NULL)) {
+            (strchr(argv[argc - 1], '\n') != NULL) ||
+            !path_is_plain(str_cstr(&dest))) { /* C-31: dentro .git */
             msg_error(MSG_ERR_DEST_PATH, argv[argc - 1]);
             goto exit;
         }
@@ -981,6 +945,8 @@ int cmd_link(int argc, char **argv)
             goto exit;
         }
         if (e != NULL) {
+            str_reset(&dest);
+            str_add(&dest, str_cstr(&e->path)); /* il path dichiarato (C-29) */
             rc = prepare_adopt(&batch, e, &old);
             if (rc != GS_EXIT_OK) {
                 goto exit;
@@ -1030,6 +996,7 @@ int cmd_link(int argc, char **argv)
     } else {
         str_addz(&peers, str_cstr(&src.top));
         peers_fetch(str_cstr(&dest), str_cstr(&id), &peers, &fetched, &tally);
+        incoming = (fetched != 0U);
     }
     peers_incoming_ref(&text, str_cstr(&id), 0U);
     str_add(&text, ":content");
@@ -1072,6 +1039,7 @@ int cmd_link(int argc, char **argv)
         msg_error(MSG_ERR_PENDING);
         goto exit;
     }
+    incoming = 0; /* ora la ref serve all'attesa */
     if (adopt) {
         /* La vecchia identita' esce con lo stesso commit (D-064). */
         if (old.linked &&
@@ -1239,6 +1207,14 @@ int cmd_link(int argc, char **argv)
 exit:
     if ((rc != GS_EXIT_OK) && (undo != 0)) {
         undo_link(&repo, str_cstr(&id), str_cstr(&name), gs_new);
+        incoming = 1;
+    }
+    if ((rc != GS_EXIT_OK) && (incoming != 0)) {
+        /* C-33: nessun'attesa la usa, e nessun comando la toglierebbe */
+        peers_incoming_ref(&text, str_cstr(&id), 0U);
+        str_reset(&paths);
+        str_addz(&paths, str_cstr(&text));
+        (void)git_delete_refs(&paths);
     }
     if ((rc == GS_EXIT_OK) && (opened != 0)) {
         events_add(str_cstr(&repo.top), "link", str_cstr(&id), NULL); /* D-149 */

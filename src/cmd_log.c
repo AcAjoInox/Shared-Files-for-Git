@@ -17,6 +17,7 @@
  * usa. Nessuna rete. Con --no-receive (D-127), come status --no-receive:
  * niente ricezione ne' completamento delle attese, la catena che c'e'.
  */
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -349,6 +350,21 @@ static int run_log(const LogCtx_t *c, GitBatch_t *b, const char *ref,
     return rc;
 }
 
+/* Valore di -n: solo cifre, da 1 a INT_MAX, il massimo che git accetta
+ * (C-28). Un numero oltre ULONG_MAX diventa ULONG_MAX: fuori anche lui. */
+static int count_is_valid(const char *s)
+{
+    char *end = NULL;
+    unsigned long v;
+    int ok = (s[0] >= '0') && (s[0] <= '9');
+
+    if (ok) {
+        v = strtoul(s, &end, 10);
+        ok = (*end == '\0') && (v >= 1UL) && (v <= (unsigned long)INT_MAX);
+    }
+    return ok;
+}
+
 int cmd_log(int argc, char **argv)
 {
     Repo_t repo = REPO_INIT;
@@ -358,7 +374,6 @@ int cmd_log(int argc, char **argv)
     Str_t ref = STR_INIT;
     const char *arg = NULL;
     const char *count = NULL;
-    char *end;
     int batch_open = 0;
     int end_opts = 0;
     int no_receive = 0;
@@ -380,12 +395,15 @@ int cmd_log(int argc, char **argv)
         } else if ((end_opts == 0) && (strcmp(argv[i], "--no-receive") == 0)) {
             no_receive = 1;
         } else if ((end_opts == 0) && (strcmp(argv[i], "-n") == 0)) {
-            if (((i + 1) >= argc) || (strtoul(argv[i + 1], &end, 10) == 0UL) ||
-                (*end != '\0') || (argv[i + 1][0] == '-')) {
+            if ((i + 1) >= argc) {
                 msg_error(MSG_ERR_OPT_VALUE, argv[i]);
                 goto usage;
             }
             count = argv[++i];
+            if (!count_is_valid(count)) {
+                msg_error(MSG_ERR_OPT_BAD_VALUE, "-n", count);
+                goto usage;
+            }
         } else if ((end_opts == 0) && (argv[i][0] == '-') && (argv[i][1] != '\0')) {
             msg_error(MSG_ERR_UNKNOWN_OPT, argv[i]);
             goto usage;

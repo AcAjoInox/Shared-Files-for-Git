@@ -134,6 +134,9 @@ eGsErr_t repo_load_gitshared(Repo_t *r, const char *src, int is_blob,
 
 /* Nuova voce vuota in fondo. Invalida i puntatori alle voci precedenti. */
 SharedEntry_t *repo_add(Repo_t *r);
+/* La voce con questo path. Su Windows, dove il file system non distingue le
+ * maiuscole, anche con maiuscole diverse se e' una sola (C-12, C-29): il
+ * path dichiarato e' e->path, non quello dato. */
 SharedEntry_t *repo_find_path(Repo_t *r, const char *path);
 SharedEntry_t *repo_find_name(Repo_t *r, const char *name);
 SharedEntry_t *repo_find_id(Repo_t *r, const char *id);

@@ -35,6 +35,7 @@ typedef enum {
     MSG_ERR_UNKNOWN_TOPIC,   /* argomento di help */
     MSG_ERR_UNKNOWN_OPT,     /* opzione */
     MSG_ERR_OPT_VALUE,       /* opzione */
+    MSG_ERR_OPT_BAD_VALUE,   /* opzione, valore */
     MSG_ERR_TOO_MANY_ARGS,
     MSG_ERR_MISSING_PATH,
     MSG_ERR_MISSING_DEST,
@@ -77,6 +78,7 @@ typedef enum {
     MSG_ERR_FORCE_MERGE,
     MSG_ERR_NO_RECEIVE_REMOTE,
     MSG_ERR_LINK_NO_BASE,    /* path */
+    MSG_ERR_MV_CASE_COMMIT,  /* path vecchio, path nuovo */
     MSG_ERR_MV_SAME,         /* path */
     MSG_ERR_MV_NO_DIR,       /* cartella */
     MSG_ERR_MV_MERGING,      /* path, path */

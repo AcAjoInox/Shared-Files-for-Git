@@ -122,6 +122,21 @@ expect_rc "link per nome di un file gia' collegato: codice 1" 1
 expect_err "link per nome di un file gia' collegato: lo dice" "is already shared here"
 expect_eq "file gia' collegato: nessuna ref temporanea" "$(tmp_refs)" 0
 
+# C-33: un errore dopo il fetch toglie la ref temporanea, per nome e con l'ID
+put solo.h mio
+git shared set -c solo.h >/dev/null 2>&1
+SN=$(git -C "$TRASH/B" rev-parse "refs/shared/$S")
+run git shared link "$TRASH/B.git" solo.h s.h
+expect_rc "C-33: nome gia' usato: codice 1" 1
+expect_err "C-33: nome gia' usato: lo dice" "a shared file named 'solo.h' already exists"
+expect_eq "C-33: nome gia' usato: nessuna ref temporanea" "$(tmp_refs)" 0
+run git shared link "$TRASH/B.git" "$S$SN" p.h
+expect_rc "C-33: destinazione gia' shared: codice 1" 1
+expect_eq "C-33: destinazione gia' shared: nessuna ref temporanea" "$(tmp_refs)" 0
+run git shared link "$TRASH/B.git" "$S$SN" ../s.h
+expect_rc "C-33: destinazione non valida: codice 1" 1
+expect_eq "C-33: destinazione non valida: nessuna ref temporanea" "$(tmp_refs)" 0
+
 # con il nome di un remote, e il pull dopo
 make_repo R2
 cd "$TRASH/R2" || exit 1

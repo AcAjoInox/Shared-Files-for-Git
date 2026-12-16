@@ -374,7 +374,7 @@ int cmd_prune(int argc, char **argv)
             rc = GS_EXIT_ERROR;
             goto exit;
         }
-        path = str_cstr(&full);
+        path = str_cstr(&e->path);
     }
 
     /* Collegati, anche se qui .gitshared non li dichiara (la membership e'

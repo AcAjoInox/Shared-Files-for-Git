@@ -3,6 +3,7 @@
  */
 #include "path.h"
 
+#include <ctype.h>
 #include <string.h>
 
 static int is_sep(char c)
@@ -82,4 +83,39 @@ int path_join_norm(const char *base, const char *rel, Str_t *out)
     }
     str_free(&all);
     return ok;
+}
+
+int path_is_plain(const char *p)
+{
+    const char *start;
+    size_t n;
+    int ok = 1;
+    int more;
+
+    do {
+        start = p;
+        while ((*p != '\0') && !is_sep(*p)) {
+            p++;
+        }
+        n = (size_t)(p - start);
+        more = (*p != '\0');
+        if ((n == 0U) || ((n == 1U) && (start[0] == '.')) ||
+            ((n == 2U) && (start[0] == '.') && (start[1] == '.')) ||
+            ((n == 4U) && (start[0] == '.') && (tolower((unsigned char)start[1]) == 'g') &&
+             (tolower((unsigned char)start[2]) == 'i') &&
+             (tolower((unsigned char)start[3]) == 't'))) {
+            ok = 0;
+        }
+        p += more ? 1 : 0;
+    } while (ok && more);
+    return ok;
+}
+
+int path_eq_nocase(const char *a, const char *b)
+{
+    while ((*a != '\0') && (tolower((unsigned char)*a) == tolower((unsigned char)*b))) {
+        a++;
+        b++;
+    }
+    return (*a == '\0') && (*b == '\0');
 }

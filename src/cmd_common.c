@@ -1345,24 +1345,25 @@ int cmd_repo_path(const Repo_t *r, const char *user_path, Str_t *out)
 int cmd_select(Repo_t *r, const char *user_path, unsigned char *sel)
 {
     Str_t full = STR_INIT;
+    const SharedEntry_t *named = NULL; /* la voce di user_path */
     const SharedEntry_t *e;
     size_t i;
     int ok = 1;
 
-    if ((user_path != NULL) && !cmd_repo_path(r, user_path, &full)) {
-        str_reset(&full); /* nessuna voce avra' questo path */
+    if ((user_path != NULL) && cmd_repo_path(r, user_path, &full)) {
+        named = repo_find_path(r, str_cstr(&full));
     }
     for (i = 0U; i < r->n; i++) {
         e = &r->v[i];
         sel[i] = (e->in_gitshared && e->valid && e->in_config &&
                   (e->pending == SHARED_PENDING_NONE) &&
-                  ((user_path == NULL) || str_eq(&e->path, str_cstr(&full))))
+                  ((user_path == NULL) || (e == named)))
                      ? 1U
                      : 0U;
     }
     /* Un file che non si puo' scegliere lo dice, con il motivo
      * (reportIdea B-37): errore se indicato, una riga se no. */
-    e = (user_path != NULL) ? repo_find_path(r, str_cstr(&full)) : NULL;
+    e = named;
     if ((user_path != NULL) && ((e == NULL) || !e->valid)) {
         msg_error(MSG_ERR_NOT_SHARED_PATH, user_path);
         ok = 0;
