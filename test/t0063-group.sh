@@ -144,7 +144,7 @@ expect_eq "membro non collegato: not-aligned" "$(gstate B)" not-aligned
 expect_eq "membro non collegato: missing" "$(mstate B can.c)" missing
 expect_eq "l'altro e' aligned" "$(mstate B can.h)" aligned
 run git shared group status
-expect_out "membro non collegato: che cosa fare" "link the missing files"
+expect_out "membro non collegato: che cosa fare" "links the missing files"
 run git shared group publish
 expect_err "publish con un membro non collegato" "can.c: member of the group, not linked in this repository"
 git shared link ../A/lib/can.c can.c >/dev/null

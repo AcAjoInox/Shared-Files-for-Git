@@ -150,6 +150,10 @@ int cmd_worktree_differs(const Repo_t *r, const char *path);
  * versione e non ancora committato. Nessun processo senza il segno. */
 int cmd_pin_uncommitted(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b);
 
+/* Il valore della base per un file portato apposta alla versione v quando
+ * l'ultima e' tip: "<v> pinned <tip>", o "<v>" se e' l'ultima (D-160). */
+void cmd_pinned_base(const Oid_t *v, const Oid_t *tip, Str_t *out);
+
 /* Riscrive in .gitshared la base che c'e' in HEAD, segno compreso. Lo
  * staging resta al chiamante. */
 eGsErr_t cmd_base_restore(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b);

@@ -953,6 +953,19 @@ int cmd_pin_uncommitted(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b)
     return (strcmp(base, e->base) != 0) || (strcmp(pin, e->base_pin) != 0);
 }
 
+void cmd_pinned_base(const Oid_t *v, const Oid_t *tip, Str_t *out)
+{
+    char hex[OID_HEX_SIZE];
+
+    oid_to_hex(v, hex);
+    str_reset(out);
+    str_add(out, hex);
+    if (!oid_eq(v, tip)) {
+        oid_to_hex(tip, hex);
+        str_addf(out, " pinned %s", hex);
+    }
+}
+
 eGsErr_t cmd_base_restore(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b)
 {
     char base[GS_OID_HEX_MAX + 1U];

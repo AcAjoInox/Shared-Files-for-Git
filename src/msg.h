@@ -128,6 +128,7 @@ typedef enum {
     MSG_ERR_CHOOSE_OPTS,
     MSG_ERR_PEERS_OPTS,
     MSG_ERR_TO_OPTS,
+    MSG_ERR_LINK_TO_KEPT,     /* path (D-161) */
     MSG_ERR_TO_LINE,          /* riga di stdin */
     MSG_ERR_TO_TWICE,         /* file */
     MSG_ERR_TO_UNPUBLISHED,   /* file */

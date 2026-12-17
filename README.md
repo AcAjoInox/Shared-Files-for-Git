@@ -146,6 +146,7 @@ What to know about the `.gitshared` file:
 |---|---|
 | `git shared set <file>` | Makes a file of the repository shared |
 | `git shared link <file-in-other-repo> [<dest>]` | Links a file shared by another repository; a copy that already exists is kept and `update` aligns it |
+| `git shared link --to <version> <file> [<dest>]` | The same, at an older version instead of the latest |
 | `git shared link <url> [<name> [<dest>]]` | Remote: links by name a file that `<url>` shares and is the authority of; without `<name>`, its only shared file. With the signed ID in place of the name, also from a copy |
 | `git shared ls <url>` | Remote: lists the shared files of a remote repository, with name, signed ID, creator and authority; `--porcelain` for scripts |
 | `git shared signers <file>` | Remote (beta): the keys that sign a file born with `push --sign`; `add`, `ratify` and `remove` change them |
@@ -422,12 +423,17 @@ It changes nothing, here or in the other repositories: it only reads, with `git 
 A header and its source must change together, but each shared file has its own versions. A **group** says which versions go together: a version of the group is the exact combination of versions of its files that somebody tried and declared good.
 
 ```bash
-# Where the files are born: make the group, then declare a new version of it
+# Where the files are born: make the group of files that are already shared
 git shared group create -c can/can.group can/can.h can/can.c
-git shared publish                                        # after a change to the files
+
+# In another repository: link the whole group
+git shared group link -c ../A/can/can.group
+
+# After a change to the files: declare a new version of the group
+git shared publish
 git shared group publish -c --label v1.1 --note "HIL test ok"
 
-# In another repository
+# In the other repository: take it
 git shared group update -c
 ```
 
@@ -437,12 +443,12 @@ can/can.group: the files are at the version of the group v1.1, committed:
     can/can.c: ecdbd81 -> 2d32f54
 ```
 
-- **The group is a file.** `can.group` is a small text file, and a shared file like the others: link it together with its files, and its new versions arrive in the same way. `git log can/can.group` says which version of the group is in which release of the project.
-- **All or none.** `group update` takes every file exactly to the declared version, also back to an older one, with one commit. If a file has changes not committed or not published, it stops before touching anything.
+- **The group is a file.** `can.group` is a small text file, and a shared file like the others: its new versions arrive in the same way. `git log can/can.group` says which version of the group is in which release of the project.
+- **All or none.** `group update` takes every file exactly to the declared version, also back to an older one, with one commit. If a file has changes not committed or not published, it stops before touching anything. `group link` is the same: if one file cannot be linked, everything goes back as it was.
 - **The single files stay free.** `git shared update` still takes a file to its latest version, even beyond the group; `git shared group status` says so, and `group update` goes back.
 - **No combination by accident.** If two repositories declare two versions of the group in parallel, it is always a conflict: you choose one, or try a new combination and declare it.
 
-For now a group is linked one file at a time, and it has been tried only between repositories on the same machine. `group` is a separate program, `git-shared-group`, installed next to `git-shared`. For its manual: `git shared group --help`.
+For now `group link` works only between repositories on the same machine. `group` is a separate program, `git-shared-group`, installed next to `git-shared`. For its manual: `git shared group --help`.
 
 ## Performance
 

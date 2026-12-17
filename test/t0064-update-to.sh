@@ -323,10 +323,50 @@ run git shared verify --base main f.h
 expect_rc "verify: senza segno resta rosso" 1
 expect_err "verify: senza segno lo dice" "went back from"
 
+# link --to da un remoto: la versione precedente, con il segno
+make_repo L4
+cd "$TRASH/L4" || exit 1
+put o.txt o
+run git shared link --to "$V2" -c "$TRASH/srv/A.git" f.h
+expect_rc "link --to da un URL: codice 0" 0
+expect_eq "link --to da un URL: il contenuto" "$(ultima L4)" v2
+expect_eq "link --to da un URL: la base con il segno" "$(base_head L4)" "$V2 pinned $(tip L4)"
+expect_eq "link --to da un URL: da applicare" "$(stato L4)" to-apply
+cd "$TRASH/A" || exit 1
+
 # un segno scritto male non vale
 git config -f .gitshared shared.f.h.base "$V2 pinned zzz"
 git commit -q -m "segno rotto" -- .gitshared
 expect_eq "segno rotto: incoerente" "$(stato A)" inconsistent
+
+# --- link --to (D-161): il file entra gia' a una versione precedente ----------------------
+make_repo L
+cd "$TRASH/L" || exit 1
+put o.txt o
+run git shared link --to "$V2" -c ../A/f.h
+expect_rc "link --to: codice 0" 0
+expect_eq "link --to: il contenuto" "$(ultima L)" v2
+expect_eq "link --to: la base con il segno" "$(base_head L)" "$V2 pinned $(tip L)"
+expect_eq "link --to: da applicare" "$(stato L)" to-apply
+expect_eq "link --to: niente di sospeso" "$(pulita L)" ""
+make_repo L2
+cd "$TRASH/L2" || exit 1
+put f.h mio
+run git shared link --to nonce ../A/f.h altro.h
+expect_rc "link --to, versione che non c'e': codice 1" 1
+expect_eq "link --to, versione che non c'e': niente di cambiato" "$(pulita L2)" ""
+expect_eq "link --to, versione che non c'e': nessuna attesa" \
+	"$(git config --local --get-regexp '^shared\..*pending')" ""
+run git shared link --to "$V2" ../A/f.h
+expect_rc "link --to su un file che c'e': codice 1" 1
+expect_err "link --to su un file che c'e': lo dice" "use --to with -f"
+run git shared link --to "$V2" -f -c ../A/f.h
+expect_rc "link --to -f: codice 0" 0
+expect_eq "link --to -f: il contenuto" "$(ultima L2)" v2
+git clone -q "$TRASH/L" "$TRASH/L3"
+cd "$TRASH/L3" || exit 1
+run git shared link --to "$V2" ../A/f.h
+expect_err "link --to in un clone: non si usa" "-f, --merge, --adopt and --to are not used"
 
 # --- SHA-256 e fine riga CRLF nel working tree ------------------------------------------
 git init -q -b main --object-format=sha256 "$TRASH/S"

@@ -55,10 +55,14 @@ cd "$TRASH/B" || exit 1
 put o.txt o
 git shared link -c ../A/lib/can.h can.h >/dev/null
 git shared link -c ../A/lib/$G $G >/dev/null
+# nessuna repo del gruppo ha il membro (A spostata): non si puo' collegare.
+# Quando c'e', lo collega update (t0066)
+mv "$TRASH/A" "$TRASH/A.via"
 run git shared group update
 expect_rc "membro non collegato: codice 1" 1
-expect_err "membro non collegato: lo dice" "can.c: member of the group, not linked in this repository"
+expect_err "membro non collegato: lo dice" "can.c: member of the group, not linked in this repository, nor in"
 expect_err "membro non collegato: niente di fatto" "no file was changed"
+mv "$TRASH/A.via" "$TRASH/A"
 git shared link -c ../A/lib/can.c can.c >/dev/null
 run git shared group update -c
 expect_rc "gia' allineato: codice 0" 0

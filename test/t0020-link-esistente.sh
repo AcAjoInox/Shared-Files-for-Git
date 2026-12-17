@@ -200,7 +200,7 @@ git clone -q "$TRASH/D1" "$TRASH/K"
 cd "$TRASH/K" || exit 1
 run git shared link -f ../A/c.h
 expect_rc "ri-aggancio con -f: codice 1" 1
-expect_err "ri-aggancio con -f: errore" "-f, --merge and --adopt are not used"
+expect_err "ri-aggancio con -f: errore" "-f, --merge, --adopt and --to are not used"
 
 # --- modifica locale su una versione: divergente con base vera ---------------------
 # Per ultimo: update crea una versione di unione nella catena di D3, che i

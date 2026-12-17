@@ -214,20 +214,13 @@ static eGsErr_t write_files(const Repo_t *r, const ToItem_t *v, size_t n)
 /* La base di un file in .gitshared. */
 static eGsErr_t write_base(const Repo_t *r, GitBatch_t *b, const ToItem_t *it)
 {
-    char hex[OID_HEX_SIZE];
-    char last[OID_HEX_SIZE];
     Str_t value = STR_INIT;
     eGsErr_t err;
 
     if (it->already != 0U) {
         err = cmd_base_restore(r, it->e, b); /* quella di HEAD va bene */
     } else {
-        oid_to_hex(&it->v, hex);
-        str_add(&value, hex);
-        if (!oid_eq(&it->v, &it->tip)) {
-            oid_to_hex(&it->tip, last);
-            str_addf(&value, " pinned %s", last);
-        }
+        cmd_pinned_base(&it->v, &it->tip, &value);
         err = cmd_gitshared_set(r, str_cstr(&it->e->name), "base", str_cstr(&value));
     }
     str_free(&value);

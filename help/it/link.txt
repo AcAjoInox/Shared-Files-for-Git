@@ -5,7 +5,7 @@ NOME
 
 SINTASSI
     git shared link [-c | -m <messaggio>] [-f | --merge] [--adopt]
-                    [--] <file-sorgente> [<destinazione>]
+                    [--to <versione>] [--] <file-sorgente> [<destinazione>]
     git shared link [-c | -m <messaggio>] [-f | --merge] [--adopt]
                     [--] <url> [<nome> [<destinazione>]]
     git shared link [-c | -m <messaggio>] [-f | --merge] [--adopt]
@@ -119,6 +119,12 @@ OPZIONI
     --adopt
         La destinazione e' gia' condivisa con un altro ID: prende l'ID
         della sorgente.
+
+    --to <versione>
+        Collega il file alla <versione> data, anche piu' vecchia
+        dell'ultima, come fa 'git shared update --to': poi 'git shared
+        update' va all'ultima. Una destinazione che esiste gia' resta
+        com'e', quindi serve -f. Anche con un URL.
 
     --from-copy
         Da una copia, prende la sua catena delle versioni com'e', anche

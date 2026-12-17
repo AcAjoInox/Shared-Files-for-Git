@@ -1676,11 +1676,48 @@ static eGsErr_t settle_unlink(Repo_t *r, SharedEntry_t *e, GitBatch_t *b,
     return err;
 }
 
+/*
+ * L'ultimo .gitshared committato che si e' letto. Le attese aperte insieme
+ * (group link: una per file) guardano quasi sempre lo stesso: rileggerlo
+ * per ognuna, a ogni comando, costa il quadrato dei file.
+ */
+typedef struct {
+    Repo_t repo;
+    Oid_t blob; /* di chi e' repo; len 0 = niente ancora */
+} Committed_t;
+
+/* L'ID nel .gitshared di rev, in *found, o NULL se non lo dichiara. */
+static eGsErr_t find_committed(Committed_t *c, GitBatch_t *b, const char *rev,
+                               const char *id, const SharedEntry_t **found)
+{
+    Str_t name = STR_INIT;
+    Oid_t blob;
+    eGsErr_t err = GS_OK;
+
+    *found = NULL;
+    str_addf(&name, "%s:.gitshared", rev);
+    if (git_batch_blob(b, str_cstr(&name), &blob)) {
+        if ((c->blob.len == 0U) || !oid_eq(&c->blob, &blob)) {
+            repo_close(&c->repo);
+            c->blob.len = 0U;
+            err = repo_load_gitshared(&c->repo, str_cstr(&name), 1, 1);
+            if (err == GS_OK) {
+                c->blob = blob;
+            }
+        }
+        if (err == GS_OK) {
+            *found = repo_find_id(&c->repo, id);
+        }
+    }
+    str_free(&name);
+    return err;
+}
+
 /* Un'attesa (set o link): completa, scarta o lascia com'e' (D-077). */
 static eGsErr_t settle_pending(Repo_t *r, SharedEntry_t *e, GitBatch_t *b,
-                               int may_discard)
+                               Committed_t *seen, int may_discard)
 {
-    Repo_t declared = REPO_INIT; /* .gitshared committato */
+    Repo_t declared = REPO_INIT; /* .gitshared di un altro branch (2b) */
     Str_t revs = STR_INIT;       /* dove cercare, elenco compatto */
     Str_t other = STR_INIT;      /* branch trovato dalla ricerca estesa */
     Str_t name = STR_INIT;
@@ -1703,11 +1740,7 @@ static eGsErr_t settle_pending(Repo_t *r, SharedEntry_t *e, GitBatch_t *b,
      * primo commit) non ha .gitshared: si aspetta. */
     rev = str_znext(&revs, NULL);
     while ((rev != NULL) && (committed == NULL) && (err == GS_OK)) {
-        repo_close(&declared);
-        str_reset(&name);
-        str_addf(&name, "%s:.gitshared", rev);
-        err = repo_load_gitshared(&declared, str_cstr(&name), 1, 1);
-        committed = (err == GS_OK) ? repo_find_id(&declared, e->id) : NULL;
+        err = find_committed(seen, b, rev, e->id, &committed);
         if (committed == NULL) {
             rev = str_znext(&revs, rev);
         }
@@ -1765,18 +1798,20 @@ int repo_has_pending(const Repo_t *r)
 
 eGsErr_t repo_complete_pending(Repo_t *r, GitBatch_t *b, int may_discard)
 {
+    Committed_t seen = { REPO_INIT, { 0U, { 0U } } };
     size_t i;
     eGsErr_t err = GS_OK;
 
     for (i = 0U; (i < r->n) && (err == GS_OK); i++) {
         if ((r->v[i].pending == SHARED_PENDING_SET) ||
             (r->v[i].pending == SHARED_PENDING_LINK)) {
-            err = settle_pending(r, &r->v[i], b, may_discard);
+            err = settle_pending(r, &r->v[i], b, &seen, may_discard);
         } else if (r->v[i].pending == SHARED_PENDING_UNLINK) {
             err = settle_unlink(r, &r->v[i], b, may_discard);
         } else {
             /* nessuna attesa */
         }
     }
+    repo_close(&seen.repo);
     return err;
 }

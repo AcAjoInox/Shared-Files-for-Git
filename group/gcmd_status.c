@@ -144,7 +144,7 @@ static void print_next(const GCore_t *c, const PorcFile_t *f, const GFile_t *g,
     } else if (cnt[MEM_PENDING] > 0U) {
         printf("    next   commit the files that wait for it\n");
     } else if (cnt[MEM_MISSING] > 0U) {
-        printf("    next   link the missing files with 'git shared link'\n");
+        printf("    next   'git shared group update %s' links the missing files\n", p);
     } else if (cnt[MEM_MODIFIED] > 0U) {
         printf("    next   publish the changed files with 'git shared publish', try "
                "them together, then 'git shared group publish %s'\n", p);

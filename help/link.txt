@@ -5,7 +5,7 @@ NAME
 
 SYNOPSIS
     git shared link [-c | -m <message>] [-f | --merge] [--adopt]
-                    [--] <source-file> [<destination>]
+                    [--to <version>] [--] <source-file> [<destination>]
     git shared link [-c | -m <message>] [-f | --merge] [--adopt]
                     [--] <url> [<name> [<destination>]]
     git shared link [-c | -m <message>] [-f | --merge] [--adopt]
@@ -117,6 +117,12 @@ OPTIONS
     --adopt
         The destination is already shared with another ID: take the ID
         of the source.
+
+    --to <version>
+        Link the file at <version>, also one older than the latest, as
+        'git shared update --to' does: 'git shared update' then goes to
+        the latest. An existing destination is kept as it is, so it
+        needs -f. Also with a URL.
 
     --from-copy
         From a copy, take its version chain as it is, also the versions

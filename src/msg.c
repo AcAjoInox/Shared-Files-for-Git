@@ -57,7 +57,7 @@ static const char *const msg_en[] = {
         "    -m <message>      commit .gitshared right away with <message>\n",
     [MSG_USAGE_LINK] =
         "usage: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
-        "                       [--] <source-file> [<destination>]\n"
+        "                       [--to <version>] [--] <source-file> [<destination>]\n"
         "   or: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
         "                       [--] <url> [<name> [<destination>]]\n"
         "   or: git shared link [-c | -m <message>] [-f | --merge] [--adopt]\n"
@@ -79,6 +79,7 @@ static const char *const msg_en[] = {
         "(default: as in the source)\n"
         "    -c, --commit      commit right away\n"
         "    -m <message>      commit right away with <message>\n"
+        "    --to <version>    link it at that version, not at the latest\n"
         "    -f, --force       overwrite an existing <destination> with the\n"
         "                      shared version\n"
         "    --merge           link an existing <destination> that has\n"
@@ -334,7 +335,7 @@ static const char *const msg_en[] = {
         "'%s' is declared here at '%s': run link without <destination>",
     [MSG_ERR_RELINK_OPTS] =
         "'%s' is already declared here and is linked as it is: "
-        "-f, --merge and --adopt are not used",
+        "-f, --merge, --adopt and --to are not used",
     [MSG_ERR_DEST_SHARED] =
         "'%s' is already shared here as '%s', with another ID: "
         "use --adopt to take the ID of the source",
@@ -399,6 +400,9 @@ static const char *const msg_en[] = {
         "from this one",
     [MSG_ERR_TO_OPTS] =
         "--to cannot be used with --peers, --ours, --theirs or --abort",
+    [MSG_ERR_LINK_TO_KEPT] =
+        "'%s' already exists, and link keeps it as it is: use --to with -f, "
+        "or 'git shared update --to' after the commit",
     [MSG_ERR_TO_LINE] = "'%s' is not a '<version> <path>' line",
     [MSG_ERR_TO_TWICE] = "%s: named more than once",
     [MSG_ERR_TO_UNPUBLISHED] =

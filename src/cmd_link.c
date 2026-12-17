@@ -46,6 +46,11 @@
  * l'unica. La nascita, che l'utente non ha dato, si prende dalla catena
  * solo se l'URL e' l'autorita' che la catena dichiara: da una copia si
  * rifiuta, con l'URL dell'autorita'. Poi tutto come per ID firmato.
+ *
+ * --to <versione> (D-161): il file entra a quella versione invece che
+ * all'ultima, con la base di update --to (il segno "pinned", D-160). Serve
+ * a git shared group link, che collega i membri alle versioni dichiarate
+ * con un commit solo. Solo quando il file lo scrive link.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -719,6 +724,42 @@ exit:
     return rc;
 }
 
+/*
+ * --to (D-161): la versione nella catena appena arrivata. In blob il suo
+ * contenuto, in base il valore da scrivere in .gitshared. 0 con l'errore
+ * stampato.
+ */
+static int link_to(GitBatch_t *b, const char *id, const char *label,
+                   const char *version, Oid_t *blob, Str_t *base)
+{
+    static const Oid_t none = { 0U, { 0U } };
+    Str_t name = STR_INIT;
+    char hex[OID_HEX_SIZE];
+    Oid_t tip;
+    Oid_t v;
+    int ok = 0;
+
+    peers_incoming_ref(&name, id, 0U);
+    if (git_batch_query(b, str_cstr(&name), &tip) != GIT_OBJ_COMMIT) {
+        msg_error(MSG_ERR_CHAIN, label);
+    } else if (!cmd_version_named(b, label, version, &tip, &none, &none, &v)) {
+        /* gia' detto */
+    } else {
+        oid_to_hex(&v, hex);
+        str_reset(&name);
+        str_addf(&name, "%s:content", hex);
+        ok = (chain_is_ancestor(b, &v, &tip) == 1) &&
+             (git_batch_blob(b, str_cstr(&name), blob) != 0);
+        if (ok) {
+            cmd_pinned_base(&v, &tip, base);
+        } else {
+            msg_error(MSG_ERR_COMPARE_NOT_VERSION, version, label);
+        }
+    }
+    str_free(&name);
+    return ok;
+}
+
 int cmd_link(int argc, char **argv)
 {
     CmdOpts_t o;
@@ -760,6 +801,7 @@ int cmd_link(int argc, char **argv)
     int no_base = 0;  /* --merge senza base (D-102) */
     Oid_t base_v;     /* la base da scrivere in .gitshared (D-137) */
     char base_hex[OID_HEX_SIZE];
+    Str_t pinned = STR_INIT; /* --to: il valore della base (D-160) */
     int write = 1;    /* il file si scrive dall'ultima versione */
     int dest_new = 1; /* il file non e' in HEAD: entra nel commit */
     int opened = 0;
@@ -771,7 +813,7 @@ int cmd_link(int argc, char **argv)
 
     first = cmd_parse(argc, argv,
                       CMD_OPT_COMMIT | CMD_OPT_FORCE | CMD_OPT_MERGE | CMD_OPT_ADOPT |
-                          CMD_OPT_FROM_COPY,
+                          CMD_OPT_FROM_COPY | CMD_OPT_TO,
                       MSG_USAGE_LINK, &o);
     if (first < 0) {
         goto exit;
@@ -928,7 +970,7 @@ int cmd_link(int argc, char **argv)
                       str_cstr(&e->path));
             goto exit;
         }
-        if ((o.force != 0U) || (o.merge != 0U) || (o.adopt != 0U)) {
+        if ((o.force != 0U) || (o.merge != 0U) || (o.adopt != 0U) || (o.to != NULL)) {
             msg_error(MSG_ERR_RELINK_OPTS, str_cstr(&e->path));
             goto exit;
         }
@@ -979,6 +1021,10 @@ int cmd_link(int argc, char **argv)
             goto exit;
         }
         write = !existing || (o.force != 0U);
+        if (!write && (o.to != NULL)) {
+            msg_error(MSG_ERR_LINK_TO_KEPT, str_cstr(&dest));
+            goto exit;
+        }
     }
 
     /* --- sorgente in attesa: la si completa (D-100) ------------------- */
@@ -1023,7 +1069,11 @@ int cmd_link(int argc, char **argv)
             goto exit;
         }
     }
-    if (!remote && write && source_differs(&src, &blob)) {
+    if ((o.to != NULL) && !link_to(&batch, str_cstr(&id), str_cstr(&dest), o.to, &blob,
+                                   &pinned)) {
+        goto exit;
+    }
+    if (!remote && write && (o.to == NULL) && source_differs(&src, &blob)) {
         msg_warning(MSG_WARN_LINK_SOURCE_DIFFERS, argv[first]); /* B-44 */
     }
 
@@ -1097,7 +1147,8 @@ int cmd_link(int argc, char **argv)
     str_addf(&text, "%s/.gitshared", str_cstr(&repo.top));
     if (!relink && (cmd_write_gitshared(&repo, str_cstr(&name), str_cstr(&id),
                                         birth_hex, str_cstr(&dest),
-                                        base_hex) != GS_OK)) {
+                                        (o.to != NULL) ? str_cstr(&pinned)
+                                                       : base_hex) != GS_OK)) {
         msg_error(MSG_ERR_WRITE_GITSHARED);
         goto exit;
     }
@@ -1248,6 +1299,7 @@ exit:
     }
     source_free(&src);
     str_free(&old.name);
+    str_free(&pinned);
     str_free(&second);
     str_free(&cwd);
     str_free(&paths);

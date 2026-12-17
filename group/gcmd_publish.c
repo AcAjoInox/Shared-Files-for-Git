@@ -114,7 +114,7 @@ int gcmd_create(GCore_t *c, const GOpts_t *o, char *const *args, size_t n)
     Str_t msg = STR_INIT;
     char version[PORC_OID_MAX + 1U];
     const char *set_args[] = { "set", "--", NULL, NULL };
-    const char *commit_paths[] = { NULL, ".gitshared", NULL };
+    Str_t commit_paths = STR_INIT;
     const PorcFile_t *f;
     FILE *there;
     const char *rel;
@@ -207,9 +207,10 @@ int gcmd_create(GCore_t *c, const GOpts_t *o, char *const *args, size_t n)
         goto exit;
     }
     str_addf(&msg, "Create the group %s", str_cstr(&path));
-    commit_paths[0] = str_cstr(&path);
+    str_addz(&commit_paths, str_cstr(&path));
+    str_addz(&commit_paths, ".gitshared");
     if (!gcore_commit((o->message != NULL) ? o->message : str_cstr(&msg),
-                      commit_paths)) {
+                      &commit_paths)) {
         gcore_error("commit failed: %s and .gitshared are staged, commit them "
                     "by hand", str_cstr(&path));
         goto exit;
@@ -220,6 +221,7 @@ int gcmd_create(GCore_t *c, const GOpts_t *o, char *const *args, size_t n)
 
 exit:
     gfile_free(&g);
+    str_free(&commit_paths);
     str_free(&path);
     str_free(&file);
     str_free(&text);
@@ -394,7 +396,7 @@ int gcmd_publish(GCore_t *c, const GOpts_t *o, char *const *args, size_t n)
     char version[PORC_OID_MAX + 1U];
     const char *pub_args[] = { "publish", "--", NULL, NULL };
     const char *upd_args[] = { "update", NULL, NULL, NULL, NULL, NULL };
-    const char *commit_paths[] = { NULL, NULL };
+    Str_t commit_paths = STR_INIT;
     const char *message;
     const PorcFile_t *group;
     const PorcFile_t *f;
@@ -480,8 +482,8 @@ int gcmd_publish(GCore_t *c, const GOpts_t *o, char *const *args, size_t n)
             goto exit;
         }
     } else if ((o->commit != 0) && (to_commit != 0)) {
-        commit_paths[0] = path;
-        if (!gcore_commit(message, commit_paths)) {
+        str_addz(&commit_paths, path);
+        if (!gcore_commit(message, &commit_paths)) {
             gcore_error("commit failed: %s is staged: commit it, then run 'git "
                         "shared group publish' again", path);
             goto exit;
@@ -507,6 +509,7 @@ exit:
     gfile_free(&cur);
     gfile_free(&old);
     gfile_free(&next);
+    str_free(&commit_paths);
     str_free(&text);
     str_free(&head);
     str_free(&rev);

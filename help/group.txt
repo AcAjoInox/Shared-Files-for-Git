@@ -7,6 +7,8 @@ SYNOPSIS
     git shared group create [-c | -m <message>] [--] <group> <file>...
     git shared group publish [--label <name>] [--note <text>]
                              [-c | -m <message>] [--] [<group>]
+    git shared group link [-f] [-c | -m <message>] [--] <source-group>
+                          [<folder>]
     git shared group update [-f] [-c | -m <message>] [--] [<group>]
     git shared group status [--porcelain] [-z] [--] [<group>]
 
@@ -54,6 +56,32 @@ COMMANDS
 
         <group> can be left out if the repository has only one.
 
+    link <source-group> [<folder>]
+        Links here the group of another repository, with all its files:
+        <source-group> is the path of the group file in the other
+        repository, as you see it on the disk. The group file goes in
+        <folder> (default: the same as there) and the files below it,
+        with the paths written in the group file. Each file is linked at
+        the version that the latest version of the group declares, also
+        if it has a newer one.
+
+        All of them or none: if one cannot be linked, everything goes
+        back as it was. A file that is already here with the declared
+        content is kept; with another content, link stops, and -f
+        overwrites it. A file that is already linked is left as it is:
+        link says if it is at another version, and 'git shared group
+        update' takes it there. .gitshared must have no changes to
+        commit.
+
+        Without options the files and .gitshared are staged for your
+        commit; with -c they are committed, with one commit. In a clone,
+        where .gitshared already declares the files, it links them again
+        and there is nothing to commit.
+
+        For now only between repositories on the same machine: the files
+        of a group on a remote are linked one by one, with 'git shared
+        link <url> <name>'.
+
     update [<group>]
         Takes the group file to its latest version, and each file of the
         group exactly to the version it declares, also back to an older
@@ -62,9 +90,14 @@ COMMANDS
 
         Every file is checked before the first one is written. update
         stops, and changes nothing, if a file has changes not committed
-        or not published, has a merge in progress, or is not linked
-        here; if a declared version has not been received; if nobody
-        declared the versions in the group file (see check below).
+        or not published, or has a merge in progress; if a declared
+        version has not been received; if nobody declared the versions
+        in the group file (see check below).
+
+        A file of the group that is not linked here, because the new
+        version of the group has one more, is linked by update, as link
+        does, from a repository on this machine that has the group and
+        the file. If there is none, update stops.
 
         Without options the files and .gitshared are staged for your
         commit; with -c they are committed. A file that goes back to an
@@ -103,6 +136,8 @@ OPTIONS
     -f, --force
         update: also over changes that are not committed, which are
         lost, and commits that are not published, which are left behind.
+        link, and update for a new file of the group: overwrites a file
+        that is already here.
 
     --label <name>
         A name for the version, for example v1.2. With the same versions
@@ -190,12 +225,9 @@ EXAMPLES
     In another repository, to take the new version of the group:
         git shared group update -c
 
-    To link a group in a repository, for now file by file:
-        git shared link -c ../first/lib/can/can.h
-        git shared link -c ../first/lib/can/can.c
-        git shared link -c ../first/lib/can/can.group
-        git shared group status
+    To link a group in another repository, in the folder drivers/can:
+        git shared group link -c ../first/lib/can/can.group drivers/can
 
 SEE ALSO
-    git shared status --help, git shared publish --help,
-    git shared update --help
+    git shared link --help, git shared status --help,
+    git shared publish --help, git shared update --help

@@ -40,29 +40,44 @@ static int capture(const char *const argv[], unsigned flags, Str_t *out)
     return (proc_capture(argv, flags, out, &code) == GS_OK) && (code == 0);
 }
 
-int gcore_open(GCore_t *c)
+int gcore_status(GCore_t *c, int peers)
 {
-    static const char *const a_prefix[] = { "git", "rev-parse", "--show-prefix",
-                                            NULL };
-    const char *a_status[] = { NULL, "status", "--porcelain", "-z", NULL };
+    const char *args[] = { str_cstr(&c->exe), "status", "--porcelain", "-z",
+                           (peers != 0) ? "--peers" : NULL, NULL };
     Str_t out = STR_INIT;
     int code = -1;
-    int rc = GS_EXIT_FATAL;
+    int rc = GS_EXIT_OK;
 
-    map_core_exe(&c->exe);
-    a_status[0] = str_cstr(&c->exe);
-    if (proc_capture(a_status, 0U, &out, &code) != GS_OK) {
+    porc_free(&c->porc);
+    c->dirty_read = 0;
+    if (proc_capture(args, 0U, &out, &code) != GS_OK) {
         gcore_error("cannot run 'git shared status'");
-        goto exit;
-    }
-    if (!porc_parse(str_cstr(&out), out.len, &c->porc)) {
+        rc = GS_EXIT_FATAL;
+    } else if (!porc_parse(str_cstr(&out), out.len, &c->porc)) {
         /* status ha gia' detto perche' (fuori da una repo, ...) */
         if (code == 0) {
             gcore_error("cannot read the output of 'git shared status'");
         }
         rc = (code >= GS_EXIT_FATAL) ? code : GS_EXIT_FATAL;
+    } else {
+        /* letto */
+    }
+    str_free(&out);
+    return rc;
+}
+
+int gcore_open(GCore_t *c)
+{
+    static const char *const a_prefix[] = { "git", "rev-parse", "--show-prefix",
+                                            NULL };
+    int rc;
+
+    map_core_exe(&c->exe);
+    rc = gcore_status(c, 0);
+    if (rc != GS_EXIT_OK) {
         goto exit;
     }
+    rc = GS_EXIT_FATAL;
     str_reset(&c->prefix);
     if (!capture(a_prefix, 0U, &c->prefix)) {
         gcore_error("cannot run 'git rev-parse'");
@@ -76,7 +91,6 @@ int gcore_open(GCore_t *c)
     rc = GS_EXIT_OK;
 
 exit:
-    str_free(&out);
     return rc;
 }
 
@@ -89,7 +103,7 @@ void gcore_free(GCore_t *c)
 }
 
 /* Uguali come path: su Windows anche con maiuscole diverse. */
-static int path_same(const char *a, const char *b)
+int gcore_path_same(const char *a, const char *b)
 {
 #ifdef _WIN32
     return path_eq_nocase(a, b);
@@ -110,7 +124,7 @@ int gcore_path(const GCore_t *c, const char *user, Str_t *out)
     } else if ((sys_abs_path(user, &full) == GS_OK) && (full.len > n) &&
                (full.buf[n] == '/')) {
         str_addn(&head, full.buf, n);
-        ok = path_same(str_cstr(&head), str_cstr(&c->porc.top)) &&
+        ok = gcore_path_same(str_cstr(&head), str_cstr(&c->porc.top)) &&
              path_join_norm("", full.buf + n, out);
     } else {
         /* fuori dalla repo */
@@ -142,18 +156,22 @@ void gcore_user_path(const GCore_t *c, const char *path, Str_t *out)
 
 const PorcFile_t *gcore_file(const GCore_t *c, const char *path)
 {
+    return gcore_file_in(&c->porc, path);
+}
+
+const PorcFile_t *gcore_file_in(const PorcRepo_t *r, const char *path)
+{
     const PorcFile_t *f = NULL;
     size_t i;
 
-    for (i = 0U; (i < c->porc.n) && (f == NULL); i++) {
-        if (!c->porc.files[i].invalid && str_eq(&c->porc.files[i].path, path)) {
-            f = &c->porc.files[i];
+    for (i = 0U; (i < r->n) && (f == NULL); i++) {
+        if (!r->files[i].invalid && str_eq(&r->files[i].path, path)) {
+            f = &r->files[i];
         }
     }
-    for (i = 0U; (i < c->porc.n) && (f == NULL); i++) {
-        if (!c->porc.files[i].invalid &&
-            path_same(str_cstr(&c->porc.files[i].path), path)) {
-            f = &c->porc.files[i];
+    for (i = 0U; (i < r->n) && (f == NULL); i++) {
+        if (!r->files[i].invalid && gcore_path_same(str_cstr(&r->files[i].path), path)) {
+            f = &r->files[i];
         }
     }
     return f;
@@ -171,6 +189,7 @@ int gcore_dirty(GCore_t *c, const char *path)
 
     if (c->dirty_read == 0) {
         c->dirty_read = 1;
+        str_reset(&c->dirty);
         if (!capture(args, 0U, &c->dirty)) {
             str_reset(&c->dirty);
         }
@@ -291,26 +310,43 @@ int gcore_write(const char *path, const Str_t *text)
     return ok;
 }
 
-int gcore_commit(const char *message, const char *const paths[])
+int gcore_git_paths(const char *const args[], const Str_t *paths)
 {
-    /* --only: cio' che l'utente ha in staging non entra (D-007). */
+    /* I path dallo stdin: un gruppo grande non entra in una riga di comando
+     * di Windows. Letterali: un nome con '*' non e' un glob. */
     const char *argv[16] = { "git", "-c", "core.safecrlf=false",
-                             "--literal-pathspecs", "commit", "-q", "-m", message,
-                             "--only", "--" };
+                             "--literal-pathspecs" };
     Str_t out = STR_INIT;
-    size_t a = 10U;
+    Proc_t p;
+    size_t a = 4U;
     size_t i;
-    int ok;
+    int code = -1;
+    int ok = 0;
 
-    for (i = 0U; (paths[i] != NULL) && (a < 15U); i++) {
-        argv[a++] = paths[i];
+    for (i = 0U; (args[i] != NULL) && (a < 13U); i++) {
+        argv[a++] = args[i];
     }
+    argv[a++] = "--pathspec-from-file=-";
+    argv[a++] = "--pathspec-file-nul";
     argv[a] = NULL;
     (void)fflush(stdout);
-    ok = capture(argv, 0U, &out);
+    /* git legge tutto lo stdin prima di scrivere: nessun blocco. */
+    if (proc_start(&p, argv, PROC_STDIN_PIPE) == GS_OK) {
+        (void)fwrite(str_cstr(paths), 1U, paths->len, p.in);
+        proc_close_in(&p);
+        ok = (proc_collect(&p, &out, &code) == GS_OK) && (code == 0);
+    }
     (void)fwrite(str_cstr(&out), 1U, out.len, stdout);
     str_free(&out);
     return ok;
+}
+
+int gcore_commit(const char *message, const Str_t *paths)
+{
+    /* --only: cio' che l'utente ha in staging non entra (D-007). */
+    const char *args[] = { "commit", "-q", "-m", message, "--only", NULL };
+
+    return gcore_git_paths(args, paths);
 }
 
 /* git-shared compare -z -- <path> <a> <b>: l'uscita in out, 0 se fallisce

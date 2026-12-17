@@ -7,6 +7,8 @@ SINTASSI
     git shared group create [-c | -m <messaggio>] [--] <gruppo> <file>...
     git shared group publish [--label <nome>] [--note <testo>]
                              [-c | -m <messaggio>] [--] [<gruppo>]
+    git shared group link [-f] [-c | -m <messaggio>] [--]
+                          <gruppo-sorgente> [<cartella>]
     git shared group update [-f] [-c | -m <messaggio>] [--] [<gruppo>]
     git shared group status [--porcelain] [-z] [--] [<gruppo>]
 
@@ -55,6 +57,31 @@ COMANDI
 
         <gruppo> si puo' omettere se la repository ne ha uno solo.
 
+    link <gruppo-sorgente> [<cartella>]
+        Collega qui il gruppo di un altro repository, con tutti i suoi
+        file: <gruppo-sorgente> e' il path del file del gruppo
+        nell'altro repository, come lo vedi sul disco. Il file del
+        gruppo va in <cartella> (se manca, la stessa di la') e i file
+        sotto, con i path scritti nel file del gruppo. Ogni file entra
+        alla versione che l'ultima versione del gruppo dichiara, anche
+        se ne ha una piu' nuova.
+
+        Tutti o nessuno: se uno non si puo' collegare, tutto torna
+        com'era. Un file che qui c'e' gia' con il contenuto dichiarato
+        resta; con un altro contenuto link si ferma, e -f lo
+        sovrascrive. Un file gia' collegato non si tocca: link dice se
+        e' a un'altra versione, e ce lo porta 'git shared group update'.
+        .gitshared non deve avere modifiche da committare.
+
+        Senza opzioni i file e .gitshared restano in staging per il tuo
+        commit; con -c li committa, con un commit solo. In un clone,
+        dove .gitshared dichiara gia' i file, li riaggancia e non c'e'
+        niente da committare.
+
+        Per ora solo tra repository sulla stessa macchina: i file di un
+        gruppo su un remoto si collegano uno alla volta, con 'git shared
+        link <url> <nome>'.
+
     update [<gruppo>]
         Porta il file del gruppo alla sua ultima versione, e ogni file
         del gruppo esattamente alla versione che quella dichiara, anche
@@ -63,9 +90,14 @@ COMANDI
 
         Controlla ogni file prima di scrivere il primo. Si ferma, e non
         cambia niente, se un file ha modifiche non committate o non
-        pubblicate, ha un'unione in corso o qui non e' collegato; se una
-        versione dichiarata non e' stata ricevuta; se le versioni nel
-        file del gruppo non le ha dichiarate nessuno (check, sotto).
+        pubblicate o ha un'unione in corso; se una versione dichiarata
+        non e' stata ricevuta; se le versioni nel file del gruppo non le
+        ha dichiarate nessuno (check, sotto).
+
+        Un file del gruppo che qui non e' collegato, perche' la nuova
+        versione del gruppo ne ha uno in piu', lo collega update, come
+        fa link, da un repository su questa macchina che ha il gruppo e
+        il file. Se non ce n'e' uno, si ferma.
 
         Senza opzioni i file e .gitshared restano in staging per il tuo
         commit; con -c li committa. Un file che torna a una versione
@@ -107,6 +139,8 @@ OPZIONI
     -f, --force
         update: anche sopra le modifiche non committate, che si perdono,
         e i commit non pubblicati, che restano indietro.
+        link, e update per un file nuovo del gruppo: sovrascrive un file
+        che qui c'e' gia'.
 
     --label <nome>
         Un nome per la versione, per esempio v1.2. Con le stesse
@@ -196,12 +230,10 @@ ESEMPI
     In un'altra repository, per prendere la versione nuova del gruppo:
         git shared group update -c
 
-    Per collegare un gruppo in una repository, per ora un file alla volta:
-        git shared link -c ../first/lib/can/can.h
-        git shared link -c ../first/lib/can/can.c
-        git shared link -c ../first/lib/can/can.group
-        git shared group status
+    Per collegare un gruppo in un altro repository, nella cartella
+    drivers/can:
+        git shared group link -c ../first/lib/can/can.group drivers/can
 
 VEDI ANCHE
-    git shared status --help, git shared publish --help,
-    git shared update --help
+    git shared link --help, git shared status --help,
+    git shared publish --help, git shared update --help

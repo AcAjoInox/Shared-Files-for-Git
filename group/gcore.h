@@ -33,6 +33,11 @@ typedef struct {
 int gcore_open(GCore_t *c);
 void gcore_free(GCore_t *c);
 
+/* Rilegge lo stato della repo; con peers anche i peer di ogni file
+ * (peer_path). I puntatori ai file letti prima non valgono piu'. 0, o il
+ * codice di uscita con l'errore gia' stampato. */
+int gcore_status(GCore_t *c, int peers);
+
 /* Path dell'utente, relativo alla cartella da cui ha lanciato il comando o
  * assoluto, in path relativo alla radice. 0 se e' fuori dalla repo. */
 int gcore_path(const GCore_t *c, const char *user, Str_t *out);
@@ -44,6 +49,12 @@ void gcore_user_path(const GCore_t *c, const char *path, Str_t *out);
 /* Il file shared con quel path (relativo alla radice), o NULL. Su Windows
  * anche con maiuscole diverse. */
 const PorcFile_t *gcore_file(const GCore_t *c, const char *path);
+
+/* Lo stesso in un'altra repo. */
+const PorcFile_t *gcore_file_in(const PorcRepo_t *r, const char *path);
+
+/* Uguali come path: su Windows anche con maiuscole diverse. */
+int gcore_path_same(const char *a, const char *b);
 
 /* 1 se il path e' diverso da HEAD, nel working tree o nell'index. */
 int gcore_dirty(GCore_t *c, const char *path);
@@ -67,9 +78,13 @@ int gcore_read(const char *path, Str_t *out);
  * risoluzione. 0 con l'errore stampato. */
 int gcore_write(const char *path, const Str_t *text);
 
-/* Commit dei soli path dati (NULL in fondo). 0 se fallisce (git ha gia'
+/* Lancia git con gli argomenti dati (NULL in fondo) su un elenco compatto
+ * di path. 1 se e' riuscito (altrimenti git ha gia' detto perche'). */
+int gcore_git_paths(const char *const args[], const Str_t *paths);
+
+/* Commit dei soli path dati (elenco compatto). 0 se fallisce (git ha gia'
  * detto perche'). */
-int gcore_commit(const char *message, const char *const paths[]);
+int gcore_commit(const char *message, const Str_t *paths);
 
 /* La versione in HEAD rispetto a quella dichiarata dal gruppo. */
 typedef enum {

@@ -24,6 +24,7 @@ typedef struct {
 int gcmd_create(GCore_t *c, const GOpts_t *o, char *const *args, size_t n);
 int gcmd_publish(GCore_t *c, const GOpts_t *o, char *const *args, size_t n);
 int gcmd_status(GCore_t *c, const GOpts_t *o, char *const *args, size_t n);
+int gcmd_link(GCore_t *c, const GOpts_t *o, char *const *args, size_t n);
 int gcmd_update(GCore_t *c, const GOpts_t *o, char *const *args, size_t n);
 
 /* Il gruppo indicato dall'utente: il file shared, con l'errore stampato e
