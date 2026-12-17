@@ -255,8 +255,7 @@ const PorcFile_t *gcmd_find_group(const GCore_t *c, const char *user)
     return f;
 }
 
-/* Il gruppo su cui lavora publish: quello indicato, o l'unico. */
-static const PorcFile_t *pick_group(const GCore_t *c, char *const *args, size_t n)
+const PorcFile_t *gcmd_pick_group(const GCore_t *c, char *const *args, size_t n)
 {
     const PorcFile_t *f = NULL;
     size_t i;
@@ -345,8 +344,7 @@ static int group_ready(const GCore_t *c, const PorcFile_t *f)
         ok = 1;
     } else if (strcmp(st, "to-apply") == 0) {
         gcore_error("%s: a newer version of the group exists: take it with "
-                    "'git shared update %s', then look at 'git shared group "
-                    "status'", path, str_cstr(&cmd));
+                    "'git shared group update %s'", path, str_cstr(&cmd));
     } else if (strcmp(st, "to-commit") == 0) {
         gcore_error("%s: a new version of the group is applied but not "
                     "committed: commit it first", path);
@@ -412,7 +410,7 @@ int gcmd_publish(GCore_t *c, const GOpts_t *o, char *const *args, size_t n)
     if (!text_ok("--label", o->label) || !text_ok("--note", o->note)) {
         goto exit;
     }
-    group = pick_group(c, args, n);
+    group = gcmd_pick_group(c, args, n);
     if ((group == NULL) || !group_ready(c, group)) {
         goto exit;
     }

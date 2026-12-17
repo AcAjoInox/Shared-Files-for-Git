@@ -70,10 +70,12 @@ static int head_is_there(const Repo_t *r, GitBatch_t *b, const ToItem_t *it,
 /*
  * Controlla un file e trova la versione; non scrive niente (a parte la
  * ricezione, che fa avanzare solo la catena, come in publish). 0 con
- * l'errore stampato; *rc = GS_EXIT_FATAL se git non risponde.
+ * l'errore stampato; *rc = GS_EXIT_FATAL se git non risponde. changed_paths:
+ * i path con il working tree diverso dall'index, o NULL per chiederlo qui.
  */
 static int check(const Repo_t *r, GitBatch_t *b, const CmdOpts_t *o,
-                 const char *version, BranchNames_t *names, ToItem_t *it, int *rc)
+                 const char *version, const Str_t *changed_paths,
+                 BranchNames_t *names, ToItem_t *it, int *rc)
 {
     const SharedEntry_t *e = it->e;
     const char *label = e->in_gitshared ? str_cstr(&e->path) : e->id;
@@ -131,7 +133,9 @@ static int check(const Repo_t *r, GitBatch_t *b, const CmdOpts_t *o,
     }
 
     it->already = head_is_there(r, b, it, &si.h) ? 1U : 0U;
-    if (cmd_has_local_changes(r, e, b)) {
+    if (cmd_local_changes(r, e, b,
+                          (changed_paths != NULL) ? str_zhas(changed_paths, label)
+                                                  : cmd_worktree_differs(r, label))) {
         if (o->force == 0U) {
             msg_error(MSG_ERR_LOCAL_CHANGES, label);
             goto exit;
@@ -337,6 +341,7 @@ int cmd_update_to(Repo_t *r, GitBatch_t *b, const CmdOpts_t *o, const char *path
     const int many = (strcmp(o->to, "-") == 0);
     BranchNames_t names = BRANCHNAMES_INIT;
     Str_t line = STR_INIT;
+    Str_t changed = STR_INIT; /* working tree diverso dall'index */
     ToItem_t *v = xmalloc(((r->n > 0U) ? r->n : 1U) * sizeof *v);
     const SharedEntry_t *e;
     char *sp;
@@ -351,7 +356,7 @@ int cmd_update_to(Repo_t *r, GitBatch_t *b, const CmdOpts_t *o, const char *path
             rc = GS_EXIT_ERROR;
         } else {
             v[0].e = e;
-            if (check(r, b, o, o->to, &names, &v[0], &rc)) {
+            if (check(r, b, o, o->to, NULL, &names, &v[0], &rc)) {
                 n = 1U;
             } else if (rc == GS_EXIT_OK) {
                 rc = GS_EXIT_ERROR;
@@ -359,6 +364,10 @@ int cmd_update_to(Repo_t *r, GitBatch_t *b, const CmdOpts_t *o, const char *path
                 /* errore fatale */
             }
         }
+    }
+    if (many && (cmd_worktree_changed(r, &changed) != GS_OK)) {
+        msg_fatal(MSG_ERR_PROC, "git diff");
+        rc = GS_EXIT_FATAL;
     }
     /* Tutti i controlli prima di scrivere, e tutti gli errori insieme. */
     while (many && (rc != GS_EXIT_FATAL) && read_line(&line)) {
@@ -386,7 +395,8 @@ int cmd_update_to(Repo_t *r, GitBatch_t *b, const CmdOpts_t *o, const char *path
             /* un file rifiutato resta in elenco: la riga dopo con lo stesso
              * file e' un doppione; n non supera r->n */
             v[n].e = e;
-            if (!check(r, b, o, line.buf, &names, &v[n], &rc) && (rc == GS_EXIT_OK)) {
+            if (!check(r, b, o, line.buf, &changed, &names, &v[n], &rc) &&
+                (rc == GS_EXIT_OK)) {
                 rc = GS_EXIT_ERROR;
             }
             n++;
@@ -400,6 +410,7 @@ int cmd_update_to(Repo_t *r, GitBatch_t *b, const CmdOpts_t *o, const char *path
         /* errore gia' detto, o nessuna riga */
     }
     branchnames_free(&names);
+    str_free(&changed);
     str_free(&line);
     free(v);
     return rc;

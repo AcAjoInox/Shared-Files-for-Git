@@ -925,6 +925,22 @@ eGsErr_t cmd_write_file(const Repo_t *r, const char *path, const Oid_t *blob)
     return err;
 }
 
+eGsErr_t cmd_worktree_changed(const Repo_t *r, Str_t *paths)
+{
+    /* Come cmd_worktree_differs. Senza elencare i path, che con molti file
+     * non entrerebbero in una riga di comando di Windows. */
+    const char *args[] = { "-C", NULL, "-c", "diff.autoRefreshIndex=true", "diff",
+                           "--name-only", "-z", "--no-renames", "--no-ext-diff",
+                           "--no-relative", "--ignore-submodules", "--", NULL };
+    int code = 1;
+    eGsErr_t err;
+
+    args[1] = str_cstr(&r->top);
+    str_reset(paths);
+    err = git_capture(args, PROC_STDERR_NULL, paths, &code);
+    return ((err == GS_OK) && (code != 0)) ? GS_ERR_GIT : err;
+}
+
 int cmd_pin_uncommitted(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b)
 {
     char base[GS_OID_HEX_MAX + 1U];
@@ -978,6 +994,12 @@ int cmd_worktree_differs(const Repo_t *r, const char *path)
 
 int cmd_has_local_changes(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b)
 {
+    return cmd_local_changes(r, e, b, cmd_worktree_differs(r, str_cstr(&e->path)));
+}
+
+int cmd_local_changes(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                      int differs)
+{
     const char *path = str_cstr(&e->path);
     OidList_t chain = OIDLIST_INIT;
     Str_t name = STR_INIT;
@@ -994,7 +1016,7 @@ int cmd_has_local_changes(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b
     h.len = 0U;
 
     /* 1. Working tree diverso dall'index: modifica non in staging. */
-    if (cmd_worktree_differs(r, path)) {
+    if (differs != 0) {
         goto exit;
     }
     /* 2. Index (stage 0; assente se in conflitto o tolto dall'index). */

@@ -7,6 +7,7 @@ SINTASSI
     git shared group create [-c | -m <messaggio>] [--] <gruppo> <file>...
     git shared group publish [--label <nome>] [--note <testo>]
                              [-c | -m <messaggio>] [--] [<gruppo>]
+    git shared group update [-f] [-c | -m <messaggio>] [--] [<gruppo>]
     git shared group status [--porcelain] [-z] [--] [<gruppo>]
 
 DESCRIZIONE
@@ -54,6 +55,26 @@ COMANDI
 
         <gruppo> si puo' omettere se la repository ne ha uno solo.
 
+    update [<gruppo>]
+        Porta il file del gruppo alla sua ultima versione, e ogni file
+        del gruppo esattamente alla versione che quella dichiara, anche
+        indietro: tutti, con un commit solo, o nessuno. Dice quali file
+        tornano indietro.
+
+        Controlla ogni file prima di scrivere il primo. Si ferma, e non
+        cambia niente, se un file ha modifiche non committate o non
+        pubblicate, ha un'unione in corso o qui non e' collegato; se una
+        versione dichiarata non e' stata ricevuta; se le versioni nel
+        file del gruppo non le ha dichiarate nessuno (check, sotto).
+
+        Senza opzioni i file e .gitshared restano in staging per il tuo
+        commit; con -c li committa. Un file che torna a una versione
+        precedente prende il segno di 'git shared update --to': non e'
+        una modifica da pubblicare. Un file che non e' piu' nel gruppo
+        resta com'e'.
+
+        Se si interrompe mentre scrive, va rilanciato.
+
     status [<gruppo>]
         Confronta ogni file nell'ultimo commit con la versione che il
         gruppo dichiara. Senza <gruppo>, tutti i gruppi.
@@ -82,6 +103,10 @@ OPZIONI
 
     -m <messaggio>
         Come -c, con <messaggio>.
+
+    -f, --force
+        update: anche sopra le modifiche non committate, che si perdono,
+        e i commit non pubblicati, che restano indietro.
 
     --label <nome>
         Un nome per la versione, per esempio v1.2. Con le stesse
@@ -168,7 +193,10 @@ ESEMPI
     Dopo aver pubblicato una modifica ai file, e averla provata:
         git shared group publish -c --label v1.1 --note "test HIL ok"
 
-    In un'altra repository, per ora un file alla volta:
+    In un'altra repository, per prendere la versione nuova del gruppo:
+        git shared group update -c
+
+    Per collegare un gruppo in una repository, per ora un file alla volta:
         git shared link -c ../first/lib/can/can.h
         git shared link -c ../first/lib/can/can.c
         git shared link -c ../first/lib/can/can.group

@@ -53,6 +53,10 @@ int gcore_dirty(GCore_t *c, const char *path);
  * sempre. Il suo codice di uscita. */
 int gcore_run(const GCore_t *c, const char *const args[], int print);
 
+/* Lo stesso, con un testo sullo stdin del comando. La sua uscita non si
+ * stampa; gli errori passano. */
+int gcore_run_in(const GCore_t *c, const char *const args[], const Str_t *in);
+
 /* Contenuto del blob "<rev>" ("HEAD:<path>", ":2:<path>"). 0 se non c'e'. */
 int gcore_blob(const char *rev, Str_t *out);
 
@@ -76,7 +80,10 @@ typedef enum {
     GREL_UNKNOWN /* la versione dichiarata qui non c'e' */
 } eGRel_t;
 
-eGRel_t gcore_relation(const GCore_t *c, const char *path, const char *declared);
+/* from (puo' essere NULL) riceve la versione da cui parte il file in HEAD,
+ * "" se non si sa. */
+eGRel_t gcore_relation(const GCore_t *c, const char *path, const char *declared,
+                       char from[PORC_OID_MAX + 1U]);
 
 /* Il commit della versione da cui parte il file in HEAD, per un file
  * che non e' all'ultima (to-apply). 0 se non si ricava. */

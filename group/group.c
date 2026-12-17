@@ -26,6 +26,7 @@ static const char usage_text[] =
     "usage: git shared group create [-c | -m <message>] <group> <file>...\n"
     "   or: git shared group publish [--label <name>] [--note <text>]\n"
     "                                [-c | -m <message>] [<group>]\n"
+    "   or: git shared group update [-f] [-c | -m <message>] [<group>]\n"
     "   or: git shared group status [--porcelain] [-z] [<group>]\n"
     "\n"
     "A group is a set of shared files that go together. A version of the\n"
@@ -35,10 +36,13 @@ static const char usage_text[] =
     "\n"
     "    create   make a group of <file>..., at the versions in the last commit\n"
     "    publish  declare the versions in the last commit as a new version\n"
+    "    update   take the files to the versions of the latest version of the\n"
+    "             group, also back to an older one: all of them or none\n"
     "    status   compare the files with the version the group declares\n"
     "\n"
     "    -c, --commit    commit right away\n"
     "    -m <message>    commit right away with <message>\n"
+    "    -f, --force     also over changes not committed or not published\n"
     "    --label <name>  a name for the version, for example v1.2\n"
     "    --note <text>   why it is good, for example \"HIL test ok\"\n"
     "    --porcelain     stable output for scripts, one line per fact\n"
@@ -50,6 +54,7 @@ typedef int (*gcmd_fn_t)(GCore_t *c, const GOpts_t *o, char *const *args, size_t
 #define OPT_COMMIT 0x1U
 #define OPT_TEXTS  0x2U /* --label, --note */
 #define OPT_PORC   0x4U
+#define OPT_FORCE  0x8U
 
 typedef struct {
     const char *name;
@@ -62,6 +67,7 @@ typedef struct {
 static const GCmdDef_t commands[] = {
     { "create", gcmd_create, OPT_COMMIT, 2U, (size_t)-1 },
     { "publish", gcmd_publish, OPT_COMMIT | OPT_TEXTS, 0U, 1U },
+    { "update", gcmd_update, OPT_COMMIT | OPT_FORCE, 0U, 1U },
     { "status", gcmd_status, OPT_PORC, 0U, 1U },
 };
 
@@ -115,6 +121,9 @@ static int parse_opts(int argc, char **argv, unsigned allowed, GOpts_t *o)
         } else if (((allowed & OPT_COMMIT) != 0U) && (strcmp(argv[i], "-m") == 0)) {
             o->commit = 1;
             value = &o->message;
+        } else if (((allowed & OPT_FORCE) != 0U) &&
+                   ((strcmp(argv[i], "-f") == 0) || (strcmp(argv[i], "--force") == 0))) {
+            o->force = 1;
         } else if (((allowed & OPT_TEXTS) != 0U) && (strcmp(argv[i], "--label") == 0)) {
             value = &o->label;
         } else if (((allowed & OPT_TEXTS) != 0U) && (strcmp(argv[i], "--note") == 0)) {
@@ -145,7 +154,7 @@ static int parse_opts(int argc, char **argv, unsigned allowed, GOpts_t *o)
 
 int main(int argc, char **argv)
 {
-    GOpts_t o = { NULL, NULL, NULL, 0, 0, '\n' };
+    GOpts_t o = { NULL, NULL, NULL, 0, 0, 0, '\n' };
     GCore_t c = GCORE_INIT;
     const GCmdDef_t *cmd = NULL;
     size_t k;

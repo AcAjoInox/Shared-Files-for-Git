@@ -163,6 +163,16 @@ eGsErr_t cmd_base_restore(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b
  */
 int cmd_has_local_changes(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b);
 
+/* Lo stesso quando si sa gia' se il working tree e' diverso dall'index
+ * (cmd_worktree_changed): per molti file, un processo invece di uno per
+ * file. */
+int cmd_local_changes(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
+                      int differs);
+
+/* I path della repo con il working tree diverso dall'index, elenco
+ * compatto. Un processo. */
+eGsErr_t cmd_worktree_changed(const Repo_t *r, Str_t *paths);
+
 /* Commit dedicato dei soli path dati, relativi alla radice (D-007, A-29). */
 eGsErr_t cmd_commit(const Repo_t *r, const char *message, const Str_t *paths);
 

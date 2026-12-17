@@ -178,13 +178,12 @@ int gcore_dirty(GCore_t *c, const char *path)
     return str_zhas(&c->dirty, path);
 }
 
-int gcore_run(const GCore_t *c, const char *const args[], int print)
+/* git-shared davanti agli argomenti; da liberare con free. */
+static const char **core_argv(const GCore_t *c, const char *const args[])
 {
     const char **argv;
-    Str_t out = STR_INIT;
     size_t n = 0U;
     size_t i;
-    int code = GS_EXIT_FATAL;
 
     while (args[n] != NULL) {
         n++;
@@ -194,6 +193,15 @@ int gcore_run(const GCore_t *c, const char *const args[], int print)
     for (i = 0U; i <= n; i++) {
         argv[i + 1U] = args[i];
     }
+    return argv;
+}
+
+int gcore_run(const GCore_t *c, const char *const args[], int print)
+{
+    const char **argv = core_argv(c, args);
+    Str_t out = STR_INIT;
+    int code = GS_EXIT_FATAL;
+
     (void)fflush(stdout);
     if (proc_capture(argv, 0U, &out, &code) != GS_OK) {
         gcore_error("cannot run 'git shared %s'", args[0]);
@@ -201,6 +209,29 @@ int gcore_run(const GCore_t *c, const char *const args[], int print)
     }
     if (print != 0) {
         (void)fwrite(str_cstr(&out), 1U, out.len, stdout);
+    }
+    free(argv);
+    str_free(&out);
+    return code;
+}
+
+int gcore_run_in(const GCore_t *c, const char *const args[], const Str_t *in)
+{
+    const char **argv = core_argv(c, args);
+    Str_t out = STR_INIT;
+    Proc_t p;
+    int code = GS_EXIT_FATAL;
+
+    (void)fflush(stdout);
+    /* Il comando legge tutto lo stdin prima di scrivere: nessun blocco. */
+    if (proc_start(&p, argv, PROC_STDIN_PIPE) == GS_OK) {
+        (void)fwrite(str_cstr(in), 1U, in->len, p.in);
+        proc_close_in(&p);
+        if (proc_collect(&p, &out, &code) != GS_OK) {
+            code = GS_EXIT_FATAL;
+        }
+    } else {
+        gcore_error("cannot run 'git shared %s'", args[0]);
     }
     free(argv);
     str_free(&out);
@@ -310,14 +341,43 @@ static const char *record(const Str_t *out, const char *word)
     return found;
 }
 
-eGRel_t gcore_relation(const GCore_t *c, const char *path, const char *declared)
+/* La versione della riga "version <oid> ..." che comincia in v (dopo la
+ * parola; NULL = non c'e'), "" se non si legge. */
+static void take_version(const char *v, char out[PORC_OID_MAX + 1U])
+{
+    size_t n = (v != NULL) ? strcspn(v, " ") : 0U;
+
+    out[0] = '\0';
+    if ((n > 0U) && (n <= PORC_OID_MAX)) {
+        memcpy(out, v, n);
+        out[n] = '\0';
+    }
+}
+
+eGRel_t gcore_relation(const GCore_t *c, const char *path, const char *declared,
+                       char from[PORC_OID_MAX + 1U])
 {
     Str_t out = STR_INIT;
     const char *r = NULL;
+    const char *p;
+    const char *last = NULL;
     eGRel_t rel = GREL_UNKNOWN;
 
+    if (from != NULL) {
+        from[0] = '\0';
+    }
     if (compare(c, path, declared, "base", &out)) {
         r = record(&out, "relation - ");
+        /* due righe version, nell'ordine degli argomenti: la seconda */
+        for (p = str_znext(&out, NULL); (p != NULL) && (from != NULL);
+             p = str_znext(&out, p)) {
+            if (strncmp(p, "version ", 8U) == 0) {
+                last = p + 8U;
+            }
+        }
+        if (from != NULL) {
+            take_version(last, from);
+        }
     }
     if (r == NULL) {
         rel = GREL_UNKNOWN;
@@ -338,19 +398,11 @@ int gcore_base(const GCore_t *c, const char *path, char out[PORC_OID_MAX + 1U])
 {
     Str_t text = STR_INIT;
     const char *v = NULL;
-    size_t n = 0U;
 
-    out[0] = '\0';
     if (compare(c, path, "base", "latest", &text)) {
         v = record(&text, "version ");
     }
-    if (v != NULL) {
-        n = strcspn(v, " ");
-        if (n <= PORC_OID_MAX) {
-            memcpy(out, v, n);
-            out[n] = '\0';
-        }
-    }
+    take_version(v, out);
     str_free(&text);
     return out[0] != '\0';
 }

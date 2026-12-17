@@ -92,7 +92,7 @@ static eMember_t member_state(const GCore_t *c, const PorcFile_t *f,
                (state_is(f, "to-publish") && (strcmp(f->head, f->tip_blob) != 0))) {
         s = MEM_MODIFIED;
     } else {
-        s = by_rel[gcore_relation(c, str_cstr(&f->path), m->version)];
+        s = by_rel[gcore_relation(c, str_cstr(&f->path), m->version, NULL)];
     }
     return s;
 }
@@ -132,8 +132,8 @@ static void print_next(const GCore_t *c, const PorcFile_t *f, const GFile_t *g,
         printf("    next   the file is changed and not committed: commit it, then "
                "'git shared group publish %s'\n", p);
     } else if (st == GROUP_TO_APPLY) {
-        printf("    next   'git shared update %s' takes the new version of the "
-               "group\n", p);
+        printf("    next   'git shared group update %s' takes the new version of the "
+               "group, with its files\n", p);
     } else if (valid == 0) {
         printf("    next   take the file back from a commit where it was valid\n");
     } else if (g->check_ok == 0) {
@@ -148,12 +148,10 @@ static void print_next(const GCore_t *c, const PorcFile_t *f, const GFile_t *g,
     } else if (cnt[MEM_MODIFIED] > 0U) {
         printf("    next   publish the changed files with 'git shared publish', try "
                "them together, then 'git shared group publish %s'\n", p);
-    } else if ((cnt[MEM_BEHIND] + cnt[MEM_UNKNOWN]) > 0U) {
-        printf("    next   'git shared update <file>' takes a file that is behind to "
-               "its latest version\n");
     } else if (st == GROUP_NOT_ALIGNED) {
-        printf("    next   to declare the versions that are here, try them, then "
-               "'git shared group publish %s'\n", p);
+        printf("    next   'git shared group update %s' takes the files to the "
+               "declared versions; or, to declare the ones that are here, try "
+               "them, then 'git shared group publish %s'\n", p, p);
     } else {
         /* niente da fare */
     }

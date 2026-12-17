@@ -19,7 +19,7 @@ The file stays a regular file: anyone using the repository without the extension
 
 ```bash
 make            # build
-make install    # copy git-shared, git-shared-maps and git-shared-live to ~/bin (Windows: %USERPROFILE%\bin)
+make install    # copy git-shared, git-shared-maps, git-shared-live and git-shared-group to ~/bin (Windows: %USERPROFILE%\bin)
 git shared -h   # check
 make test       # run the test suite (on Windows, from Git Bash)
 ```
@@ -155,7 +155,7 @@ What to know about the `.gitshared` file:
 | `git shared log [-n <num>] [<file>]` | The versions of a shared file, the latest first, with the graph of merges, the declared author and the changes of authority; `--porcelain` for scripts |
 | `git shared compare [<file>] [<version> [<version>]]` | How two versions of a shared file are related, without reading the history between them: which one contains the other, what each has more (repository by repository), how much history they share. Without versions, this branch against the latest version; `--porcelain` for scripts |
 | `git shared publish [<file>]` | Creates a new version and notifies the peers |
-| `git shared update [<repo>] [<file>]` | Receives and applies the latest version, also in another repository (`<repo>`); `--peers` also updates and commits every peer; `--ours` / `--theirs` keeps one version, `--abort` gives up a merge |
+| `git shared update [<repo>] [<file>]` | Receives and applies the latest version, also in another repository (`<repo>`); `--peers` also updates and commits every peer; `--ours` / `--theirs` keeps one version, `--abort` gives up a merge; `--to <version>` goes to another version, also an older one, only here |
 | `git shared wait [--timeout <seconds>] [<file>...]` | Waits until a peer announces a new version, says which file and which peer, and exits; receives nothing, the next step is `update`. Exit code 2 when the timeout expires |
 | `git shared push [<remote>] [<file>]` | Remote: sends the published versions to the creator; the first time, `<remote>` becomes the creator |
 | `git shared pull [<file>]` | Remote: receives the versions of the creator, then `update` |
@@ -416,6 +416,33 @@ When a repository holds the mutex of a file (see [Local Use AI Agents](#local-us
 It changes nothing, here or in the other repositories: it only reads, with `git shared status --porcelain --no-receive` and `git shared log --porcelain --no-receive` in each of them, and never uses the network. The readers of a remote file stay invisible: only the editors that became heirs or sovereigns appear.
 
 `maps` is a separate program, `git-shared-maps`. Install it next to `git-shared`. For its manual: `git shared maps --help`.
+
+## Files that change together: git shared group
+
+A header and its source must change together, but each shared file has its own versions. A **group** says which versions go together: a version of the group is the exact combination of versions of its files that somebody tried and declared good.
+
+```bash
+# Where the files are born: make the group, then declare a new version of it
+git shared group create -c can/can.group can/can.h can/can.c
+git shared publish                                        # after a change to the files
+git shared group publish -c --label v1.1 --note "HIL test ok"
+
+# In another repository
+git shared group update -c
+```
+
+```
+can/can.group: the files are at the version of the group v1.1, committed:
+    can/can.h: e18af20 -> 474f3ae
+    can/can.c: ecdbd81 -> 2d32f54
+```
+
+- **The group is a file.** `can.group` is a small text file, and a shared file like the others: link it together with its files, and its new versions arrive in the same way. `git log can/can.group` says which version of the group is in which release of the project.
+- **All or none.** `group update` takes every file exactly to the declared version, also back to an older one, with one commit. If a file has changes not committed or not published, it stops before touching anything.
+- **The single files stay free.** `git shared update` still takes a file to its latest version, even beyond the group; `git shared group status` says so, and `group update` goes back.
+- **No combination by accident.** If two repositories declare two versions of the group in parallel, it is always a conflict: you choose one, or try a new combination and declare it.
+
+For now a group is linked one file at a time, and it has been tried only between repositories on the same machine. `group` is a separate program, `git-shared-group`, installed next to `git-shared`. For its manual: `git shared group --help`.
 
 ## Performance
 

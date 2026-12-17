@@ -200,7 +200,7 @@ expect_eq "il membro e' indietro: behind" "$(mstate B can.h)" behind
 run git shared group status
 expect_out "status: la label" "label  v1.1"
 expect_out "status: la nota" "note   HIL ok, build 412"
-expect_out "indietro: che cosa fare" "takes a file that is behind"
+expect_out "indietro: che cosa fare" "'git shared group update can.group' takes the files to the declared versions"
 git shared update -c >/dev/null
 expect_eq "aggiornato il membro: aligned" "$(gstate B)" aligned
 
