@@ -1,6 +1,7 @@
 /*
  * porc.h - lettura di "git-shared status --porcelain -z" (D-119) per
- * git-shared-maps (D-123).
+ * git-shared-maps (D-123), git-shared-live (D-149) e git-shared-group
+ * (D-158).
  *
  * maps non ricava stati: li legge dal core, cosi' non ci sono due motori
  * destinati a divergere (frontiera.md, "Git shared maps"). Qui si tiene
@@ -27,6 +28,8 @@ typedef struct {
     Str_t path;      /* path nella repo (puo' essere vuoto) */
     Str_t name;      /* nome in .gitshared (puo' essere vuoto) */
     char tip[PORC_OID_MAX + 1U]; /* commit di refs/shared/<id>, "" se no */
+    char tip_blob[PORC_OID_MAX + 1U]; /* il suo contenuto */
+    char head[PORC_OID_MAX + 1U]; /* riga head: il file in HEAD, "" se no */
     int suspended;   /* 1 se sospeso su questo branch */
     int invalid;     /* riga invalid: voce di .gitshared non valida */
     int chain_missing;

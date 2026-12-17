@@ -59,6 +59,7 @@ COMANDI
     PATH, come fa git con git-<nome>.
     maps       mostra le repository che condividono file con questa
     live       segue quelle repository mentre le cose accadono
+    group      tiene insieme i file che cambiano insieme
 
     Ogni comando ha la sua pagina:
         git shared <comando> --help

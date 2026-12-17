@@ -2,8 +2,10 @@
 #
 #   make            compila build/git-shared (build/git-shared.exe su Windows)
 #                   e build/git-shared-maps, il programma a parte di
-#                   "git shared maps" (D-123), e build/git-shared-live,
-#                   quello di "git shared live" (D-149)
+#                   "git shared maps" (D-123), build/git-shared-live,
+#                   quello di "git shared live" (D-149), e
+#                   build/git-shared-group, quello di "git shared group"
+#                   (D-158)
 #   make test       compila ed esegue i test in test/ (serve sh: Git Bash),
 #                   JOBS alla volta: di default meta' dei processori,
 #                   make test JOBS=1 per uno alla volta
@@ -18,7 +20,7 @@
 #   make clean      cancella build/
 #   make win-release
 #                   eseguibili Windows in dist/windows/ (git-shared.exe e
-#                   git-shared-maps.exe), compilati dai sorgenti
+#                   gli strati), compilati dai sorgenti
 #                   dell'ultimo tag (TAG=<tag> per
 #                   un altro), senza simboli, solo DLL di sistema, provato
 #                   prima di copiarlo. Solo su Windows, da Git Bash
@@ -29,6 +31,7 @@
 # Strati sopra il core (D-124): maps/ e' git-shared-maps, un eseguibile a
 # parte che usa utils/ e non src/; "git shared maps" lo lancia dal PATH.
 # live/ e' git-shared-live, con la visita del gruppo di maps (maps/group.c).
+# group/ e' git-shared-group, con la lettura della porcelain di maps.
 #
 # PREFIX di default: ~/bin su Linux, %USERPROFILE%\bin su Windows.
 # Su Windows serve MinGW-w64 GCC. make funziona da Git Bash, PowerShell e cmd.
@@ -119,9 +122,19 @@ ifeq ($(OS),Windows_NT)
 LIVE_LDLIBS := -lws2_32
 endif
 
+# git-shared-group (D-158): group/*.c, la lettura della porcelain di maps/
+# e i moduli di utils/; oggetti in build/group/.
+GROUP_DIR := $(BUILD)/group
+GROUP_TXT := help/group.txt help/it/group.txt
+GROUP_HELP_C := $(GROUP_DIR)/help_text.c
+GROUP_OBJ := $(addprefix $(GROUP_DIR)/,$(notdir $(patsubst %.c,%.o,$(wildcard group/*.c)))) \
+            $(GROUP_DIR)/help_text.o
+GROUP_BIN := $(BUILD)/git-shared-group$(EXE)
+GROUP_CPPFLAGS := -Igroup -Imaps -Iutils $(filter -D%,$(CPPFLAGS))
+
 # Pagine di aiuto (D-087): help/*.txt -> build/help_text.c, generato.
 # Quelle degli strati restano fuori dal core.
-HELP_TXT := $(filter-out $(MAPS_TXT) $(LIVE_TXT),$(sort $(wildcard help/*.txt)) $(sort $(wildcard help/it/*.txt)))
+HELP_TXT := $(filter-out $(MAPS_TXT) $(LIVE_TXT) $(GROUP_TXT),$(sort $(wildcard help/*.txt)) $(sort $(wildcard help/it/*.txt)))
 EMBED    := $(BUILD)/embed$(EXE)
 HELP_C   := $(BUILD)/help_text.c
 OBJ      += $(BUILD)/help_text.o
@@ -138,13 +151,16 @@ DOC_MAPS_MAN  := $(BUILD)/doc-$(DOC_LANG)/git-shared-maps.1
 DOC_LIVE_SRC  := $(if $(filter it,$(DOC_LANG)),help/it/live.txt,help/live.txt)
 DOC_LIVE_HTML := $(BUILD)/doc-$(DOC_LANG)/git-shared-live.html
 DOC_LIVE_MAN  := $(BUILD)/doc-$(DOC_LANG)/git-shared-live.1
+DOC_GROUP_SRC  := $(if $(filter it,$(DOC_LANG)),help/it/group.txt,help/group.txt)
+DOC_GROUP_HTML := $(BUILD)/doc-$(DOC_LANG)/git-shared-group.html
+DOC_GROUP_MAN  := $(BUILD)/doc-$(DOC_LANG)/git-shared-group.1
 ifeq ($(OS),Windows_NT)
 HTML_DIR := $(shell git --html-path)
 else
 MANDIR   ?= $(HOME)/.local/share/man/man1
 endif
 
-all: $(BIN) $(MAPS_BIN) $(LIVE_BIN)
+all: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN)
 
 $(BIN): $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
@@ -185,6 +201,21 @@ $(LIVE_PAGE_C): live/page.html $(EMBED) | $(LIVE_DIR)
 $(LIVE_DIR)/page.o: $(LIVE_PAGE_C)
 	$(CC) $(LIVE_CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
+$(GROUP_BIN): $(GROUP_OBJ) $(LIVE_MAPS_OBJ) $(UTIL_OBJ)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+$(GROUP_DIR)/%.o: group/%.c | $(GROUP_DIR)
+	$(CC) $(GROUP_CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+$(GROUP_DIR): | $(BUILD)
+	$(call MKDIR,$@)
+
+$(GROUP_HELP_C): $(GROUP_TXT) $(EMBED) | $(GROUP_DIR)
+	$(call RUN,$(EMBED)) -c $@ $(GROUP_TXT)
+
+$(GROUP_DIR)/help_text.o: $(GROUP_HELP_C)
+	$(CC) $(GROUP_CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
 
@@ -201,7 +232,8 @@ $(HELP_C): $(HELP_TXT) $(EMBED)
 $(BUILD)/help_text.o: $(HELP_C)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-doc: $(DOC_HTML) $(DOC_MAN) $(DOC_MAPS_HTML) $(DOC_MAPS_MAN) $(DOC_LIVE_HTML) $(DOC_LIVE_MAN)
+doc: $(DOC_HTML) $(DOC_MAN) $(DOC_MAPS_HTML) $(DOC_MAPS_MAN) $(DOC_LIVE_HTML) $(DOC_LIVE_MAN) \
+     $(DOC_GROUP_HTML) $(DOC_GROUP_MAN)
 
 $(BUILD)/doc-$(DOC_LANG):
 	$(call MKDIR,$@)
@@ -224,11 +256,18 @@ $(DOC_LIVE_HTML): $(DOC_LIVE_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
 $(DOC_LIVE_MAN): $(DOC_LIVE_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
 	$(call RUN,$(EMBED)) -man $@ $<
 
+$(DOC_GROUP_HTML): $(DOC_GROUP_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
+	$(call RUN,$(EMBED)) -html $@ $<
+
+$(DOC_GROUP_MAN): $(DOC_GROUP_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
+	$(call RUN,$(EMBED)) -man $@ $<
+
 -include $(OBJ:.o=.d)
 -include $(MAPS_OBJ:.o=.d)
 -include $(LIVE_OBJ:.o=.d)
+-include $(GROUP_OBJ:.o=.d)
 
-test: $(BIN) $(MAPS_BIN) $(LIVE_BIN)
+test: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN)
 ifdef CMD_SHELL
 	@echo make test richiede sh: lanciarlo da Git Bash
 	@exit 1
@@ -236,7 +275,7 @@ else
 	sh test/run.sh $(T)
 endif
 
-test-uso: $(BIN) $(MAPS_BIN) $(LIVE_BIN)
+test-uso: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN)
 ifdef CMD_SHELL
 	@echo make test-uso richiede sh: lanciarlo da Git Bash
 	@exit 1
@@ -244,21 +283,24 @@ else
 	sh test/uso/run.sh
 endif
 
-install: $(BIN) $(MAPS_BIN) $(LIVE_BIN) doc
+install: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN) doc
 	$(call MKDIR,$(PREFIX))
 	$(call CP,$(BIN),$(PREFIX)/git-shared$(EXE))
 	$(call CP,$(MAPS_BIN),$(PREFIX)/git-shared-maps$(EXE))
 	$(call CP,$(LIVE_BIN),$(PREFIX)/git-shared-live$(EXE))
+	$(call CP,$(GROUP_BIN),$(PREFIX)/git-shared-group$(EXE))
 	@echo installato in $(PREFIX)
 ifeq ($(OS),Windows_NT)
 	@$(call TRYCP,$(DOC_HTML),$(HTML_DIR)/git-shared.html,per git shared --help copiare $(DOC_HTML) in $(HTML_DIR) - servono i permessi di amministratore)
 	@$(call TRYCP,$(DOC_MAPS_HTML),$(HTML_DIR)/git-shared-maps.html,per git shared-maps --help copiare $(DOC_MAPS_HTML) in $(HTML_DIR))
 	@$(call TRYCP,$(DOC_LIVE_HTML),$(HTML_DIR)/git-shared-live.html,per git shared-live --help copiare $(DOC_LIVE_HTML) in $(HTML_DIR))
+	@$(call TRYCP,$(DOC_GROUP_HTML),$(HTML_DIR)/git-shared-group.html,per git shared-group --help copiare $(DOC_GROUP_HTML) in $(HTML_DIR))
 else
 	$(call MKDIR,$(MANDIR))
 	$(call CP,$(DOC_MAN),$(MANDIR)/git-shared.1)
 	$(call CP,$(DOC_MAPS_MAN),$(MANDIR)/git-shared-maps.1)
 	$(call CP,$(DOC_LIVE_MAN),$(MANDIR)/git-shared-live.1)
+	$(call CP,$(DOC_GROUP_MAN),$(MANDIR)/git-shared-group.1)
 endif
 
 clean:
@@ -268,13 +310,15 @@ clean:
 # dal working tree, quindi uguale per chiunque lo rifaccia. git archive in
 # build/win-release/<tag>, make li', strip; poi due controlli prima della
 # copia: nessuna DLL fuori da System32 (libgcc, libwinpthread...) e
-# "git-shared help" che risponde. Lo stesso per git-shared-maps.exe e
-# git-shared-live.exe, se il tag li ha (D-123, D-149). Dopo: aggiornare la
+# "git-shared help" che risponde. Lo stesso per git-shared-maps.exe,
+# git-shared-live.exe e git-shared-group.exe, se il tag li ha (D-123,
+# D-149, D-158). Dopo: aggiornare la
 # versione nei README.
 TAG ?=
 DIST_EXE := dist/windows/git-shared.exe
 DIST_MAPS := dist/windows/git-shared-maps.exe
 DIST_LIVE := dist/windows/git-shared-live.exe
+DIST_GROUP := dist/windows/git-shared-group.exe
 
 win-release:
 ifneq ($(OS),Windows_NT)
@@ -299,8 +343,10 @@ else
 	[ -f "$$maps" ] || maps=""; \
 	live="$$dir/build/git-shared-live.exe"; \
 	[ -f "$$live" ] || live=""; \
+	group="$$dir/build/git-shared-group.exe"; \
+	[ -f "$$group" ] || group=""; \
 	sys=$$(cygpath -u "$$SYSTEMROOT")/System32; \
-	for e in "$$exe" $$maps $$live; do \
+	for e in "$$exe" $$maps $$live $$group; do \
 		strip "$$e"; \
 		for dll in $$(objdump -p "$$e" | sed -n 's/^[[:space:]]*DLL Name: //p'); do \
 			[ -f "$$sys/$$dll" ] || \
@@ -313,6 +359,8 @@ else
 		{ echo "win-release: $$maps -h non risponde"; exit 1; }; \
 	[ -z "$$live" ] || "$$live" -h >/dev/null || \
 		{ echo "win-release: $$live -h non risponde"; exit 1; }; \
+	[ -z "$$group" ] || "$$group" -h >/dev/null || \
+		{ echo "win-release: $$group -h non risponde"; exit 1; }; \
 	mkdir -p "$(dir $(DIST_EXE))"; \
 	cp "$$exe" "$(DIST_EXE)"; \
 	echo "win-release: $(DIST_EXE) da $$tag ($$(wc -c <"$(DIST_EXE)") byte)"; \
@@ -323,6 +371,10 @@ else
 	if [ -n "$$live" ]; then \
 		cp "$$live" "$(DIST_LIVE)"; \
 		echo "win-release: $(DIST_LIVE) da $$tag ($$(wc -c <"$(DIST_LIVE)") byte)"; \
+	fi; \
+	if [ -n "$$group" ]; then \
+		cp "$$group" "$(DIST_GROUP)"; \
+		echo "win-release: $(DIST_GROUP) da $$tag ($$(wc -c <"$(DIST_GROUP)") byte)"; \
 	fi
 endif
 

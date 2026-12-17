@@ -191,9 +191,14 @@ static void parse_rec(PorcRepo_t *r, const char *rec)
         str_reset(&f->name);
         str_add(&f->name, x.rest);
     } else if (kw_is(&x, "tip")) {
-        (void)first_field(x.rest, &field);
-        if (field.len <= PORC_OID_MAX) {
+        rest = first_field(x.rest, &field);
+        if ((field.len <= PORC_OID_MAX) && (strlen(rest) <= PORC_OID_MAX)) {
             memcpy(f->tip, str_cstr(&field), field.len + 1U);
+            memcpy(f->tip_blob, rest, strlen(rest) + 1U);
+        }
+    } else if (kw_is(&x, "head")) {
+        if (strlen(x.rest) <= PORC_OID_MAX) {
+            memcpy(f->head, x.rest, strlen(x.rest) + 1U);
         }
     } else if (kw_is(&x, "peer")) {
         rest = first_field(x.rest, &field);

@@ -59,6 +59,7 @@ COMMANDS
     as git does with git-<name>.
     maps       show the repositories that share files with this one
     live       follow those repositories as things happen
+    group      keep together the files that change together
 
     Each command has its own page:
         git shared <command> --help

@@ -1,0 +1,179 @@
+GIT-SHARED-GROUP(1)
+
+NOME
+    git shared group - tiene insieme i file shared che cambiano insieme
+
+SINTASSI
+    git shared group create [-c | -m <messaggio>] [--] <gruppo> <file>...
+    git shared group publish [--label <nome>] [--note <testo>]
+                             [-c | -m <messaggio>] [--] [<gruppo>]
+    git shared group status [--porcelain] [-z] [--] [<gruppo>]
+
+DESCRIZIONE
+    Un header e il suo sorgente, o uno script e la sua configurazione,
+    devono cambiare insieme, ma ogni file shared ha le sue versioni. Un
+    gruppo dice quali versioni vanno insieme.
+
+    Un gruppo e' un insieme di file shared. Una versione del gruppo e'
+    la combinazione esatta di versioni dei suoi file che qualcuno ha
+    dichiarato buona: e' cio' che ASPICE chiama baseline. Sta in un file
+    di testo, il file del gruppo (per esempio can.group), che e' a sua
+    volta un file shared: le altre repository lo collegano, sono
+    avvisate delle sue versioni nuove e le ricevono come per ogni file
+    shared, e 'git shared log can.group' ne mostra la storia. 'git log
+    can.group' dice quale versione del gruppo sta in quale rilascio del
+    progetto.
+
+    I comandi sui file non cambiano: chiunque puo' ancora pubblicare e
+    aggiornare un file da solo. In particolare 'git shared update' porta
+    ogni file alla sua ultima versione, anche oltre quella dichiarata
+    dal gruppo: lo dice 'git shared group status'.
+
+    Un file puo' stare in piu' gruppi.
+
+    group e' un programma a parte, git-shared-group, installato accanto
+    a git-shared: git shared lo lancia per 'git shared group'.
+
+COMANDI
+    create <gruppo> <file>...
+        Scrive il file del gruppo <gruppo> con le versioni dei file
+        nell'ultimo commit, e lo rende shared: si conferma con un
+        commit. E' la prima versione del gruppo. I file devono essere
+        gia' shared, e stare nella cartella del file del gruppo o sotto:
+        i loro path sono scritti relativi a quella.
+
+    publish [<gruppo>]
+        Dichiara le versioni dei file nell'ultimo commit come versione
+        nuova del gruppo. Non pubblica i file: se uno ha modifiche non
+        committate o non pubblicate dice quale e si ferma, senza
+        scrivere niente.
+
+        Senza opzioni lavora in due passi: scrive il file del gruppo e
+        lo mette in staging; dopo il tuo commit, rilancialo e invia la
+        versione nuova. Con -c fa tutto in una volta.
+
+        <gruppo> si puo' omettere se la repository ne ha uno solo.
+
+    status [<gruppo>]
+        Confronta ogni file nell'ultimo commit con la versione che il
+        gruppo dichiara. Senza <gruppo>, tutti i gruppi.
+
+        aligned               ogni file e' alla versione dichiarata
+        new version to apply  il gruppo ha una versione nuova
+        not aligned           un file e' a un'altra versione, ha
+                              modifiche o qui non e' collegato, o il file
+                              del gruppo non e' una dichiarazione valida
+
+        Sotto, ogni file con la versione dichiarata e com'e' quella di
+        qui: aligned (la stessa), ahead (piu' avanti), behind (piu'
+        indietro), on another version (su un'altra linea), modified
+        (modificata), declared version not received here (la versione
+        dichiarata qui non c'e'), to commit (da committare), not linked
+        here (non collegato). Una riga "next" dice che cosa fare.
+
+        Di un file che il gruppo tiene a una versione piu' vecchia, 'git
+        shared status' dice "new version to apply": per il file da solo
+        e' vero, e qui e' aligned.
+
+OPZIONI
+    -c, --commit
+        Committa subito. Cio' che era gia' in staging non entra nel
+        commit.
+
+    -m <messaggio>
+        Come -c, con <messaggio>.
+
+    --label <nome>
+        Un nome per la versione, per esempio v1.2. Con le stesse
+        versioni di prima cambia solo il nome; "" lo toglie.
+
+    --note <testo>
+        Perche' la versione e' buona, per esempio "test HIL ok, build
+        412". Nome e nota sono di una versione sola: la successiva parte
+        senza.
+
+    --porcelain, --porcelain=1
+        Scrive lo stato per un programma (PORCELAIN, sotto).
+
+    -z
+        Come --porcelain, ogni riga finisce con NUL.
+
+DUE VERSIONI IN PARALLELO
+    Se due repository dichiarano due versioni del gruppo senza vedersi,
+    'git shared update' trova un conflitto nel file del gruppo, sempre:
+    una combinazione che nessuno ha provato non nasce mai da un'unione.
+    Poi si tiene una delle due:
+        git shared update --ours -c can.group      (la tua)
+        git shared update --theirs -c can.group    (l'altra)
+        git shared group publish can.group
+    oppure si portano i file alle versioni volute, si provano insieme, e
+    si dichiarano, e questo chiude anche l'unione:
+        git shared group publish -c can.group
+
+IL FILE DEL GRUPPO
+    # git-shared group 1
+    check <oid>
+    label <nome>
+    note <testo>
+    member <id> <versione> <blob> <path>
+
+    Una riga member per file, in ordine di ID: l'ID del file, la
+    versione, il suo contenuto, e il path relativo alla cartella del
+    file del gruppo. label e note possono mancare. check e' il nome che
+    git da' alle righe member: se sono state unite o cambiate a mano non
+    torna, e status dice che quelle versioni non le ha dichiarate
+    nessuno. Trova gli errori, non e' una protezione: per quella si
+    firma il file del gruppo (git shared signers --help).
+
+    Un file del gruppo che non e' esattamente in questa forma si
+    rifiuta: puo' arrivare da un'altra repository.
+
+PORCELAIN
+    Come in 'git shared status --porcelain': la prima parola e' il tipo
+    della riga, la seconda l'ID del file del gruppo, poi i campi; solo
+    l'ultimo puo' contenere spazi. Un programma deve ignorare le righe
+    che non conosce.
+
+    # porcelain 1                       versione del formato
+    # repo <cartella>                   questa repository
+    group <id> <stato> <path>           sempre la prima di un gruppo;
+                                        stato: aligned, to-apply,
+                                        not-aligned
+    file <id> <stato>                   lo stato del file del gruppo,
+                                        come in 'git shared status'
+    check <id> <stato>                  ok, mismatch (non torna),
+                                        malformed (file del gruppo non
+                                        valido), uncommitted (non ancora
+                                        nell'ultimo commit)
+    changed <id>                        il file del gruppo ha modifiche
+                                        non committate
+    label <id> <nome>
+    note <id> <testo>
+    member <id> <id del membro> <stato> <versione> <blob> <path>
+                                        una per file; stato: aligned,
+                                        ahead, behind, diverged,
+                                        modified, unknown, pending,
+                                        missing; versione e blob: quelli
+                                        dichiarati; path: quello in
+                                        questa repository, o quello del
+                                        file del gruppo se manca
+
+CODICE DI USCITA
+    0 se riesce, 1 per un errore, 128 per un errore fatale, 129 per un
+    uso sbagliato. status esce con 0 qualunque sia lo stato.
+
+ESEMPI
+    git shared group create -c lib/can/can.group lib/can/can.h lib/can/can.c
+
+    Dopo aver pubblicato una modifica ai file, e averla provata:
+        git shared group publish -c --label v1.1 --note "test HIL ok"
+
+    In un'altra repository, per ora un file alla volta:
+        git shared link -c ../first/lib/can/can.h
+        git shared link -c ../first/lib/can/can.c
+        git shared link -c ../first/lib/can/can.group
+        git shared group status
+
+VEDI ANCHE
+    git shared status --help, git shared publish --help,
+    git shared update --help
