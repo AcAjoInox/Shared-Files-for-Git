@@ -112,3 +112,27 @@ the old file, and your code was checked only against it.
   they concern remote repositories.
 - Do not work in the folders of the other repositories, and keep your
   temporary files in a folder of your own.
+
+## The same code in C and in Python (git shared twin)
+
+Use it when you port a file from C to Python or back, or change one of two
+files that must behave alike. It runs the functions of both files on the
+same inputs, so use it only on code of this project.
+
+```
+git shared twin --porcelain <file.c> <file.py>
+```
+
+- Exit code: 0 no difference found, 1 at least one, 2 nothing could be
+  compared, 128 or more an error.
+- 100% means that no difference was found, not that the files are equal.
+  Never report it as "equivalent".
+- Work on the causes, not on the percentage. For each `cause` line, the
+  `call` line is the shortest input found, ready to be run in Python;
+  `c-output` and `python-output` are the two answers.
+- Neither file is the right one by definition. Find out from the
+  specification or from the person you work for which answer is meant; do
+  not change a file only to raise the percentage.
+- Read the `skipped` lines: those functions were not checked at all. Read
+  the `note check` lines too: they say what the tool had to guess.
+- After a fix run the same command again, then once with another `--seed`.

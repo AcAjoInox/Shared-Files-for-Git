@@ -19,7 +19,7 @@ Il file resta un file normale: chi usa la repo senza l'estensione installata lo 
 
 ```bash
 make            # compila
-make install    # copia git-shared, git-shared-maps e git-shared-live in ~/bin (Windows: %USERPROFILE%\bin)
+make install    # copia gli eseguibili in ~/bin (Windows: %USERPROFILE%\bin)
 git shared -h   # verifica
 ```
 
@@ -414,6 +414,32 @@ Quando una repo tiene il mutex di un file (vedi [Uso in locale con agenti AI](#u
 Non cambia nulla, né qui né nelle altre repo: legge soltanto, con `git shared status --porcelain --no-receive` e `git shared log --porcelain --no-receive` in ognuna, e non usa mai la rete. I lettori di un file remoto restano invisibili: compaiono solo gli editori diventati eredi o sovrani.
 
 `maps` è un programma a parte, `git-shared-maps`. Installalo accanto a `git-shared`. Per consultare il manuale dedicato: `git shared maps --help`.
+
+## Lo stesso codice in C e in Python: git shared twin
+
+Lo stesso algoritmo può vivere in due file che non hanno un byte in comune: `crc.c` nel firmware, `crc.py` nel collaudo. Con il tempo si allontanano, e nessun diff può accorgersene. `git shared twin` esegue le funzioni che hanno in comune sugli stessi ingressi e dice quanto spesso danno la stessa risposta, e dove no:
+
+```
+$ git shared twin segwit_addr.c segwit_addr.py
+ 94% similar    4 of 9 functions compared
+                domain not known: every input counts
+                5 likely causes in 2 functions
+
+  100%  bech32_decode, decode
+   96%  encode
+        - Python raises IndexError, C gives a value, always with witver negative
+        - Python returns None, C gives a value, always with hrp empty
+...
+```
+
+- **100% vuol dire "nessuna differenza trovata", non "uguali".** Gli ingressi si scelgono dai tipi, dalle costanti scritte nel codice, dai casi limite e seguendo le righe percorse, ma restano un campione.
+- **Guarda le cause prima della percentuale.** Dice quanto spesso i due file concordano, non quanto è grave una differenza.
+- **Esegue il codice di tutti e due i file.** Usalo solo su codice di cui ti fidi.
+- **Nessuno dei due è quello giusto.** Se hanno lo stesso errore, concordano.
+
+Con `-v` mostra un esempio per ogni causa; con `--domain <file>` conta solo gli ingressi per cui una funzione è pensata, e gli altri a parte; `--porcelain` è per gli script e per gli agenti. I due file possono stare ovunque, anche fuori da una repo.
+
+Servono Python 3.12 o più recente e `gcc` con `gcov`. `twin` è un programma a parte, `git-shared-twin`. Per consultare il manuale dedicato: `git shared twin --help`.
 
 ## Prestazioni
 

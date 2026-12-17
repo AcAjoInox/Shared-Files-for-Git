@@ -3,9 +3,10 @@
 #   make            compila build/git-shared (build/git-shared.exe su Windows)
 #                   e build/git-shared-maps, il programma a parte di
 #                   "git shared maps" (D-123), build/git-shared-live,
-#                   quello di "git shared live" (D-149), e
+#                   quello di "git shared live" (D-149),
 #                   build/git-shared-group, quello di "git shared group"
-#                   (D-158)
+#                   (D-158), e build/git-shared-twin, quello di
+#                   "git shared twin"
 #   make test       compila ed esegue i test in test/ (serve sh: Git Bash),
 #                   JOBS alla volta: di default meta' dei processori,
 #                   make test JOBS=1 per uno alla volta
@@ -32,6 +33,8 @@
 # parte che usa utils/ e non src/; "git shared maps" lo lancia dal PATH.
 # live/ e' git-shared-live, con la visita del gruppo di maps (maps/group.c).
 # group/ e' git-shared-group, con la lettura della porcelain di maps.
+# twin/ e' git-shared-twin: un guscio in C con dentro il motore in Python
+# (twin/engine.py), che serve solo a chi lo lancia e non per compilare.
 #
 # PREFIX di default: ~/bin su Linux, %USERPROFILE%\bin su Windows.
 # Su Windows serve MinGW-w64 GCC. make funziona da Git Bash, PowerShell e cmd.
@@ -132,9 +135,19 @@ GROUP_OBJ := $(addprefix $(GROUP_DIR)/,$(notdir $(patsubst %.c,%.o,$(wildcard gr
 GROUP_BIN := $(BUILD)/git-shared-group$(EXE)
 GROUP_CPPFLAGS := -Igroup -Imaps -Iutils $(filter -D%,$(CPPFLAGS))
 
+# git-shared-twin: twin/twin.c con i moduli di utils/; il motore
+# (twin/engine.py) incorporato da tools/embed.c, come la pagina di live.
+TWIN_DIR := $(BUILD)/twin
+TWIN_TXT := help/twin.txt help/it/twin.txt
+TWIN_HELP_C := $(TWIN_DIR)/help_text.c
+TWIN_ENGINE_C := $(TWIN_DIR)/engine.c
+TWIN_OBJ := $(TWIN_DIR)/twin.o $(TWIN_DIR)/help_text.o $(TWIN_DIR)/engine.o
+TWIN_BIN := $(BUILD)/git-shared-twin$(EXE)
+TWIN_CPPFLAGS := -Itwin -Iutils $(filter -D%,$(CPPFLAGS))
+
 # Pagine di aiuto (D-087): help/*.txt -> build/help_text.c, generato.
 # Quelle degli strati restano fuori dal core.
-HELP_TXT := $(filter-out $(MAPS_TXT) $(LIVE_TXT) $(GROUP_TXT),$(sort $(wildcard help/*.txt)) $(sort $(wildcard help/it/*.txt)))
+HELP_TXT := $(filter-out $(MAPS_TXT) $(LIVE_TXT) $(GROUP_TXT) $(TWIN_TXT),$(sort $(wildcard help/*.txt)) $(sort $(wildcard help/it/*.txt)))
 EMBED    := $(BUILD)/embed$(EXE)
 HELP_C   := $(BUILD)/help_text.c
 OBJ      += $(BUILD)/help_text.o
@@ -154,13 +167,16 @@ DOC_LIVE_MAN  := $(BUILD)/doc-$(DOC_LANG)/git-shared-live.1
 DOC_GROUP_SRC  := $(if $(filter it,$(DOC_LANG)),help/it/group.txt,help/group.txt)
 DOC_GROUP_HTML := $(BUILD)/doc-$(DOC_LANG)/git-shared-group.html
 DOC_GROUP_MAN  := $(BUILD)/doc-$(DOC_LANG)/git-shared-group.1
+DOC_TWIN_SRC  := $(if $(filter it,$(DOC_LANG)),help/it/twin.txt,help/twin.txt)
+DOC_TWIN_HTML := $(BUILD)/doc-$(DOC_LANG)/git-shared-twin.html
+DOC_TWIN_MAN  := $(BUILD)/doc-$(DOC_LANG)/git-shared-twin.1
 ifeq ($(OS),Windows_NT)
 HTML_DIR := $(shell git --html-path)
 else
 MANDIR   ?= $(HOME)/.local/share/man/man1
 endif
 
-all: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN)
+all: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN) $(TWIN_BIN)
 
 $(BIN): $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
@@ -216,6 +232,27 @@ $(GROUP_HELP_C): $(GROUP_TXT) $(EMBED) | $(GROUP_DIR)
 $(GROUP_DIR)/help_text.o: $(GROUP_HELP_C)
 	$(CC) $(GROUP_CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
+$(TWIN_BIN): $(TWIN_OBJ) $(UTIL_OBJ)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+$(TWIN_DIR)/twin.o: twin/twin.c | $(TWIN_DIR)
+	$(CC) $(TWIN_CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+$(TWIN_DIR): | $(BUILD)
+	$(call MKDIR,$@)
+
+$(TWIN_HELP_C): $(TWIN_TXT) $(EMBED) | $(TWIN_DIR)
+	$(call RUN,$(EMBED)) -c $@ $(TWIN_TXT)
+
+$(TWIN_DIR)/help_text.o: $(TWIN_HELP_C)
+	$(CC) $(TWIN_CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+$(TWIN_ENGINE_C): twin/engine.py $(EMBED) | $(TWIN_DIR)
+	$(call RUN,$(EMBED)) -page $@ twin_engine twin/engine.py
+
+$(TWIN_DIR)/engine.o: $(TWIN_ENGINE_C)
+	$(CC) $(TWIN_CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
 
@@ -233,7 +270,7 @@ $(BUILD)/help_text.o: $(HELP_C)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 doc: $(DOC_HTML) $(DOC_MAN) $(DOC_MAPS_HTML) $(DOC_MAPS_MAN) $(DOC_LIVE_HTML) $(DOC_LIVE_MAN) \
-     $(DOC_GROUP_HTML) $(DOC_GROUP_MAN)
+     $(DOC_GROUP_HTML) $(DOC_GROUP_MAN) $(DOC_TWIN_HTML) $(DOC_TWIN_MAN)
 
 $(BUILD)/doc-$(DOC_LANG):
 	$(call MKDIR,$@)
@@ -262,12 +299,19 @@ $(DOC_GROUP_HTML): $(DOC_GROUP_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
 $(DOC_GROUP_MAN): $(DOC_GROUP_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
 	$(call RUN,$(EMBED)) -man $@ $<
 
+$(DOC_TWIN_HTML): $(DOC_TWIN_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
+	$(call RUN,$(EMBED)) -html $@ $<
+
+$(DOC_TWIN_MAN): $(DOC_TWIN_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
+	$(call RUN,$(EMBED)) -man $@ $<
+
 -include $(OBJ:.o=.d)
 -include $(MAPS_OBJ:.o=.d)
 -include $(LIVE_OBJ:.o=.d)
 -include $(GROUP_OBJ:.o=.d)
+-include $(TWIN_OBJ:.o=.d)
 
-test: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN)
+test: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN) $(TWIN_BIN)
 ifdef CMD_SHELL
 	@echo make test richiede sh: lanciarlo da Git Bash
 	@exit 1
@@ -275,7 +319,7 @@ else
 	sh test/run.sh $(T)
 endif
 
-test-uso: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN)
+test-uso: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN) $(TWIN_BIN)
 ifdef CMD_SHELL
 	@echo make test-uso richiede sh: lanciarlo da Git Bash
 	@exit 1
@@ -283,24 +327,27 @@ else
 	sh test/uso/run.sh
 endif
 
-install: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN) doc
+install: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN) $(TWIN_BIN) doc
 	$(call MKDIR,$(PREFIX))
 	$(call CP,$(BIN),$(PREFIX)/git-shared$(EXE))
 	$(call CP,$(MAPS_BIN),$(PREFIX)/git-shared-maps$(EXE))
 	$(call CP,$(LIVE_BIN),$(PREFIX)/git-shared-live$(EXE))
 	$(call CP,$(GROUP_BIN),$(PREFIX)/git-shared-group$(EXE))
+	$(call CP,$(TWIN_BIN),$(PREFIX)/git-shared-twin$(EXE))
 	@echo installato in $(PREFIX)
 ifeq ($(OS),Windows_NT)
 	@$(call TRYCP,$(DOC_HTML),$(HTML_DIR)/git-shared.html,per git shared --help copiare $(DOC_HTML) in $(HTML_DIR) - servono i permessi di amministratore)
 	@$(call TRYCP,$(DOC_MAPS_HTML),$(HTML_DIR)/git-shared-maps.html,per git shared-maps --help copiare $(DOC_MAPS_HTML) in $(HTML_DIR))
 	@$(call TRYCP,$(DOC_LIVE_HTML),$(HTML_DIR)/git-shared-live.html,per git shared-live --help copiare $(DOC_LIVE_HTML) in $(HTML_DIR))
 	@$(call TRYCP,$(DOC_GROUP_HTML),$(HTML_DIR)/git-shared-group.html,per git shared-group --help copiare $(DOC_GROUP_HTML) in $(HTML_DIR))
+	@$(call TRYCP,$(DOC_TWIN_HTML),$(HTML_DIR)/git-shared-twin.html,per git shared-twin --help copiare $(DOC_TWIN_HTML) in $(HTML_DIR))
 else
 	$(call MKDIR,$(MANDIR))
 	$(call CP,$(DOC_MAN),$(MANDIR)/git-shared.1)
 	$(call CP,$(DOC_MAPS_MAN),$(MANDIR)/git-shared-maps.1)
 	$(call CP,$(DOC_LIVE_MAN),$(MANDIR)/git-shared-live.1)
 	$(call CP,$(DOC_GROUP_MAN),$(MANDIR)/git-shared-group.1)
+	$(call CP,$(DOC_TWIN_MAN),$(MANDIR)/git-shared-twin.1)
 endif
 
 clean:
@@ -311,14 +358,15 @@ clean:
 # build/win-release/<tag>, make li', strip; poi due controlli prima della
 # copia: nessuna DLL fuori da System32 (libgcc, libwinpthread...) e
 # "git-shared help" che risponde. Lo stesso per git-shared-maps.exe,
-# git-shared-live.exe e git-shared-group.exe, se il tag li ha (D-123,
-# D-149, D-158). Dopo: aggiornare la
+# git-shared-live.exe, git-shared-group.exe e git-shared-twin.exe, se il
+# tag li ha (D-123, D-149, D-158). Dopo: aggiornare la
 # versione nei README.
 TAG ?=
 DIST_EXE := dist/windows/git-shared.exe
 DIST_MAPS := dist/windows/git-shared-maps.exe
 DIST_LIVE := dist/windows/git-shared-live.exe
 DIST_GROUP := dist/windows/git-shared-group.exe
+DIST_TWIN := dist/windows/git-shared-twin.exe
 
 win-release:
 ifneq ($(OS),Windows_NT)
@@ -345,8 +393,10 @@ else
 	[ -f "$$live" ] || live=""; \
 	group="$$dir/build/git-shared-group.exe"; \
 	[ -f "$$group" ] || group=""; \
+	twin="$$dir/build/git-shared-twin.exe"; \
+	[ -f "$$twin" ] || twin=""; \
 	sys=$$(cygpath -u "$$SYSTEMROOT")/System32; \
-	for e in "$$exe" $$maps $$live $$group; do \
+	for e in "$$exe" $$maps $$live $$group $$twin; do \
 		strip "$$e"; \
 		for dll in $$(objdump -p "$$e" | sed -n 's/^[[:space:]]*DLL Name: //p'); do \
 			[ -f "$$sys/$$dll" ] || \
@@ -361,6 +411,8 @@ else
 		{ echo "win-release: $$live -h non risponde"; exit 1; }; \
 	[ -z "$$group" ] || "$$group" -h >/dev/null || \
 		{ echo "win-release: $$group -h non risponde"; exit 1; }; \
+	[ -z "$$twin" ] || "$$twin" -h >/dev/null || \
+		{ echo "win-release: $$twin -h non risponde"; exit 1; }; \
 	mkdir -p "$(dir $(DIST_EXE))"; \
 	cp "$$exe" "$(DIST_EXE)"; \
 	echo "win-release: $(DIST_EXE) da $$tag ($$(wc -c <"$(DIST_EXE)") byte)"; \
@@ -375,6 +427,10 @@ else
 	if [ -n "$$group" ]; then \
 		cp "$$group" "$(DIST_GROUP)"; \
 		echo "win-release: $(DIST_GROUP) da $$tag ($$(wc -c <"$(DIST_GROUP)") byte)"; \
+	fi; \
+	if [ -n "$$twin" ]; then \
+		cp "$$twin" "$(DIST_TWIN)"; \
+		echo "win-release: $(DIST_TWIN) da $$tag ($$(wc -c <"$(DIST_TWIN)") byte)"; \
 	fi
 endif
 
