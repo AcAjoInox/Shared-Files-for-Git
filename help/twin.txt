@@ -156,7 +156,8 @@ DOMAIN
                               that cannot be written
     name = ?                  not known
     output.tolerance = 1e-9   an absolute error accepted on an output
-                              ("result" is the return value)
+                              ("result" is the return value; for a struct,
+                              every field without its own)
     # after a space           a comment
 
     If the prototype of a function changes, its section is not used

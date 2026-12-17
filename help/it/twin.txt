@@ -160,7 +160,8 @@ DOMINIO
                               che non si puo' scrivere
     nome = ?                  non noto
     uscita.tolerance = 1e-9   uno scarto assoluto accettato su un'uscita
-                              ("result" e' il valore di ritorno)
+                              ("result" e' il valore di ritorno; per una
+                              struct, ogni campo che non ha il suo)
     # dopo uno spazio         un commento
 
     Se il prototipo di una funzione cambia, la sua parte non si usa

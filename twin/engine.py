@@ -811,6 +811,7 @@ def shape(ret, ps, T, S, enums, obj, pyf, fissi={}):
     raw = [o for o in ops if o[0] == "bufout" and not o[2]]
     how = "stato" if spec else "valore"
     lenf = statf = None
+    prima = len(spec)
     if rk == "struct":
         fs = flat(r, S, T)
         lenf = next((f for f, _ in fs if LEN.search(f)), None) if raw else None
@@ -863,6 +864,10 @@ def shape(ret, ps, T, S, enums, obj, pyf, fissi={}):
         )
     if rk == "void" and not spec:
         raise Skip("returns nothing")
+    spec = Uscite(spec)
+    spec.ritorno = [
+        i for i, x in enumerate(spec) if x[1] == "ret" or how == "struct" and i >= prima
+    ]
     return sh, names, ops, spec, (how, lenf, statf, fields), entry, persi
 
 
@@ -1939,31 +1944,49 @@ def worker(job, out):
     except Exception as e:
         say(dict(errore="the Python file does not load: %s: %s" % (type(e).__name__, str(e)[:150])))
         return
-    lines = {}
+    std, qui, mie = os.path.normcase(os.path.dirname(os.__file__)), os.path.normcase(__file__), {}
 
-    def walk(c):
-        for k in c.co_consts:
-            if isinstance(k, types.CodeType):
-                lines[k.co_qualname] = {
-                    n for _, _, n in k.co_lines() if n and n != k.co_firstlineno
-                } or {k.co_firstlineno}
-                walk(k)
+    def mio(f):
+        """Codice da contare: il file, e i moduli che importa; non la libreria di Python ne' questo programma."""
+        if f not in mie:
+            q = os.path.normcase(f)
+            mie[f] = f == path or (
+                os.path.isabs(f) and ("site-packages" in q or not q.startswith(std)) and q != qui
+            )
+        return mie[f]
 
-    walk(code)
-    for n in ast.walk(tree):
-        if isinstance(n, ast.ClassDef):
-            lines.pop(n.name, None)
     mon = sys.monitoring
     mon.use_tool_id(1, "twin")
-    hit = set()
+    corse = {}  # (file, funzione) -> righe eseguite
     seen, left = {}, [0]
 
     def line(c, n):
-        if c.co_filename == path:
-            hit.add((c.co_qualname, n))
+        if mio(c.co_filename):
+            corse.setdefault((c.co_filename, c), set()).add(n)
+        return mon.DISABLE
+
+    def parte(c, _):
+        if mio(c.co_filename):
+            corse.setdefault((c.co_filename, c), set())
         return mon.DISABLE
 
     mon.register_callback(1, mon.events.LINE, line)
+    mon.register_callback(1, mon.events.PY_START, parte)
+
+    def righe():
+        """Le righe delle funzioni chiamate, e quelle eseguite: [modulo, riga]; modulo vuoto per il file."""
+        nomi = {getattr(x, "__file__", None): n for n, x in list(sys.modules.items())}
+        al, done = set(), set()
+        for (f, c), h in corse.items():
+            if not c.co_flags & 1:
+                continue  # il corpo di un modulo o di una classe, non una funzione
+            t = {n for _, _, n in c.co_lines() if n and n != c.co_firstlineno}
+            if not t:  # tutta su una riga
+                t = h = {c.co_firstlineno}
+            m = "" if f == path else nomi.get(f) or os.path.basename(f)
+            al |= {(m, n) for n in t}
+            done |= {(m, n) for n in h & t}
+        return sorted(al), sorted(done)
 
     def conta(
         c, n
@@ -2408,18 +2431,16 @@ def worker(job, out):
                 catena.append((W["py"], len(fatti), sum(si(res[c]) for c in fatti)))
         comuni[firma] = list(dict.fromkeys(pool[::-1] + list(res)))
         osserva(False)
-        hit.clear()
+        corse.clear()
         mon.restart_events()
-        mon.set_events(1, mon.events.LINE)
+        mon.set_events(1, mon.events.LINE | mon.events.PY_START)
         again = []  # altro ordine: stato nascosto? Intanto conta le righe
         for c in reversed(list(res)):
             cur[1] += 1
             cur[2] = enc(sh, c)[:300]
             again.append(call(c, mode))
         mon.set_events(1, 0)
-        live = {q for q, _ in hit if q in lines}
-        al = {n for q in live for n in lines[q]}
-        done = {n for q, n in hit if q in live} & al
+        al, done = righe()
         b = list(res.values())
         good = [
             (c, y)
@@ -2469,19 +2490,13 @@ def worker(job, out):
                 stabile=again[::-1] == b,
                 percorsi=len(sigs),
                 lunghi=lunghi,
-                righe=sorted(al),
-                fatte=sorted(done),
+                righe=al,
+                fatte=done,
             )
         )
     O.close()
-    std = os.path.normcase(os.path.dirname(os.__file__))
-    moduli = set()
-    for x in list(sys.modules.values()):
-        f = getattr(x, "__file__", None)
-        if f and os.path.isabs(f):
-            q = os.path.normcase(f)
-            if ("site-packages" in q or not q.startswith(std)) and q != os.path.normcase(__file__):
-                moduli.add(f)
+    moduli = {getattr(x, "__file__", None) for x in list(sys.modules.values())}
+    moduli = {f for f in moduli if f and f != path and mio(f)}
     with open(out + ".moduli", "w", encoding="utf8") as f:
         json.dump(sorted(moduli), f)
 
@@ -2503,7 +2518,7 @@ def py_run(job, tmp, fermo, nome="py"):
             stderr=err,
             cwd=tmp,
         )
-        last, t0, c0 = None, time.monotonic(), 0
+        last, t0, c0, ucciso = None, time.monotonic(), 0, False
         while True:
             try:
                 p.wait(0.1)
@@ -2519,10 +2534,15 @@ def py_run(job, tmp, fermo, nome="py"):
             elif (
                 now and now[0] is not None and cpu(p) - c0 > fermo or time.monotonic() - t0 > ATTESA
             ):
+                ucciso = True
                 p.kill()
                 p.wait()
                 break  # fermo si conta in CPU, dalla prima funzione in poi
         err.close()
+        try:
+            last = json.load(open(out + ".vivo"))
+        except (OSError, ValueError):
+            pass
         res = [json.loads(l) for l in open(out, encoding="utf8") if l.endswith("\n")]
         errore = next((r["errore"] for r in res if "errore" in r), None)
         if errore:
@@ -2531,8 +2551,21 @@ def py_run(job, tmp, fermo, nome="py"):
         rest = [j for j in todo if j["i"] not in done]
         if p.returncode == 0 or not rest:
             break
-        bad[rest[0]["i"]] = "Python crashes or hangs" + (
-            " with (%s)" % last[2] if last and last[0] == rest[0]["i"] else ""
+        with open(os.path.join(tmp, nome + ".err"), encoding="utf8", errors="replace") as f:
+            detto = [x.strip()[:200] for x in f if x.strip()]
+        if not last or last[0] is None:  # nessuna funzione e' stata chiamata: il guaio e' prima
+            errore = (
+                "the Python file takes too long to load"
+                if ucciso
+                else "Python stops before calling any function: "
+                + (detto[-1] if detto else "exit code %d" % p.returncode)
+            )
+            break
+        fatale = next((x for x in detto if re.match(r"(Windows )?fatal ", x, re.I)), None)
+        bad[rest[0]["i"]] = (
+            "Python crashes or hangs"
+            + (" with (%s)" % last[2] if last[0] == rest[0]["i"] else "")
+            + (": " + fatale if fatale and not ucciso else "")
         )
         todo = rest[1:]
     return {r["i"]: r for r in res if "i" in r} if not errore else {}, bad, errore
@@ -2544,11 +2577,9 @@ def py_run(job, tmp, fermo, nome="py"):
 class Uscite(list):
     """Le uscite di una funzione, piu' cio' che serve a confrontarle: quali sono a 32 bit, quale scarto ha accettato l'utente."""
 
-    singoli, scarti, muta = (
-        frozenset(),
-        {},
-        False,
-    )  # muta: nel C e' void, quindi non c'e' un esito da dedurre
+    singoli, scarti = frozenset(), {}
+    muta = False  # nel C e' void, quindi non c'e' un esito da dedurre
+    ritorno = ()  # quali vengono dal valore di ritorno: tutti i campi, se e' una struct
 
 
 def vicino(x, y, k=0, spec=None):
@@ -3483,7 +3514,8 @@ def limiti_di(j, voci, dove):
             male("unknown input; there are: " + ", ".join(j["names"]))
         elif k is None and tipo == "tolerance":
             u = [n for _, n, *_ in j["spec"]] or ["result"]
-            if base not in u:
+            tutti = j["spec"].ritorno if base == "result" and base not in u else ()
+            if base not in u and not tutti:
                 male("unknown output; there are: " + ", ".join(u))
             try:
                 e = float(v)
@@ -3491,7 +3523,10 @@ def limiti_di(j, voci, dove):
                 e = -1.0
             if not 0 <= e < math.inf:
                 male("the tolerance is a number, for example 1e-9")
-            j["spec"].scarti = {**j["spec"].scarti, u.index(base): e}
+            if tutti:  # vale dove il campo non ha la sua, in qualunque ordine siano scritte
+                j["spec"].scarti = {**dict.fromkeys(tutti, e), **j["spec"].scarti}
+            else:
+                j["spec"].scarti = {**j["spec"].scarti, u.index(base): e}
             continue
         else:
             tipo = "val"
@@ -3862,7 +3897,8 @@ class Esito:
     def __init__(self, rows, skipped, notes, fondo, domf, scarto, covC, covP):
         self.rows, self.skipped, self.notes = rows, skipped, notes
         self.fondo, self.domf, self.scarto = fondo, domf, scarto
-        self.covC, self.covP = [[set(x) for x in c] for c in (covC, covP)]
+        self.covC = [set(x) for x in covC]
+        self.covP = [{tuple(y) for y in x} for x in covP]  # (modulo, riga)
         self.tot = len(rows) + len(skipped)
         self.noti = [r for r in rows if r["dominio"] is not None]
         self.esterni = [(r["casi_fuori"], r["diversi_fuori"]) for r in self.noti if r["casi_fuori"]]
@@ -4019,7 +4055,11 @@ class Esito:
                     print("            C       %s" % e["c"])
                     print("            Python  %s" % e["py"])
         if verb:
-            for who, (al, h) in (("C", self.covC), ("Python", self.covP)):
+            mai = [("C", *self.covC)]
+            for m in sorted({m for m, _ in self.covP[0]}):
+                al, h = ({n for q, n in x if q == m} for x in self.covP)
+                mai.append(("Python" + (m and ", module " + m), al, h))
+            for who, al, h in mai:
                 if al - h:
                     print("\n  lines never run in %s: %s" % (who, ranges(al - h, al)))
 
@@ -4491,7 +4531,7 @@ def main(av):
                         ret=ret,
                         sh=sh,
                         names=names,
-                        spec=Uscite(spec),
+                        spec=spec,
                         how=how,
                         plan=plan,
                         pnames=pnames[:top],
@@ -4652,8 +4692,8 @@ def main(av):
                     skipped.append((f, str(e)))
                     continue
                 diff, esito = compare(a, b, spec)
-                covP[0] |= set(r["righe"])
-                covP[1] |= set(r["fatte"])
+                covP[0] |= {tuple(x) for x in r["righe"]}
+                covP[1] |= {tuple(x) for x in r["fatte"]}
                 ok = dict(ESITI).get(esito)
                 if len(diff) == len(b) and all(
                     forma(a[i], b[i], spec, ok)[1]

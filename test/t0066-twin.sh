@@ -312,4 +312,34 @@ sed 's/int v(int ver)/int v(long ver)/' v.domain >r.domain
 run git shared twin --domain r.domain v.c v.py
 expect_out "dominio, prototipo cambiato: avviso" "the prototype of v has changed"
 
+# --- la tolleranza di una struct ------------------------------------------------
+printf 'typedef struct { double a, b; } ab;\nab g(int x){ ab r = { x * 0.5, x * 0.25 }; return r; }\n' >g.c
+printf 'def g(x):\n    return x * 0.5 + 1e-4, x * 0.25 + 1e-4\n' >g.py
+run git shared twin g.c g.py
+expect_rc "struct: lo scarto si vede" 1
+printf '[g]\nresult.tolerance = 1e-3\n' >g.domain
+run git shared twin --domain g.domain g.c g.py
+expect_rc "result.tolerance: vale per tutti i campi" 0
+printf '[g]\nb.tolerance = 1e-6\nresult.tolerance = 1e-3\n' >g.domain
+run git shared twin --domain g.domain g.c g.py
+expect_rc "result.tolerance: un campo con la sua la tiene" 1
+printf '[g]\nc.tolerance = 1e-3\n' >g.domain
+run git shared twin --domain g.domain g.c g.py
+expect_rc "tolleranza di un'uscita che non c'e': codice 128" 128
+
+# --- un ponte: il codice vero sta in un modulo importato ----------------------------
+printf 'int p(int x){ return x > 5 ? x + 1 : x; }\n' >p.c
+printf 'def vero(x):\n    if x > 5:\n        return x + 1\n    if x == 2.5:\n        return 0\n    return x\n' >pmod.py
+printf 'import pmod\ndef p(x): return pmod.vero(x)\n' >p.py
+run git shared twin -v p.c p.py
+expect_out "ponte: le righe del modulo si contano" "5 of 6 Python lines"
+expect_out "ponte: quelle mai eseguite, con il modulo" "lines never run in Python, module pmod: 5"
+
+# --- Python che si ferma prima di cominciare ------------------------------------------
+mkdir rotto
+echo 'raise RuntimeError("libreria sbagliata")' >rotto/random.py
+PYTHONPATH="$PWD/rotto" run git shared twin --no-cache p.c p.py
+expect_rc "Python non parte: codice 128" 128
+expect_err "Python non parte: l'errore vero" "Python stops before calling any function: RuntimeError: libreria sbagliata"
+
 done_testing
