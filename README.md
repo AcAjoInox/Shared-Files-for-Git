@@ -441,6 +441,8 @@ $ git shared twin segwit_addr.c segwit_addr.py
 
 With `-v` it shows an example of each cause; with `--domain <file>` it counts only the inputs a function is meant for, and the others apart; `--porcelain` is for scripts and for agents. The two files can be anywhere, also outside a repository.
 
+Inside a repository it remembers the last comparison, only locally: if nothing has changed it answers at once, and after a fix it first says which differences are solved.
+
 It needs Python 3.12 or later and `gcc` with `gcov`. `twin` is a separate program, `git-shared-twin`. For its manual: `git shared twin --help`.
 
 ## Performance

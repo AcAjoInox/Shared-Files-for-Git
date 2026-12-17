@@ -218,6 +218,77 @@ run git shared twin nomi.c nomi.py
 expect_rc "funzioni che si chiamano r, v, c, hex, str, line: codice 0" 0
 expect_out "funzioni con nomi corti: tutte confrontate" "100% similar    6 of 6 functions compared"
 
+# --- cache ------------------------------------------------------------------------
+# $TRASH non e' una repo: fin qui nessuna cache.
+if [ -e .git ]; then
+	not_ok "fuori da una repo: nessuna cache"
+else
+	ok "fuori da una repo: nessuna cache"
+fi
+git init -q repo
+cd repo || exit 1
+cp ../frame.c .
+# Due errori: il limite e un comando che il Python non conosce.
+sed -e 's/<= 100/<= 99/' -e 's/== 0x10/== 0x11/' ../frame.py >frame.py
+run git shared twin frame.c frame.py
+expect_rc "cache, primo confronto: codice 1" 1
+expect_eq "cache: niente da committare in .git" \
+	"$(git status --porcelain | tr '\n' ' ')" "?? frame.c ?? frame.py "
+PRIMA=$OUT
+run git shared twin frame.c frame.py
+expect_eq "niente di cambiato: stessa risposta" "$OUT" "$PRIMA"
+run git shared twin -v frame.c frame.py
+expect_out "niente di cambiato, -v: lo dice" "nothing has changed since the last time"
+sed 's/== 0x10/== 0x11/' ../frame.py >frame.py
+run git shared twin frame.c frame.py
+expect_out "un errore su due corretto: in parte" "partly solved         parse_frame"
+cp ../frame.py frame.py
+run git shared twin frame.c frame.py
+expect_rc "corretti tutti: codice 0" 0
+expect_out "corretti tutti: detto" "since the last time: 1 of 1 cause solved"
+expect_out "corretti tutti: la percentuale e' del confronto intero" "100% similar    2 of 2 functions compared"
+git shared twin --porcelain frame.c frame.py >../c1
+git shared twin --no-cache --porcelain frame.c frame.py >../c2
+if cmp -s ../c1 ../c2; then
+	ok "dalla cache o no, la stessa risposta"
+else
+	not_ok "dalla cache o no, la stessa risposta" "$(diff ../c1 ../c2)"
+fi
+git shared twin frame.c frame.py >/dev/null
+git shared twin -v frame.c frame.py | sed 1,2d >../c1
+git shared twin --no-cache -v frame.c frame.py >../c2
+if cmp -s ../c1 ../c2; then
+	ok "dalla cache con -v: la stessa risposta"
+else
+	not_ok "dalla cache con -v: la stessa risposta" "$(diff ../c1 ../c2)"
+fi
+# Una differenza di prima che la ricerca nuova non puo' ritrovare: il valore
+# non e' piu' scritto nel codice. Non si tace.
+printf 'int raro(unsigned x){ return x == 777777u ? 1 : 0; }\n' >r.c
+printf 'def raro(x):\n    return 0\n' >r.py
+git shared twin r.c r.py >/dev/null
+printf '#define R (777 * 1001)\nint raro(unsigned x){ return x == R ? 1 : 0; }\n' >r.c
+run git shared twin r.c r.py
+expect_rc "differenza di prima non ritrovata: codice 1" 1
+expect_out "differenza di prima non ritrovata: detto" "a difference seen before is still there"
+# Cambia solo un header, poi solo un modulo importato.
+echo '#define K 1' >k.h
+printf '#include "k.h"\nint f(int x){ return (x & 0xFF) + K; }\n' >h.c
+echo 'K = 1' >kk.py
+printf 'from kk import K\ndef f(x):\n    return (x & 0xFF) + K\n' >h.py
+run git shared twin h.c h.py
+expect_rc "header e modulo: codice 0" 0
+echo '#define K 2' >k.h
+run git shared twin h.c h.py
+expect_rc "cambia l'header: si rifa', codice 1" 1
+echo 'K = 2' >kk.py
+run git shared twin h.c h.py
+expect_rc "cambia il modulo: si rifa', codice 0" 0
+for f in .git/shared-twin/*.json; do echo '{' >"$f"; done
+run git shared twin h.c h.py
+expect_rc "cache rovinata: vale come vuota" 0
+cd ..
+
 # --- dominio ----------------------------------------------------------------------
 printf '#include <assert.h>\nint v(int ver){ assert(ver >= 1 && ver <= 40); return ver * 4 + 17; }\n' >v.c
 printf 'def v(ver):\n    if not 1 <= ver <= 40:\n        raise ValueError\n    return ver * 4 + 17\n' >v.py

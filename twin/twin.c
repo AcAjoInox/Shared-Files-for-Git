@@ -14,8 +14,9 @@
  * legge da una pipe. Python parte con -I, cosi' un json.py nella cartella
  * corrente non prende il posto di quello vero.
  *
- * Un eseguibile a parte, sopra il core, che il core non conosce. Non
- * legge la repo e non la cambia. Niente da src/.
+ * Un eseguibile a parte, sopra il core, che il core non conosce. Della
+ * repo usa solo la cartella .git, per ricordare l'ultimo confronto dei due
+ * file (engine.py, Cache); fuori da una repo non ricorda. Niente da src/.
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -56,6 +57,7 @@ static const char usage_text[] =
     "    -D <macro>[=<value>], -I <folder>, --with <file.c>\n"
     "                      what the C file needs to compile\n"
     "    --seed <n>        other random inputs (default: 11)\n"
+    "    --no-cache        do not use what was learned the last time\n"
     "    --python <program>     the Python to use (3.12 or later)\n";
 
 /* Il programma passato a "python -c": legge il motore da noi (argv[1]). */
@@ -229,11 +231,31 @@ static int find_python(const char **prog, const char **arg)
 }
 
 /*
+ * La cartella della cache, in .git (quella comune, se e' un worktree):
+ * vuota fuori da una repo.
+ */
+static void cache_dir(Str_t *out)
+{
+    static const char *const args[] = { "git", "rev-parse", "--git-common-dir", NULL };
+    Str_t dir = STR_INIT;
+    int code = 0;
+
+    str_reset(out);
+    if ((proc_capture(args, PROC_STDERR_NULL, &dir, &code) == GS_OK) && (code == 0)) {
+        str_trim_eol(&dir);
+        if ((dir.len > 0U) && (sys_abs_path(str_cstr(&dir), out) == GS_OK)) {
+            str_add(out, "/shared-twin");
+        }
+    }
+    str_free(&dir);
+}
+
+/*
  * Opzioni e file da argv in out (che ha posto per tutti). Le opzioni
  * possono stare anche dopo i file. Ritorna quanti, 0 con l'errore stampato.
  */
 static size_t parse_args(int argc, char **argv, const char **out,
-                         const char **python)
+                         const char **python, int *no_cache)
 {
     const char *c_file = NULL;
     const char *py_file = NULL;
@@ -257,6 +279,10 @@ static size_t parse_args(int argc, char **argv, const char **out,
         }
         if (strcmp(argv[i], "--") == 0) {
             end = 1;
+            continue;
+        }
+        if (strcmp(argv[i], "--no-cache") == 0) {
+            *no_cache = 1;
             continue;
         }
         opt = NULL;
@@ -311,10 +337,11 @@ static size_t parse_args(int argc, char **argv, const char **out,
 
 /* Il confronto: trova quello che serve e cede il posto al motore. */
 static int run_engine(const char *const *opts, size_t n, const char *python,
-                      const char *argv0)
+                      int no_cache, const char *argv0)
 {
-    const char **args = xmalloc((n + 8U) * sizeof *args);
+    const char **args = xmalloc((n + 10U) * sizeof *args);
     Str_t self = STR_INIT;
+    Str_t cache = STR_INIT;
     const char *prog = python;
     const char *arg = NULL;
     size_t k = 0U;
@@ -350,6 +377,13 @@ static int run_engine(const char *const *opts, size_t n, const char *python,
     args[k++] = "-c";
     args[k++] = boot;
     args[k++] = str_cstr(&self);
+    if (no_cache == 0) {
+        cache_dir(&cache);
+        if (cache.len > 0U) {
+            args[k++] = "--cache-dir";
+            args[k++] = str_cstr(&cache);
+        }
+    }
     for (i = 0U; i < n; i++) {
         args[k++] = opts[i];
     }
@@ -361,6 +395,7 @@ static int run_engine(const char *const *opts, size_t n, const char *python,
     }
 
 exit:
+    str_free(&cache);
     str_free(&self);
     free(args);
     return rc;
@@ -371,6 +406,7 @@ int main(int argc, char **argv)
     const char **opts = NULL;
     const char *python = NULL;
     size_t n;
+    int no_cache = 0;
     int rc = GS_EXIT_OK;
 
     sys_init(&argc, &argv);
@@ -386,12 +422,12 @@ int main(int argc, char **argv)
     } else {
         /* al piu' due voci per argomento (-DNOME), piu' i due file */
         opts = xmalloc(((size_t)argc * 2U + 2U) * sizeof *opts);
-        n = parse_args(argc, argv, opts, &python);
+        n = parse_args(argc, argv, opts, &python, &no_cache);
         if (n == 0U) {
             fputs(usage_text, stderr);
             rc = GS_EXIT_USAGE;
         } else {
-            rc = run_engine(opts, n, python, argv[0]);
+            rc = run_engine(opts, n, python, no_cache, argv[0]);
         }
         free(opts);
     }

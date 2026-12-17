@@ -439,6 +439,8 @@ $ git shared twin segwit_addr.c segwit_addr.py
 
 Con `-v` mostra un esempio per ogni causa; con `--domain <file>` conta solo gli ingressi per cui una funzione è pensata, e gli altri a parte; `--porcelain` è per gli script e per gli agenti. I due file possono stare ovunque, anche fuori da una repo.
 
+Dentro una repo ricorda l'ultimo confronto, solo in locale: se non è cambiato niente risponde subito, e dopo una correzione dice per prima cosa quali differenze sono risolte.
+
 Servono Python 3.12 o più recente e `gcc` con `gcov`. `twin` è un programma a parte, `git-shared-twin`. Per consultare il manuale dedicato: `git shared twin --help`.
 
 ## Prestazioni

@@ -11,6 +11,7 @@ SINTASSI
                     [--arg <funzione>.<parametro>=<valore>]...
                     [-D <macro>[=<valore>]]... [-I <cartella>]...
                     [--with <file.c>]... [--python <programma>]
+                    [--no-cache]
                     [--] <file.c> <file.py>
 
 DESCRIZIONE
@@ -22,8 +23,10 @@ DESCRIZIONE
     ESEGUE IL CODICE DI TUTTI E DUE I FILE, anche quello scritto da
     altri. Va usato solo su codice di cui ci si fida.
 
-    Servono Python 3.12 o successivo, gcc e gcov nel PATH. Non legge e
-    non cambia la repo: i file possono stare ovunque.
+    Servono Python 3.12 o successivo, gcc e gcov nel PATH. I file
+    possono stare ovunque, anche fuori da una repo. Dentro una repo
+    ricorda l'ultimo confronto in .git (CHE COSA RICORDA sotto); del
+    resto della repo non legge e non cambia nulla.
 
     twin e' un programma a parte, git-shared-twin, installato accanto a
     git-shared: git shared lo lancia per 'git shared twin'.
@@ -57,6 +60,28 @@ COME SI LEGGE LA RISPOSTA
     I decimali sono uguali entro 1e-9 del loro valore. Il C si compila
     senza ottimizzazioni: se il risultato dipende da quelle, non si
     vede.
+
+CHE COSA RICORDA
+    In una repo, per ogni coppia di file, in .git/shared-twin. E' locale,
+    non si committa mai e si puo' cancellare quando si vuole.
+
+    Se non e' cambiato niente la risposta e' quella dell'ultima volta, e
+    arriva subito senza eseguire i file. Contano i due file, gli header,
+    i moduli Python che importano, le opzioni, e le versioni di Python,
+    di gcc e di questo programma. Un file di dati che il Python legge da
+    se' non conta: serve --no-cache.
+
+    Se qualcosa e' cambiato, si riprovano prima gli ingressi che avevano
+    dato una differenza:
+
+        since the last time: 1 of 2 causes solved
+          solved                parse_frame: different numbers
+          still there           build_frame: C rejects, Python does not
+
+    Poi viene il confronto intero. Quegli ingressi non entrano nella sua
+    percentuale, che altrimenti dipenderebbe da che cosa si e' lanciato
+    prima. Ma se una differenza c'e' ancora e la ricerca nuova non la
+    trova, una nota lo dice e il codice di uscita e' 1.
 
 COME SI ABBINANO LE FUNZIONI
     Per nome, senza guardare maiuscole, trattini bassi, un prefisso
@@ -110,6 +135,9 @@ OPZIONI
     --with <file.c>
         Un altro file C da compilare insieme.
 
+    --no-cache
+        Non usa e non scrive cio' che ricorda.
+
     --python <programma>
         Il Python da usare. Se manca, il primo nel PATH che sia 3.12 o
         successivo.
@@ -145,6 +173,11 @@ PORCELAIN
 
     # porcelain 1                       versione del formato
     file <linguaggio> <path>            c, python
+    before <nome> <stato> <testo>       una differenza dell'ultima
+                                        volta, prima di "result"; stato:
+                                        solved, partly (in parte),
+                                        present, unknown (non si puo'
+                                        riprovare)
     result <percentuale> <confrontate> <totale> <prova> <seme>
                                         percentuale: "-" se non si e'
                                         confrontato nulla; prova: quick,

@@ -11,6 +11,7 @@ SYNOPSIS
                     [--arg <function>.<parameter>=<value>]...
                     [-D <macro>[=<value>]]... [-I <folder>]...
                     [--with <file.c>]... [--python <program>]
+                    [--no-cache]
                     [--] <file.c> <file.py>
 
 DESCRIPTION
@@ -22,8 +23,10 @@ DESCRIPTION
     IT RUNS THE CODE OF BOTH FILES, also the one written by others. Use
     it only on code you trust.
 
-    It needs Python 3.12 or later, gcc and gcov in PATH. It does not
-    read or change the repository: the files can be anywhere.
+    It needs Python 3.12 or later, gcc and gcov in PATH. The files can
+    be anywhere, also outside a repository. Inside one, it remembers the
+    last comparison in .git (WHAT IT REMEMBERS below); nothing else of
+    the repository is read or changed.
 
     twin is a separate program, git-shared-twin, installed next to
     git-shared: git shared runs it for 'git shared twin'.
@@ -56,6 +59,28 @@ HOW TO READ THE ANSWER
     Decimals are equal within 1e-9 of their value. C is compiled without
     optimizations: a C file whose result depends on them is not found
     out.
+
+WHAT IT REMEMBERS
+    In a repository, for each pair of files, in .git/shared-twin. It is
+    local, never committed, and can be deleted at any time.
+
+    If nothing has changed, the answer is the same as the last time, and
+    comes at once without running the files. What counts is the two
+    files, the headers, the Python modules they import, the options, and
+    the versions of Python, gcc and this program. A data file that the
+    Python file reads by itself does not count: use --no-cache.
+
+    If something has changed, the inputs that gave a difference are tried
+    again first:
+
+        since the last time: 1 of 2 causes solved
+          solved                parse_frame: different numbers
+          still there           build_frame: C rejects, Python does not
+
+    Then comes the whole comparison. Those inputs are not in its
+    percentage, which would otherwise depend on what was run before. But
+    if a difference is still there and the new search does not find it, a
+    note says so and the exit status is 1.
 
 HOW THE FUNCTIONS ARE PAIRED
     By name, without looking at case, underscores, a prefix common to
@@ -106,6 +131,9 @@ OPTIONS
     --with <file.c>
         Another C file to compile together.
 
+    --no-cache
+        Does not use and does not write what it remembers.
+
     --python <program>
         The Python to use. By default the first in PATH that is 3.12 or
         later.
@@ -141,6 +169,10 @@ PORCELAIN
 
     # porcelain 1                       format version
     file <language> <path>              c, python
+    before <name> <state> <text>        a difference of the last time,
+                                        before "result"; state: solved,
+                                        partly, present, unknown (it
+                                        cannot be tried again)
     result <percent> <compared> <total> <test> <seed>
                                         percent: "-" if nothing was
                                         compared; test: quick, deep

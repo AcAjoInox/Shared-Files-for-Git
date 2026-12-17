@@ -135,4 +135,7 @@ git shared twin --porcelain <file.c> <file.py>
   not change a file only to raise the percentage.
 - Read the `skipped` lines: those functions were not checked at all. Read
   the `note check` lines too: they say what the tool had to guess.
-- After a fix run the same command again, then once with another `--seed`.
+- After a fix run the same command again: the `before` lines, the first to
+  come, say which of the differences you saw are solved. Wait for the whole
+  answer all the same, because a fix can break something else. When nothing
+  is left, run it once more with another `--seed`.

@@ -18,7 +18,7 @@ Uscita: 0 nessuna differenza, 1 almeno una (anche fuori dal dominio),
 2 niente da confrontare, 128 errore.
 """
 
-import ast, difflib, enum, json, math, os, random, re, subprocess, sys, tempfile, threading, time, types, zlib
+import ast, difflib, enum, errno, hashlib, json, math, os, random, re, shutil, subprocess, sys, tempfile, threading, time, types, zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from itertools import permutations, product, zip_longest
@@ -2474,6 +2474,16 @@ def worker(job, out):
             )
         )
     O.close()
+    std = os.path.normcase(os.path.dirname(os.__file__))
+    moduli = set()
+    for x in list(sys.modules.values()):
+        f = getattr(x, "__file__", None)
+        if f and os.path.isabs(f):
+            q = os.path.normcase(f)
+            if ("site-packages" in q or not q.startswith(std)) and q != os.path.normcase(__file__):
+                moduli.add(f)
+    with open(out + ".moduli", "w", encoding="utf8") as f:
+        json.dump(sorted(moduli), f)
 
 
 def py_run(job, tmp, fermo, nome="py"):
@@ -2729,7 +2739,7 @@ def forma(x, y, spec, ok, lim=None, cif=None, sc=None):
             fu, fv = n(u), n(v)
             d = abs(fu - fv)
             if not isf(u) and not isf(v):
-                w = next((w for w in (8, 16, 32) if (int(u) - int(v)) % (1 << w) == 0), 0)
+                w = next((w for w in (32, 16, 8) if (int(u) - int(v)) % (1 << w) == 0), 0)
                 out.append(
                     (6, "integer cut to %d bits" % w, name, 0)
                     if w
@@ -2946,7 +2956,7 @@ def quando(sh, names, D, U):
     return out
 
 
-def da_soli(prove, jobs, modi, job, exe, tmp, cfg):
+def da_soli(prove, jobs, modi, job, exe, tmp, cfg, nome="soli"):
     """Riesegue ogni caso (i, testo) da solo, a stato pulito: un processo C per caso, il Python ricaricato ogni volta."""
     prove = list(dict.fromkeys(prove))
     per = {}
@@ -2979,12 +2989,125 @@ def da_soli(prove, jobs, modi, job, exe, tmp, cfg):
             },
             tmp,
             max(5, cfg["fermo"]),
-            "soli",
+            nome,
         )
         C = dict(zip(prove, ex.map(c_solo, enumerate(prove))))
         R = py.result()[0]
     P = {(i, c): y for i, r in R.items() for c, y in zip(per[i], r["soli"])}
     return {q: (C[q], P.get(q, "CADUTO")) for q in prove}
+
+
+# ---------------------------------------------------------------- cache
+
+
+class Cache:
+    """Cio' che si ricorda di due file tra un lancio e l'altro, in un file JSON dentro .git, mai versionato.
+
+    risposte: il risultato intero, valido solo se non e' cambiato niente di cio' da cui dipende: i due file, gli
+        header, i moduli importati, le opzioni, Python, gcc e questo programma. Dalla cache o no, la risposta e' la stessa.
+    noti: i casi che hanno mostrato una differenza. Servono a dire subito se c'e' ancora; non entrano mai nella
+        percentuale, che altrimenti dipenderebbe da che cosa si e' lanciato prima.
+
+    Un file che manca, rotto o di un'altra versione vale come vuoto; se non si riesce a scrivere si va avanti senza.
+    """
+
+    FORMATO, RISPOSTE, FILE = 1, 4, 200  # versione; risposte per coppia; coppie ricordate
+
+    def __init__(self, cartella, C, P, opzioni):
+        self.cartella, self.C, self.P = cartella, C, P
+        coppia = json.dumps([C, P, opzioni], sort_keys=True)
+        self.path = os.path.join(
+            cartella, hashlib.sha256(coppia.encode()).hexdigest()[:24] + ".json"
+        )
+        self.d = {"formato": self.FORMATO, "noti": [], "risposte": []}
+        try:
+            with open(self.path, encoding="utf8") as f:
+                d = json.load(f)
+            if d["formato"] == self.FORMATO and isinstance(d["noti"], list):
+                self.d = d
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    @staticmethod
+    def impronta(path):
+        """Il contenuto; per i pacchetti installati, che possono essere tanti, bastano misura e data."""
+        try:
+            if "site-packages" in path:
+                q = os.stat(path)
+                return "%d %d" % (q.st_size, q.st_mtime_ns)
+            with open(path, "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()
+        except OSError:
+            return None
+
+    def chiave(self, defs, domf, fondo):
+        """Tutto cio' che cambia la risposta, tranne i moduli importati (moduli). None se il C non passa il preprocessore."""
+        h = hashlib.sha256()
+        gcc = shutil.which("gcc") or ""
+        programma = SORGENTE or open(MOTORE[0], encoding="utf8").read()
+        for x in (programma, sys.version, gcc, self.impronta(gcc), repr((SEED, fondo))):
+            h.update(str(x).encode() + b"\0")
+        for f in [self.C, self.P, *EXTRA["con"], *([domf] if domf else [])]:
+            h.update(str(self.impronta(f)).encode() + b"\0")
+        for f in [self.C, *EXTRA["con"]]:  # gli header: quello che il compilatore vede davvero
+            p = subprocess.run(["gcc", "-E", "-P", *gcc_args(f, defs), f], capture_output=True)
+            if p.returncode:
+                return None
+            h.update(p.stdout + b"\0")
+        return h.hexdigest()
+
+    def risposta(self, chiave):
+        for r in self.d["risposte"]:
+            if chiave and r["chiave"] == chiave:
+                if all(self.impronta(f) == q for f, q in r["moduli"].items()):
+                    return r["esito"]
+        return None
+
+    def scrivi(self, chiave, moduli, esito, noti):
+        self.d["noti"] = noti
+        if chiave:
+            r = dict(chiave=chiave, moduli={f: self.impronta(f) for f in moduli}, esito=esito)
+            altre = [x for x in self.d["risposte"] if x["chiave"] != chiave]
+            self.d["risposte"] = [r, *altre][: self.RISPOSTE]
+        try:
+            os.makedirs(self.cartella, exist_ok=True)
+            fd, t = tempfile.mkstemp(dir=self.cartella, suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf8") as f:
+                json.dump(self.d, f)
+            os.replace(t, self.path)
+            vecchi = [os.path.join(self.cartella, x) for x in os.listdir(self.cartella)]
+            for x in sorted(vecchi, key=os.path.getmtime)[: -self.FILE]:
+                os.remove(x)
+        except OSError:
+            pass
+
+
+def riprova_noti(noti, jobs, job, exe, tmp, cfg):
+    """I casi che l'altra volta erano diversi, di nuovo da soli: [(noto, stato)], con stato present, partly (solo alcuni casi), solved o unknown."""
+    per = {j["c"]: j for j in jobs}
+    prove, modi = [], {}
+    for k in noti:
+        j = per.get(k["c"])
+        if j and j["py"] == k["py"] and repr(j["sh"]) == k["sh"]:
+            modi[j["i"]] = k["modo"]
+            prove += [(j["i"], c) for c in k["casi"]]
+    S = da_soli(prove, jobs, modi, job, exe, tmp, cfg, "noti") if prove else {}
+    out = []
+    for k in noti:
+        j = per.get(k["c"])
+        if not j or j["i"] not in modi or repr(j["sh"]) != k["sh"]:
+            out.append((k, "unknown"))
+            continue
+        spec = j["spec"]
+        spec.muta = re.sub(QUAL, "", j["ret"]).strip() == "void"
+        spec.singoli = {q - bool(spec) for q in SINGOLI.get(j["i"], ())}
+        ok = dict(ESITI).get(k["esito"])
+        diversi = [c for c in k["casi"] if not uguali(*S[j["i"], c], spec, ok)]
+        stato = (
+            "solved" if not diversi else "partly" if len(diversi) < len(k["casi"]) else "present"
+        )
+        out.append((k, stato))
+    return out
 
 
 # ---------------------------------------------------------------- dominio
@@ -3697,13 +3820,49 @@ def quanti(n, uno, tanti=None):
     return "%d %s" % (n, uno if n == 1 else tanti or uno + "s")
 
 
-class Esito:
-    """Il risultato del confronto, per una persona (persone) o per un programma (porcelain)."""
+def riga_porcelain(eol, *campi):
+    """Una riga per fatto: la prima parola e' il tipo, solo l'ultimo campo puo' avere spazi. Il formato e' in help/twin.txt."""
+    t = " ".join(str(x) for x in campi)
+    print("".join(x if x.isprintable() else "?" for x in t), end=eol)
 
-    def __init__(self, rows, skipped, notes, fondo, domf, scarto, covC, covP, files):
+
+def stampa_noti(visti, porc):
+    """Com'e' andata alle differenze dell'altra volta: si stampa subito, prima del confronto intero."""
+    if porc:
+        for k, stato in visti:
+            riga_porcelain(porc, "before", k["c"], stato, k["testo"])
+    elif visti:
+        n = sum(stato == "solved" for _, stato in visti)
+        print("since the last time: %d of %s solved" % (n, quanti(len(visti), "cause")))
+        for k, stato in visti:
+            dire = {
+                "present": "still there",
+                "partly": "partly solved",
+                "solved": "solved",
+                "unknown": "cannot be tried again",
+            }
+            print("  %-21s %s: %s" % (dire[stato], k["py"], k["testo"]))
+        print()
+    sys.stdout.flush()
+
+
+def primi(v, n):
+    """I primi n nomi di un elenco, e quanti altri; tutti se n e' None."""
+    if n is None or len(v) <= n:
+        return ", ".join(v)
+    return ", ".join(v[:n]) + " and %d more" % (len(v) - n)
+
+
+class Esito:
+    """Il risultato del confronto, per una persona (persone) o per un programma (porcelain).
+
+    Non dipende da come lo si stampa, perche' puo' tornare dalla cache con altre opzioni: una nota che senza -v si
+    accorcia e' una coppia [intera, breve]."""
+
+    def __init__(self, rows, skipped, notes, fondo, domf, scarto, covC, covP):
         self.rows, self.skipped, self.notes = rows, skipped, notes
         self.fondo, self.domf, self.scarto = fondo, domf, scarto
-        self.covC, self.covP, self.files = covC, covP, files
+        self.covC, self.covP = [[set(x) for x in c] for c in (covC, covP)]
         self.tot = len(rows) + len(skipped)
         self.noti = [r for r in rows if r["dominio"] is not None]
         self.esterni = [(r["casi_fuori"], r["diversi_fuori"]) for r in self.noti if r["casi_fuori"]]
@@ -3739,7 +3898,7 @@ class Esito:
         resto = m - sum(n for _, n in q)
         return (
             "with "
-            + "; ".join("%s (%d)" % x for x in q)
+            + "; ".join("%s (%d)" % tuple(x) for x in q)
             + ("; %d others" % resto if resto > 0 else "")
         )
 
@@ -3807,7 +3966,8 @@ class Esito:
                 )
             self._funzioni(verb)
         self._esclusi(verb)
-        note = [t.lstrip("!") for t in self.notes if verb or t[:1] == "!"]
+        note = [t if isinstance(t, str) else t[0 if verb else 1] for t in self.notes]
+        note = [t.lstrip("!") for t in note if verb or t[:1] == "!"]
         if note:
             print()
         for t in note:
@@ -3885,15 +4045,7 @@ class Esito:
             print("  and %d more (see them with -v)" % (len(altri) - 5))
 
     def porcelain(self, eol):
-        """Una riga per fatto: la prima parola e' il tipo, solo l'ultimo campo puo' avere spazi. Il formato e' in help/twin.txt."""
-
-        def riga(*campi):
-            t = " ".join(str(x) for x in campi)
-            print("".join(x if x.isprintable() else "?" for x in t), end=eol)
-
-        riga("#", "porcelain", 1)
-        for f in self.files:
-            riga("file", "c" if f.endswith(".c") else "python", f)
+        riga = lambda *campi: riga_porcelain(eol, *campi)
         riga(
             "result",
             self.pct() if self.rows else "-",
@@ -3930,14 +4082,26 @@ class Esito:
                 riga("python-output", r["c"], n, e["py"])
         for f, why in self.skipped:
             riga("skipped", f, why)
-        for t in self.notes:
+        for t in (t if isinstance(t, str) else t[0] for t in self.notes):
             riga("note", "check" if t[:1] == "!" else "info", t.lstrip("!"))
+
+
+def stampa_esito(esito, verb, porc):
+    """Stampa un risultato, appena calcolato o dalla cache, e ritorna il codice di uscita."""
+    q = Esito(**esito)
+    if porc:
+        q.porcelain(porc)
+    else:
+        q.persone(verb)
+    sys.stdout.flush()
+    return 2 if not q.rows else 1 if any(r["diversi"] or r["diversi_fuori"] for r in q.rows) else 0
 
 
 def main(av):
     verb, cfg, defs, files = False, VELOCE, [], []
     crono, mano, bozza, domf, fissa = False, {}, None, None, {}
     porc = None  # il fine riga di --porcelain
+    dove = None  # la cartella della cache
     while av:
         a = av.pop(0)
         if a == "-v":
@@ -3948,6 +4112,8 @@ def main(av):
             porc = porc or "\n"
         elif a == "-z":
             porc = "\0"
+        elif a == "--cache-dir":  # la passa il guscio, se siamo in una repo
+            dove = os.path.abspath(av.pop(0))
         elif a == "--timing":  # per chi lavora su questo file
             crono = True
         elif a == "--seed":
@@ -3987,6 +4153,30 @@ def main(av):
     except (SyntaxError, ValueError) as e:
         die("cannot read the Python file: %s" % e)
     C, P = cs[0], ps[0]
+    if porc:
+        riga_porcelain(porc, "#", "porcelain", 1)
+        for f in files:
+            riga_porcelain(porc, "file", "c" if f.endswith(".c") else "python", f)
+    cache = chiave = None
+    if dove:
+        opzioni = [mano, fissa, defs, EXTRA["I"], EXTRA["con"], domf]
+        cache = Cache(dove, C, P, opzioni)
+        chiave = cache.chiave(defs, domf, cfg is A_FONDO)
+        pronta = None if bozza or crono else cache.risposta(chiave)
+        if (
+            pronta
+        ):  # una differenza trovata con altre opzioni, che questa risposta non dice: meglio rifare
+            con = {r["c"] for r in pronta["rows"] if r["cause"]}
+            if any(k["c"] not in con for k in cache.d["noti"]):
+                pronta = None
+        if pronta:
+            if verb and not porc:
+                print(
+                    "nothing has changed since the last time: same answer, without running the files\n"
+                )
+            sys.exit(stampa_esito(pronta, verb, porc))
+    moduli = set()
+    ancora, noti = [], []  # le differenze dell'altra volta che ci sono ancora; quelle da ricordare
     norm = lambda s: re.sub(r"(?<=[A-Za-z])2(?=[A-Za-z])", "to", s).replace("_", "").lower()
     alfa, nums = alphabet(C, P), numbers(C, P)
     rows, notes, skipped, jobs, inner = [], [], [], [], 0
@@ -4369,6 +4559,13 @@ def main(av):
             ]
             for x in th:
                 x.start()
+            e = None
+            if cache and cache.d["noti"]:  # intanto, i casi noti: la risposta arriva prima
+                e = gcc_end(comp)
+                if not e:
+                    visti = riprova_noti(cache.d["noti"], jobs, job, exe, tmp, cfg)
+                    stampa_noti(visti, porc)
+                    ancora = [k for k, stato in visti if stato in ("present", "partly")]
             for x in th:
                 x.join()
             R, bad = {i: r for x in due.values() for i, r in x[0].items()}, {
@@ -4376,7 +4573,8 @@ def main(av):
             }
             errore = next((x[2] for x in due.values() if x[2]), None)
             tempo("Python: ricerca, prove, righe")
-            e = gcc_end(comp)
+            if not (cache and cache.d["noti"]):
+                e = gcc_end(comp)
             tempo("attesa del compilatore")
             if errore:
                 die(errore)
@@ -4544,21 +4742,20 @@ def main(av):
             fuori_l = [(v[0]["py"], R[v[0]["i"]]["limiti"]) for v in visti]
             fuori_l = ["%s %d of %d" % (g, f, t) for g, (f, t) in fuori_l if f < t]
             if fuori_l:
-                notes.append(
-                    "!not all the boundary cases were tried, for lack of time: "
-                    + ", ".join(fuori_l if verb else fuori_l[:4])
-                    + ("" if verb or len(fuori_l) < 5 else " and %d more" % (len(fuori_l) - 4))
-                )
+                testa = "!not all the boundary cases were tried, for lack of time: "
+                notes.append([testa + primi(fuori_l, n) for n in (None, 4)])
             if dedotti:  # un esito rovesciato nel C darebbe 100%: chi legge deve poterlo vedere
-                corto = lambda v: ", ".join(v if verb else v[:5]) + (
-                    " and %d more" % (len(v) - 5) if len(v) > 5 and not verb else ""
-                )
+                testa = "!status of C inferred, to be checked: success if the return value is "
+                per_numero = sorted(dedotti.items(), key=lambda x: -len(x[1]))
                 notes.append(
-                    "!status of C inferred, to be checked: success if the return value is "
-                    + "; ".join(
-                        "%s (%s)" % ("any" if e == "always" else e, corto(v))
-                        for e, v in sorted(dedotti.items(), key=lambda x: -len(x[1]))
-                    )
+                    [
+                        testa
+                        + "; ".join(
+                            "%s (%s)" % ("any" if e == "always" else e, primi(v, n))
+                            for e, v in per_numero
+                        )
+                        for n in (None, 5)
+                    ]
                 )
             for (
                 j,
@@ -4664,11 +4861,27 @@ def main(av):
                     + ("; and %d more" % (len(mostra) - 3) if len(mostra) > 3 else "")
                 )
                 tempo("costanti")
-            scelti = [
-                (j, g, corti(j, g["casi"])[: cfg["riprova"]])
-                for j, _, _, _, _, G in visti
-                for g in G
-            ]
+
+            def tipo(x):
+                """La risposta senza il valore: un -1, un errore o uno 0 restano, 1234 e' 'un numero'."""
+                return " ".join(
+                    t if t[:1] in "-EN" or len(t) < 2 else t[0].isdigit() and "9" or t[0]
+                    for t in x.split(" ")
+                )
+
+            def da_riprovare(j, a, b, g):
+                """I casi piu' corti, piu' uno per ogni altra coppia di risposte: nella stessa causa ci possono stare due errori."""
+                c = corti(j, g["casi"])
+                primi = c[: cfg["riprova"]]
+                risposte = {(tipo(a[i]), tipo(b[i])) for i in primi}
+                for i in c:
+                    q = (tipo(a[i]), tipo(b[i]))
+                    if q not in risposte and len(risposte) < 6:
+                        risposte.add(q)
+                        primi.append(i)
+                return primi
+
+            scelti = [(j, g, da_riprovare(j, a, b, g)) for j, a, b, _, _, G in visti for g in G]
             testo = lambda j, i: (j["i"], R[j["i"]]["casi"][i])
             S1 = (
                 da_soli(
@@ -4725,6 +4938,7 @@ def main(av):
                     u = [i for i in range(len(b)) if i not in sd and (i not in j["dentro"]) == z]
                     pieni = [i for i in u if not rifiuta(b[i])]
                     UU.append([dec(sh, casi[i]) for i in (pieni if len(pieni) >= 20 else u)])
+                esito = next(n for n, f in ESITI if f is ok) if ok else ""
                 for g in G:
                     U = UU[g["fuori"]]
                     c = corti(j, [i for i in g["casi"] if i not in falsi])
@@ -4745,6 +4959,19 @@ def main(av):
                                 spiegata=g["tipo"] == "costanti" or " rounds to " in str(g["tipo"]),
                             )
                         )
+                        noti.append(
+                            dict(
+                                c=j["c"],
+                                py=j["py"],
+                                sh=repr(sh),
+                                modo=r["modo"],
+                                esito=esito,
+                                testo=g["forma"]
+                                + (", " if Esito.condizione(fuori[-1]) else "")
+                                + Esito.condizione(fuori[-1]),
+                                casi=[casi[q] for q in c if testo(j, q) in S1][:13] or [casi[i]],
+                            )
+                        )
                 nd = len(j["dentro"])
                 dd = sum(i in j["dentro"] for i in diff)
                 rows.append(
@@ -4762,21 +4989,51 @@ def main(av):
                         cause=fuori,
                     )
                 )
+        if cache:
+            for x in os.listdir(tmp):
+                if x.endswith(".moduli"):
+                    with open(os.path.join(tmp, x), encoding="utf8") as f:
+                        moduli |= set(json.load(f))
     if inner:
         notes.append("%d internal (static) C functions without a counterpart, not counted" % inner)
     if mai_chiamate := [g for g, why in skipped if why == "only in Python"]:
         skipped = [x for x in skipped if x[1] != "only in Python"] + [
             (g, "only in Python") for g in mai_chiamate
         ]
-    q = Esito(rows, skipped, notes, cfg is A_FONDO, bool(domf), scarto, covC, covP, files)
-    if porc:
-        q.porcelain(porc)
-    else:
-        q.persone(verb)
+    # una differenza di prima che c'e' ancora, e che questa ricerca non ha ritrovato: tacerla farebbe sembrare
+    # uguali due file che non lo sono. Nella percentuale non entra: dipende dalla storia.
+    trovate = {(k["c"], c) for k in noti for c in k["casi"]}
+    viste = {k["c"] for k in noti}
+    perse = [k for k in ancora if k["c"] not in viste]
+    esito = dict(
+        rows=rows,
+        skipped=skipped,
+        notes=notes,
+        fondo=cfg is A_FONDO,
+        domf=bool(domf),
+        scarto=scarto,
+        covC=[sorted(x) for x in covC],
+        covP=[sorted(x) for x in covP],
+    )
+    esito = json.loads(
+        json.dumps(esito)
+    )  # come quando torna dalla cache: una strada sola da provare
+    if cache and not bozza:
+        altri = [k for k in ancora if not any((k["c"], c) in trovate for c in k["casi"])]
+        cache.scrivi(None if perse else chiave, moduli, esito, (noti + altri)[:200])
+    rc = stampa_esito(esito, verb, porc)
+    if perse:
+        t = "%s: a difference seen before is still there, and this search did not find it: %s"
+        for k in perse:
+            if porc:
+                riga_porcelain(porc, "note", "check", t % (k["py"], k["testo"]))
+            else:
+                print("note: " + t % (k["py"], k["testo"]))
+        rc = 1
     if crono:
         print("\n" + "\n".join("  %5.2f s  %s" % (t, n) for n, t in TEMPI))
     sys.stdout.flush()
-    sys.exit(2 if not rows else 1 if any(r["diversi"] or r["diversi_fuori"] for r in rows) else 0)
+    sys.exit(rc)
 
 
 if __name__ == "__main__":
@@ -4790,6 +5047,12 @@ if __name__ == "__main__":
         except KeyboardInterrupt:
             sys.exit(130)
         except Exception as e:
+            if (
+                isinstance(e, OSError)
+                and e.filename is None
+                and e.errno in (errno.EPIPE, errno.EINVAL)
+            ):
+                os._exit(141)  # chi legge l'uscita ha chiuso (head), come un SIGPIPE
             if os.environ.get("GS_TWIN_DEBUG"):
                 raise
             die(
