@@ -19,16 +19,17 @@ Il file resta un file normale: chi usa la repo senza l'estensione installata lo 
 
 ```bash
 make            # compila
-make install    # copia git-shared, git-shared-maps e git-shared-live in ~/bin (Windows: %USERPROFILE%\bin)
+make install    # copia git-shared, git-shared-maps, git-shared-live e git-shared-group in ~/bin (Windows: %USERPROFILE%\bin)
 git shared -h   # verifica
 ```
 
 Se `git shared` non viene trovato, aggiungi la cartella con l'eseguibile al `PATH`. Su Windows, per avere anche `git shared --help`, lancia `make install` da amministratore.
 
-**Nomi più corti (facoltativo).** Se usi spesso `git shared maps`, puoi dargli un alias nella tua configurazione di git:
+**Nomi più corti (facoltativo).** Se usi spesso i programmi separati, puoi dar loro un alias nella tua configurazione di git:
 
 ```bash
-git config --global alias.smaps "shared maps"    # git smaps
+git config --global alias.smaps  "shared maps"     # git smaps
+git config --global alias.sgroup "shared group"    # git sgroup
 ```
 
 ## In due minuti
@@ -149,6 +150,7 @@ Da sapere sul file `.gitshared`:
 |---|---|
 | `git shared set <file>` | Dichiara shared un file della repo |
 | `git shared link <file-in-altra-repo> [<dest>]` | Collega un file shared di un'altra repo; una copia che esiste già resta com'è e `update` la allinea |
+| `git shared link --to <versione> <file> [<dest>]` | Lo stesso, a una versione precedente invece che all'ultima |
 | `git shared link <url> [<nome> [<dest>]]` | Remoto: collega per nome un file che `<url>` condivide e di cui è l'autorità; senza `<nome>`, il suo unico file shared. Con l'ID firmato al posto del nome, anche da una copia |
 | `git shared ls <url>` | Remoto: elenca i file shared di una repo remota, con nome, ID firmato, creatore e autorità; `--porcelain` per gli script |
 | `git shared signers <file>` | Remoto (beta): le chiavi che firmano un file nato con `push --sign`; `add`, `ratify` e `remove` le cambiano |
@@ -158,7 +160,7 @@ Da sapere sul file `.gitshared`:
 | `git shared log [-n <num>] [<file>]` | Le versioni di un file shared, dalla più recente, con il grafo delle unioni, l'autore dichiarato e i cambi di autorità; `--porcelain` per gli script |
 | `git shared compare [<file>] [<versione> [<versione>]]` | In che rapporto stanno due versioni di un file shared, senza leggere la storia che le separa: quale contiene l'altra, cosa ha in più ciascuna (repo per repo), quanta storia hanno in comune. Senza versioni, questo branch contro l'ultima versione; `--porcelain` per gli script |
 | `git shared publish [<file>]` | Crea una versione nuova e avvisa i peer |
-| `git shared update [<repo>] [<file>]` | Riceve e applica l'ultima versione, anche in un'altra repo (`<repo>`); `--peers` aggiorna e committa anche tutti i peer; `--ours` / `--theirs` tiene una versione, `--abort` rinuncia a un'unione |
+| `git shared update [<repo>] [<file>]` | Riceve e applica l'ultima versione, anche in un'altra repo (`<repo>`); `--peers` aggiorna e committa anche tutti i peer; `--ours` / `--theirs` tiene una versione, `--abort` rinuncia a un'unione; `--to <versione>` va a un'altra versione, anche precedente, solo qui |
 | `git shared wait [--timeout <secondi>] [<file>...]` | Aspetta che un peer annunci una versione nuova, dice quale file e quale peer, ed esce; non riceve nulla, il passo dopo è `update`. Codice di uscita 2 quando il timeout scade |
 | `git shared push [<remote>] [<file>]` | Remoto: invia al creatore le versioni pubblicate; la prima volta `<remote>` diventa il creatore |
 | `git shared pull [<file>]` | Remoto: riceve le versioni del creatore, poi `update` |
@@ -420,6 +422,39 @@ Quando una repo tiene il mutex di un file (vedi [Uso in locale con agenti AI](#u
 Non cambia nulla, né qui né nelle altre repo: legge soltanto, con `git shared status --porcelain --no-receive` e `git shared log --porcelain --no-receive` in ognuna, e non usa mai la rete. I lettori di un file remoto restano invisibili: compaiono solo gli editori diventati eredi o sovrani.
 
 `maps` è un programma a parte, `git-shared-maps`. Installalo accanto a `git-shared`. Per consultare il manuale dedicato: `git shared maps --help`.
+
+## File che cambiano insieme: git shared group
+
+Un header e il suo sorgente devono cambiare insieme, ma ogni file shared ha le sue versioni. Un **gruppo** dice quali versioni vanno insieme: una versione del gruppo è la combinazione esatta delle versioni dei suoi file che qualcuno ha provato e dichiarato buona.
+
+```bash
+# Dove i file nascono: crea il gruppo con file già shared
+git shared group create -c can/can.group can/can.h can/can.c
+
+# In un'altra repo: collega il gruppo intero
+git shared group link -c ../A/can/can.group
+
+# Dopo una modifica ai file: dichiara una versione nuova del gruppo
+git shared publish
+git shared group publish -c --label v1.1 --note "test HIL ok"
+
+# Nell'altra repo: prendila
+git shared group update -c
+```
+
+```
+can/can.group: the files are at the version of the group v1.1, committed:
+    can/can.h: e18af20 -> 474f3ae
+    can/can.c: ecdbd81 -> 2d32f54
+```
+
+- **Il gruppo è un file.** `can.group` è un piccolo file di testo, shared come gli altri: le sue versioni nuove arrivano nello stesso modo. `git log can/can.group` dice quale versione del gruppo c'è in quale rilascio del progetto.
+- **Tutti o nessuno.** `group update` porta ogni file esattamente alla versione dichiarata, anche indietro, con un commit solo. Se un file ha modifiche non committate o non pubblicate, si ferma prima di toccare qualcosa. `group link` fa lo stesso: se un file non si può collegare, tutto torna com'era.
+- **I file di un gruppo possono cambiare.** `git shared group add` e `rm` dichiarano una versione nuova con un file in più o in meno; `group update` collega da solo il file nuovo, e lascia dov'è quello tolto.
+- **I singoli file restano liberi.** `git shared update` porta ancora un file alla sua ultima versione, anche oltre quella del gruppo; `git shared group status` lo dice, e `group update` torna indietro.
+- **Nessuna combinazione per caso.** Se due repo dichiarano due versioni del gruppo in parallelo, è sempre un conflitto: ne scegli una, oppure provi una combinazione nuova e la dichiari.
+
+Per ora `group link` funziona solo tra repo sulla stessa macchina. `group` è un programma a parte, `git-shared-group`, installato accanto a `git-shared`. Per consultare il manuale dedicato: `git shared group --help`.
 
 ## Prestazioni
 
