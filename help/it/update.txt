@@ -6,6 +6,8 @@ NOME
 SINTASSI
     git shared update [-f] [--scan] [-c | -m <messaggio>] [<repo>] [<path>]
     git shared update --peers [--scan] [-m <messaggio>] [<path>]
+    git shared update --to <versione> [-f] [--scan] [-c | -m <messaggio>]
+                      [<repo>] [<path>]
     git shared update (--ours | --theirs) [-c | -m <messaggio>] [<repo>]
                       [<path>]
     git shared update --abort [<repo>] [<path>]
@@ -78,6 +80,7 @@ DESCRIZIONE
     modifiche locali. Salta, e dice perche':
         - un file con modifiche locali, divergente o con versioni da unire;
         - un file sospeso sul branch su cui si trova il peer;
+        - un file tenuto li' a una versione precedente con --to;
         - un peer in mezzo a un merge, rebase, cherry-pick o revert di
           git, o con HEAD staccata;
         - un peer che si e' escluso con 'git config shared.peerUpdate false'.
@@ -87,10 +90,37 @@ DESCRIZIONE
     Un file committato qui ma non pubblicato: i peer ricevono l'ultima
     versione pubblicata, non la tua modifica. Prima 'git shared publish'.
 
+    Una versione precedente. Con --to update porta un file alla versione
+    indicata, anche piu' vecchia dell'ultima:
+        git shared log inc/conf.h                  (per trovarla)
+        git shared update --to 1a2b3c4 -c inc/conf.h
+    Cambia solo questa repo: non si pubblica niente, e i peer tengono la
+    loro versione. La base in .gitshared prende il segno "pinned", cosi'
+    git shared sa che il file e' tornato indietro apposta: status dice
+    "new version to apply" con una nota, publish rifiuta, e un
+    'update --peers' lanciato in un'altra repo non tocca il file.
+    'git shared update' torna all'ultima versione e toglie il segno. Una
+    modifica fatta sopra la versione vecchia e' "diverged": update la
+    unisce all'ultima prima che si possa pubblicare.
+
 OPZIONI
     -f, --force
         Sovrascrive le modifiche non committate. Una riga dice per quali
-        file ce n'erano.
+        file ce n'erano. Con --to lascia indietro anche un commit non
+        pubblicato.
+
+    --to <versione>
+        Va a <versione>: un nome come lo mostra 'git shared log', oppure
+        latest, authority o base, come in 'git shared compare'. Deve
+        essere una versione del file che questa repo ha. Senza <path>,
+        l'unico file shared. Rifiuta le modifiche locali e i commit non
+        pubblicati, salvo -f. Non con --peers, --ours, --theirs o
+        --abort.
+
+        Con '-' legge righe '<versione> <path>' dallo standard input (al
+        posto del path va bene l'ID del file) e le applica tutte o
+        nessuna: controlla ogni file prima di scrivere il primo, e -c fa
+        un commit solo. Se si interrompe mentre scrive, va rilanciato.
 
     --peers
         Aggiorna e committa anche ogni peer locale, in parallelo (vedi

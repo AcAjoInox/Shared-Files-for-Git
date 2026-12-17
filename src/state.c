@@ -243,13 +243,14 @@ static size_t same_content(const OidList_t *blobs, size_t n, const size_t *pa,
     return b;
 }
 
-/* La base scritta nel .gitshared di HEAD, in out ("" se assente). Se il
+/* La base scritta nel .gitshared di HEAD, in out ("" se assente), e in pin
+ * il segno di update --to ("" se non c'e', D-160). Se il
  * .gitshared letto dal working tree e' il blob di HEAD vale quella gia'
  * letta, senza processi; se no si legge da HEAD:.gitshared. L'index non
  * basta: dopo un update non committato e un git reset l'index e' quello di
  * HEAD e il working tree ha la base nuova (B-61). */
 static void head_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
-                      char *out)
+                      char *out, char *pin)
 {
     const char *args[] = { "config", "--blob", "HEAD:.gitshared", "--get",
                            NULL, NULL };
@@ -261,20 +262,16 @@ static void head_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     if ((r->gitshared_wt.len > 0U) && git_batch_blob(b, "HEAD:.gitshared", &hd) &&
         oid_eq(&hd, &r->gitshared_wt)) {
         memcpy(out, e->base, strlen(e->base) + 1U);
+        memcpy(pin, e->base_pin, strlen(e->base_pin) + 1U);
         goto exit;
     }
     out[0] = '\0';
+    pin[0] = '\0';
     str_addf(&key, "shared.%s.base", str_cstr(&e->name));
     args[4] = str_cstr(&key);
     if ((git_capture(args, PROC_STDERR_NULL, &val, &code) == GS_OK) && (code == 0)) {
         str_trim_eol(&val);
-        if ((strcmp(str_cstr(&val), "none") == 0) ||
-            ((val.len <= GS_OID_HEX_MAX) && (val.len > 0U))) {
-            memcpy(out, str_cstr(&val), val.len + 1U);
-        } else {
-            out[0] = '?';
-            out[1] = '\0';
-        }
+        shared_base_parse(str_cstr(&val), out, pin);
     }
 
 exit:
@@ -283,9 +280,9 @@ exit:
 }
 
 void state_head_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
-                     char *out)
+                     char *out, char *pin)
 {
-    head_base(r, e, b, out);
+    head_base(r, e, b, out, pin);
 }
 
 /* Controllo 1 veloce: la base di HEAD c'e', e' leggibile e, se e' un oid
@@ -294,11 +291,12 @@ static eBaseProblem_t base_quick_check(const Repo_t *r, const SharedEntry_t *e,
                                        GitBatch_t *b)
 {
     char br[GS_OID_HEX_MAX + 1U];
+    char pin[GS_OID_HEX_MAX + 1U];
     Str_t name = STR_INIT;
     Oid_t x;
     eBaseProblem_t p = BASE_OK;
 
-    head_base(r, e, b, br);
+    head_base(r, e, b, br, pin);
     if (br[0] == '\0') {
         p = BASE_MISSING;
     } else if (br[0] == '?') {
@@ -345,8 +343,10 @@ int state_base_with_file(const Repo_t *r, const SharedEntry_t *e,
     /* L'ultimo commit che ha cambiato il numero di righe con quell'oid in
      * .gitshared o nel file: quello che ha introdotto la base. Con
      * --name-only dice quali path ha toccato: il file, anche con un suo
-     * path di prima di una rinomina (D-101). */
-    str_addf(&pick, "-S%s", br);
+     * path di prima di una rinomina (D-101). Con "base = " davanti: lo
+     * stesso oid puo' stare anche nella nascita, e dopo "pinned" (D-160),
+     * dove non e' la base. */
+    str_addf(&pick, "-Sbase = %s", br);
     args[a++] = "-C";
     args[a++] = str_cstr(&r->top);
     for (i = 0U; i < nfixed; i++) {
@@ -633,6 +633,7 @@ eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
                     char *written)
 {
     char br[GS_OID_HEX_MAX + 1U];
+    char pin[GS_OID_HEX_MAX + 1U];
     char fhex[OID_HEX_SIZE];
     OidList_t commits = OIDLIST_INIT;
     OidList_t par1 = OIDLIST_INIT;
@@ -645,6 +646,7 @@ eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     size_t n;
     size_t k;
     size_t bi = 0U;
+    size_t pi; /* la versione dopo "pinned" */
     Oid_t want;
     Oid_t head;
     Oid_t x;
@@ -677,7 +679,7 @@ eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     }
 
     /* 1. La base scritta: una versione della catena. */
-    head_base(r, e, b, br);
+    head_base(r, e, b, br, pin);
     if (br[0] == '\0') {
         *problem = BASE_MISSING;
         goto exit;
@@ -711,6 +713,21 @@ eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     }
     for (k = 0U; k < n; k++) {
         cand[k] = (unsigned char)(((have == 0) || ((k < bi) && (desc[k] != 0U))) ? 1U : 0U);
+    }
+    /* D-160: il file e' stato portato apposta a questa versione quando
+     * l'ultima era pin. Le versioni pubblicate da qui fino a pin sono
+     * quelle lasciate indietro; contano solo quelle nate dopo. Se pin non
+     * e' della catena non si sa quali siano, e non ne conta nessuna. */
+    if (pin[0] != '\0') {
+        pi = oid_from_hex(&want, pin, strlen(pin)) ? idx_of(&commits, &want) : n;
+        mark_desc(n, pa, pb, pi, desc);
+        for (k = 0U; k < n; k++) {
+            if ((k >= pi) || (pi == n) || (desc[k] == 0U)) {
+                cand[k] = 0U;
+            }
+        }
+    }
+    for (k = 0U; k < n; k++) {
         any = any || (cand[k] != 0U);
     }
     if ((any != 0) && (head.len > 0U)) {

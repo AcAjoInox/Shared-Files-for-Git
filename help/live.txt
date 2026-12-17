@@ -80,7 +80,7 @@ OUTPUT
             A line of the register of repository k, with its own time:
             lock, renew, queue <place>, withdraw, pass <repository>,
             unlock, publish <version>, update <version> <mode> (ff,
-            merge, conflict, ours, theirs), link, unlink. The actor is
+            merge, conflict, ours, theirs, to), link, unlink. The actor is
             the GIT_SHARED_ACTOR of the command, "-" if it was not set.
 
     After what was there at the start comes "# ready"; from there on,

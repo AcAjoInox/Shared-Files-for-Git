@@ -80,7 +80,9 @@ OPTIONS
         as there. A birth that was zero there may become the real one:
         it is the commit of the birth. Without --base this is not
         checked; the chain must have the birth written in .gitshared in
-        any case.
+        any case. The base of a file must not go back either: an error,
+        or a warning if it was taken back on purpose with
+        'git shared update --to' (an error with --strict).
 
     A commit that modifies a shared file gets a warning (an error with
     --strict): the change will go to the authority with the next

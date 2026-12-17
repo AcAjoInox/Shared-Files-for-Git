@@ -331,16 +331,22 @@ static void verify_entry(Verify_t *v, const SharedEntry_t *e)
         }
         /* D-137, controllo 3: la base non torna indietro rispetto al
          * branch base (una base puo' solo avanzare, salvo un revert voluto,
-         * che si fa con i comandi). Un processo, solo se le basi
-         * differiscono. */
+         * che si fa con i comandi). Con il segno di update --to (D-160) e'
+         * tornata indietro apposta: un avviso, errore con --strict. Un
+         * processo, solo se le basi differiscono. */
         if ((be != NULL) && be->valid && (strcmp(be->base, e->base) != 0) &&
             oid_from_hex(&old_base, be->base, strlen(be->base)) &&
             oid_from_hex(&new_base, e->base, strlen(e->base)) &&
             !shared_birth_is_zero(be->base) && !shared_birth_is_zero(e->base) &&
             merge_is_ancestor(&new_base, &old_base)) {
-            msg_error(MSG_ERR_BASE_BACK, label, be->base, e->base);
-            v->rc = GS_EXIT_ERROR;
-            goto exit;
+            if ((e->base_pin[0] != '\0') && (v->strict == 0)) {
+                msg_warning(MSG_VERIFY_PINNED, label, be->base, e->base);
+            } else {
+                msg_error((e->base_pin[0] != '\0') ? MSG_VERIFY_PINNED : MSG_ERR_BASE_BACK,
+                          label, be->base, e->base);
+                v->rc = GS_EXIT_ERROR;
+                goto exit;
+            }
         }
     }
     if (!find_latest(v, e, &tip, &start, &auth)) {

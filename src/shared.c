@@ -275,6 +275,28 @@ eSharedArg_t shared_split_id(const char *s, char uuid[GS_ID_HEX_LEN + 1U],
     return k;
 }
 
+void shared_base_parse(const char *value, char *base, char *pin)
+{
+    static const char word[] = " pinned ";
+    const char *sep = strstr(value, word);
+    const char *to = (sep != NULL) ? (sep + sizeof word - 1U) : "";
+    size_t n = (sep != NULL) ? (size_t)(sep - value) : strlen(value);
+    int ok;
+
+    base[0] = '?';
+    base[1] = '\0';
+    pin[0] = '\0';
+    ok = (sep == NULL)
+             ? ((strcmp(value, "none") == 0) || birth_is_valid(value, n))
+             : (birth_is_valid(value, n) && birth_is_valid(to, strlen(to)) &&
+                (strlen(to) == n) && !shared_birth_is_zero(to));
+    if (ok) {
+        memcpy(base, value, n);
+        base[n] = '\0';
+        memcpy(pin, to, strlen(to) + 1U);
+    }
+}
+
 int shared_birth_is_zero(const char *s)
 {
     for (; *s != '\0'; s++) {
@@ -412,14 +434,7 @@ static void parse_gitshared_rec(Repo_t *r, const char *rec, int with_branches)
             str_reset(&e->path);
             str_add(&e->path, k.value);
         } else if (field_is(&k, "base")) {
-            /* D-137: un oid (anche zero) o "none"; altro non e' valido */
-            if ((strcmp(k.value, "none") == 0) ||
-                birth_is_valid(k.value, strlen(k.value))) {
-                memcpy(e->base, k.value, strlen(k.value) + 1U);
-            } else {
-                e->base[0] = '?';
-                e->base[1] = '\0';
-            }
+            shared_base_parse(k.value, e->base, e->base_pin);
         } else if (field_is(&k, "oldpath")) {
             str_addz(&e->old_paths, k.value); /* D-101 */
         } else if (with_branches && field_is(&k, "branch")) {

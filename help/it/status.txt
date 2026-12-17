@@ -236,6 +236,8 @@ PORCELAIN
                                         in HEAD: committare .gitshared
                                         farebbe annullare a publish la
                                         versione), other
+    pinned <id> <versione>              portato apposta a questa versione
+                                        con 'update --to'
     branches-gone <id>
     announced <id> <repo>               annunciata, non ricevuta
     stranger <id> <repo>                annunciata da chi non e' un peer

@@ -41,6 +41,8 @@
  * "git shared update --ours | --theirs [<path>]" (D-108): conclude l'unione
  * in corso con la versione nostra (stage 2) o con quella ricevuta (stage
  * 3), intera, per binari e testo; poi prosegue come update.
+ *
+ * "git shared update --to <versione> [<path>]" (D-159): cmd_update_to.c.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -525,7 +527,22 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
     tip = si.tip;
 
     /* --- il branch va a T ------------------------------------------------ */
-    if (st == STATE_ALIGNED) {
+    if ((st == STATE_ALIGNED) && (o->as_peer == 0U) && cmd_pin_uncommitted(r, e, b)) {
+        /* update --to non ancora committato: HEAD e' gia' all'ultima, e si
+         * torna a HEAD, base compresa (D-160) */
+        lost = force_discards(r, e, b, o);
+        if (!apply(r, e, b, &si, (int)o->force)) {
+            *rc = GS_EXIT_ERROR;
+        } else if ((cmd_base_restore(r, e, b) != GS_OK) ||
+                   (cmd_stage(r, ".gitshared") != GS_OK)) {
+            msg_error(MSG_ERR_WRITE_GITSHARED);
+            *rc = GS_EXIT_ERROR;
+        } else {
+            print_discarded(label, lost);
+            cur = si.t;
+            later = MSG_UPD_UP_TO_DATE;
+        }
+    } else if (st == STATE_ALIGNED) {
         cur = si.t;
         if (was_merged) {
             add_once(&touched->same, label);
@@ -534,6 +551,11 @@ static int update_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
             /* con versioni dei peer: si unisce sotto */
             later = MSG_UPD_UP_TO_DATE;
         }
+    } else if ((st == STATE_TO_APPLY) && (o->as_peer != 0U) &&
+               (e->base_pin[0] != '\0')) {
+        /* tornato indietro apposta (D-160): lo decide chi ci lavora */
+        printf(msg(MSG_UPD_PEER_PINNED), label);
+        putchar('\n');
     } else if (st == STATE_TO_APPLY) {
         lost = force_discards(r, e, b, o);
         if ((o->as_peer != 0U) && cmd_has_local_changes(r, e, b)) {
@@ -839,7 +861,7 @@ static int write_bases(const Repo_t *r, GitBatch_t *b, const unsigned char *sel,
  * chi rinuncia ripristinando i file in staging non lasci la base avanzata
  * (B-59). Il messaggio dice come confermare e come rinunciare.
  */
-static void commit_failed(const Repo_t *r, const Str_t *applied, int based)
+void cmd_commit_failed(const Repo_t *r, const Str_t *applied, int based)
 {
     Str_t files = STR_INIT;
     const char *p;
@@ -902,7 +924,7 @@ int cmd_update_run(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
         if (cmd_commit(r, o->message, &paths) == GS_OK) {
             committed = 1;
         } else {
-            commit_failed(r, &touched.applied, based);
+            cmd_commit_failed(r, &touched.applied, based);
             rc = GS_EXIT_ERROR;
         }
     }
@@ -1394,7 +1416,7 @@ int cmd_update(int argc, char **argv)
 
     first = cmd_parse(argc, argv,
                       CMD_OPT_COMMIT | CMD_OPT_FORCE | CMD_OPT_ABORT | CMD_OPT_SCAN |
-                          CMD_OPT_CHOOSE | CMD_OPT_PEERS,
+                          CMD_OPT_CHOOSE | CMD_OPT_PEERS | CMD_OPT_TO,
                       MSG_USAGE_UPDATE, &o);
     if (first < 0) {
         goto exit;
@@ -1420,6 +1442,17 @@ int cmd_update(int argc, char **argv)
     }
     if ((npos > maxpos) || ((o.as_peer != 0U) && (path != NULL))) {
         msg_error(MSG_ERR_TOO_MANY_ARGS);
+        fputs(msg(MSG_USAGE_UPDATE), stderr);
+        goto exit;
+    }
+    if ((o.to != NULL) && ((o.ours != 0U) || (o.theirs != 0U) || (o.abort != 0U) ||
+                           (o.peers != 0U) || (o.as_peer != 0U))) {
+        msg_error(MSG_ERR_TO_OPTS);
+        fputs(msg(MSG_USAGE_UPDATE), stderr);
+        goto exit;
+    }
+    if ((o.to != NULL) && (strcmp(o.to, "-") == 0) && (path != NULL)) {
+        msg_error(MSG_ERR_TOO_MANY_ARGS); /* i file li dice stdin */
         fputs(msg(MSG_USAGE_UPDATE), stderr);
         goto exit;
     }
@@ -1456,6 +1489,10 @@ int cmd_update(int argc, char **argv)
 
     if (o.as_peer != 0U) {
         rc = peer_run(&repo, &batch, sel, &o, &batch_ok);
+        goto exit;
+    }
+    if (o.to != NULL) {
+        rc = cmd_update_to(&repo, &batch, &o, path);
         goto exit;
     }
     o.named = (path != NULL) ? 1U : 0U;

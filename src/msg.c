@@ -147,6 +147,7 @@ static const char *const msg_en[] = {
     [MSG_USAGE_UPDATE] =
         "usage: git shared update [-f] [--scan] [-c | -m <message>] [<repo>] [<path>]\n"
         "   or: git shared update --peers [--scan] [-m <message>] [<path>]\n"
+        "   or: git shared update --to <version> [-f] [--scan] [-c | -m <message>] [<repo>] [<path>]\n"
         "   or: git shared update (--ours | --theirs) [-c | -m <message>] [<repo>] [<path>]\n"
         "   or: git shared update --abort [<repo>] [<path>]\n"
         "\n"
@@ -164,7 +165,10 @@ static const char *const msg_en[] = {
         "    -m <message>      commit right away with <message>\n"
         "    --ours            finish the merge keeping your version\n"
         "    --theirs          finish the merge taking the other version\n"
-        "    --abort           give up the merge in progress\n",
+        "    --abort           give up the merge in progress\n"
+        "    --to <version>    go to that version, also an older one; with '-'\n"
+        "                      read '<version> <path>' lines from stdin and apply\n"
+        "                      them all or none\n",
     [MSG_USAGE_STATUS] =
         "usage: git shared status [--peers] [--remote | --no-receive]\n"
         "                         [--porcelain] [-z] [--vectors]\n"
@@ -393,6 +397,14 @@ static const char *const msg_en[] = {
     [MSG_ERR_PEERS_OPTS] =
         "--peers cannot be used with -f or with a repository: it starts "
         "from this one",
+    [MSG_ERR_TO_OPTS] =
+        "--to cannot be used with --peers, --ours, --theirs or --abort",
+    [MSG_ERR_TO_LINE] = "'%s' is not a '<version> <path>' line",
+    [MSG_ERR_TO_TWICE] = "%s: named more than once",
+    [MSG_ERR_TO_UNPUBLISHED] =
+        "%s: the last commit has changes that are not published: run "
+        "'git shared publish' first, or use -f to leave them behind",
+    [MSG_ERR_TO_NONE] = "no file was changed",
     [MSG_ERR_CHDIR] = "cannot enter '%s'",
     [MSG_ERR_NO_REMOTE] = "no remote named '%s' in this repository",
     [MSG_ERR_REMOTE_FETCH] =
@@ -692,6 +704,9 @@ static const char *const msg_en[] = {
     [MSG_UPD_PEER_MERGING] =
         "%s: skipped, merge in progress: finish it there",
     [MSG_UPD_PEER_SUSPENDED] = "%s: skipped, suspended on this branch",
+    [MSG_UPD_PEER_PINNED] =
+        "%s: skipped, kept at an older version there with "
+        "'git shared update --to'",
     [MSG_UPD_PEER_FAILED] = "cannot run 'git shared update' there",
     [MSG_UPD_PEER_WRITE_FAILED] =
         "%s: cannot apply the new version: run 'git shared update' there",
@@ -699,6 +714,12 @@ static const char *const msg_en[] = {
         "%s: new version applied, the commit failed: commit it there "
         "together with .gitshared",
     [MSG_UPD_PEERS_NONE] = "No local peers to update.",
+    [MSG_TO_APPLIED] = "%s: now at version %s. Commit it to confirm.",
+    [MSG_TO_COMMITTED] = "%s: now at version %s, committed.",
+    [MSG_TO_ALREADY] = "%s: already at version %s",
+    [MSG_TO_LATEST] =
+        "%s: the latest version is %s: 'git shared update' goes back to it",
+    [MSG_TO_COMMIT_MSG] = "Move %s to version %s",
 
     [MSG_STATUS_NONE] = "No shared files in this repository.",
     [MSG_STATUS_FIELD_PATH] = "path",
@@ -814,6 +835,9 @@ static const char *const msg_en[] = {
         ".gitshared with %s if the file has its changes; if you gave up "
         "the update, restore only .gitshared: "
         "'git restore -s HEAD -SW -- .gitshared'",
+    [MSG_STATUS_PINNED] =
+        "kept at version %s with 'git shared update --to': "
+        "'git shared update' goes back to the latest",
     [MSG_STATUS_BASE_RESTORED] =
         "version %s is the base in .gitshared, not committed, and %s is "
         "back as in HEAD: committing .gitshared would make 'publish' undo "
@@ -1033,6 +1057,9 @@ static const char *const msg_en[] = {
     [MSG_VERIFY_AHEAD] =
         "%s: ok, built on the latest version; %s does not have it yet: "
         "run 'git shared push'",
+    [MSG_VERIFY_PINNED] =
+        "%s: taken back on purpose from version %s to %s, with "
+        "'git shared update --to'",
     [MSG_VERIFY_TO_APPLY] =
         "%s: not changed here, but %s has a newer version: "
         "run 'git shared pull'",

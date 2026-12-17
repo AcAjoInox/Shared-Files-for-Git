@@ -229,6 +229,8 @@ PORCELAIN
                                         HEAD: committing .gitshared would
                                         make publish undo the version),
                                         other
+    pinned <id> <version>               taken to this version on purpose,
+                                        with 'update --to'
     branches-gone <id>
     announced <id> <repo>               announced, not received
     stranger <id> <repo>                announced by a non-peer

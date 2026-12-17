@@ -52,6 +52,11 @@ typedef struct {
                                      * versione, zero = la prima, "none" =
                                      * nessuna; "" se assente; "?" se non
                                      * valida */
+    char base_pin[GS_OID_HEX_MAX + 1U]; /* "<base> pinned <T>" (D-160): il
+                                         * file e' stato portato apposta a
+                                         * una versione vecchia (update
+                                         * --to) quando l'ultima era T; ""
+                                         * se no */
     char birth_seen[GS_OID_HEX_MAX + 1U]; /* .git/config shared.<id>.birth:
                                            * la nascita della catena locale,
                                            * ricordata la prima volta che
@@ -190,6 +195,14 @@ typedef enum {
  * dentro s (zero compreso: lo rifiuta chi chiama). */
 eSharedArg_t shared_split_id(const char *s, char uuid[GS_ID_HEX_LEN + 1U],
                              const char **birth);
+
+/*
+ * Il valore di base in .gitshared (D-137, D-160): un oid, anche zero,
+ * "none", oppure "<oid> pinned <oid>". In base "?" se non e' valido; in
+ * pin la seconda versione, "" se non c'e'. Almeno GS_OID_HEX_MAX + 1 byte
+ * ciascuno.
+ */
+void shared_base_parse(const char *value, char *base, char *pin);
 
 /* 1 se s e' la nascita zero (solo cifre 0) o vuota. */
 int shared_birth_is_zero(const char *s);

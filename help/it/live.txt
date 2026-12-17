@@ -80,7 +80,7 @@ USCITA
             Una riga del registro della repository k, con la sua ora:
             lock, renew, queue <posto>, withdraw, pass <repository>,
             unlock, publish <versione>, update <versione> <modo> (ff,
-            merge, conflict, ours, theirs), link, unlink. L'attore e'
+            merge, conflict, ours, theirs, to), link, unlink. L'attore e'
             GIT_SHARED_ACTOR del comando, "-" se non c'era.
 
     Dopo quello che c'era all'avvio viene "# ready"; da li' in poi,

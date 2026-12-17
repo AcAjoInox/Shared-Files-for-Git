@@ -79,7 +79,10 @@ OPZIONI
         e nascita di ogni file in .gitshared devono essere gli stessi di
         li'. Una nascita che li' era zero puo' diventare quella vera: e'
         il commit della nascita. Senza --base non si controlla; la catena
-        deve comunque avere la nascita scritta in .gitshared.
+        deve comunque avere la nascita scritta in .gitshared. Nemmeno la
+        base di un file puo' tornare indietro: un errore, o un avviso se
+        e' tornata indietro apposta con 'git shared update --to' (un
+        errore con --strict).
 
     Un commit che modifica un file shared riceve un avviso (un errore
     con --strict): la modifica andra' all'autorita' con il prossimo

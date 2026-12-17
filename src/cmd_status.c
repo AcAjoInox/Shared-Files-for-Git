@@ -764,6 +764,7 @@ static void print_uncommitted_base(const Repo_t *r, const SharedEntry_t *e,
     const char *args[] = { "-C", str_cstr(&r->top), "hash-object", "--",
                            str_cstr(&e->path), NULL };
     char hb[GS_OID_HEX_MAX + 1U];
+    char hpin[GS_OID_HEX_MAX + 1U];
     char ver[8];
     const char *kind = "other";
     Str_t name = STR_INIT;
@@ -780,8 +781,9 @@ static void print_uncommitted_base(const Repo_t *r, const SharedEntry_t *e,
         !oid_from_hex(&want, e->base, strlen(e->base))) {
         return; /* none, zero, assente o non valida: lo dicono altri */
     }
-    state_head_base(r, e, b, hb);
-    if (strcmp(hb, e->base) == 0) {
+    state_head_base(r, e, b, hb, hpin);
+    if ((strcmp(hb, e->base) == 0) &&
+        ((hpin[0] == '\0') == (e->base_pin[0] == '\0'))) {
         return;
     }
     str_addf(&name, "%s:content", e->base);
@@ -821,6 +823,25 @@ static void print_uncommitted_base(const Repo_t *r, const SharedEntry_t *e,
 exit:
     str_free(&out);
     str_free(&name);
+}
+
+/* Il file e' stato portato apposta alla versione scritta in base (update
+ * --to, D-160): perche' non e' all'ultima, e come tornarci. */
+static void print_pinned(const SharedEntry_t *e, GitBatch_t *b)
+{
+    char ver[OID_HEX_SIZE];
+    Oid_t v;
+
+    if (s_porc != 0) {
+        cmd_porc(s_eol, "pinned", e->id, "%s", e->base);
+    } else if (oid_from_hex(&v, e->base, strlen(e->base))) {
+        cmd_short_name(b, &v, ver);
+        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+        printf(msg(MSG_STATUS_PINNED), ver);
+        putchar('\n');
+    } else {
+        /* non succede: con il segno la base e' un oid */
+    }
 }
 
 /*
@@ -1501,6 +1522,11 @@ int cmd_status(int argc, char **argv)
                 print_unlinked(&repo, e, &origin);
             } else {
                 /* niente da spiegare */
+            }
+            /* Tornato apposta a una versione precedente (D-160). */
+            if ((e->base_pin[0] != '\0') &&
+                ((st == STATE_TO_APPLY) || (st == STATE_DIVERGED))) {
+                print_pinned(e, &batch);
             }
             /* Base nuova in .gitshared, non committata (B-59). */
             print_uncommitted_base(&repo, e, &batch, st);

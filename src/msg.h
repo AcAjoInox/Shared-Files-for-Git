@@ -127,6 +127,11 @@ typedef enum {
     MSG_ERR_ABORT_OPTS,
     MSG_ERR_CHOOSE_OPTS,
     MSG_ERR_PEERS_OPTS,
+    MSG_ERR_TO_OPTS,
+    MSG_ERR_TO_LINE,          /* riga di stdin */
+    MSG_ERR_TO_TWICE,         /* file */
+    MSG_ERR_TO_UNPUBLISHED,   /* file */
+    MSG_ERR_TO_NONE,
     MSG_ERR_CHDIR,           /* cartella */
     MSG_ERR_NO_REMOTE,       /* remote */
     MSG_ERR_REMOTE_FETCH,    /* id, url */
@@ -284,10 +289,16 @@ typedef enum {
     MSG_UPD_PEER_TO_MERGE,   /* file */
     MSG_UPD_PEER_MERGING,    /* file */
     MSG_UPD_PEER_SUSPENDED,  /* file */
+    MSG_UPD_PEER_PINNED,     /* file (D-160) */
     MSG_UPD_PEER_FAILED,     /* update --peers, nel padre */
     MSG_UPD_PEER_WRITE_FAILED,  /* file (D-116) */
     MSG_UPD_PEER_COMMIT_FAILED, /* file (D-116) */
     MSG_UPD_PEERS_NONE,
+    MSG_TO_APPLIED,          /* file, versione (D-159) */
+    MSG_TO_COMMITTED,        /* file, versione */
+    MSG_TO_ALREADY,          /* file, versione */
+    MSG_TO_LATEST,           /* file, ultima versione */
+    MSG_TO_COMMIT_MSG,       /* file, versione */
 
     MSG_STATUS_NONE,
     MSG_STATUS_FIELD_PATH,
@@ -324,6 +335,7 @@ typedef enum {
     MSG_STATUS_LINK_PEER,
     MSG_STATUS_BASE_UNCOMMITTED, /* versione, path (B-59) */
     MSG_STATUS_BASE_RESTORED, /* versione, path (B-59) */
+    MSG_STATUS_PINNED,       /* versione (D-160) */
     MSG_STATUS_CREATOR_UNREACHABLE, /* ruolo, url */
     MSG_STATUS_HEIR_FOUND,   /* url, posizione, autorita', path (D-114) */
     MSG_STATUS_HEIR_OTHER,   /* url, autorita', autorita', path */
@@ -450,6 +462,7 @@ typedef enum {
     MSG_VERIFY_ALIGNED,      /* file */
     MSG_VERIFY_TO_PUBLISH,   /* file */
     MSG_VERIFY_AHEAD,        /* file, url */
+    MSG_VERIFY_PINNED,       /* path, base prima, base dopo (D-160) */
     MSG_VERIFY_TO_APPLY,     /* file, url */
     MSG_VERIFY_DIVERGED,     /* file, url */
     MSG_VERIFY_MISSING,      /* file */

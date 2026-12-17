@@ -33,11 +33,6 @@
 #include "shared.h"
 #include "vector.h"
 
-/* Nome breve di una versione: le cifre da cui si parte, come git. */
-#define ABBREV_MIN 7U
-/* Il nome piu' corto che git accetta per un oggetto. */
-#define NAME_MIN   4U
-
 /* Una delle due versioni. */
 typedef struct {
     Oid_t v;
@@ -60,37 +55,6 @@ typedef struct {
     int eol;
 } CmpCtx_t;
 
-/* Il nome piu' corto che in questa repo indica solo v. Domande al cat-file
- * gia' aperto. Se non si trova, il nome intero. */
-static void short_name(GitBatch_t *b, const Oid_t *v, char out[OID_HEX_SIZE])
-{
-    char hex[OID_HEX_SIZE];
-    Oid_t got;
-    size_t len;
-    size_t n;
-    int done = 0;
-
-    oid_to_hex(v, hex);
-    len = strlen(hex);
-    for (n = ABBREV_MIN; (done == 0) && (n < len); n++) {
-        eGitObj_t t;
-
-        (void)memcpy(out, hex, n);
-        out[n] = '\0';
-        t = git_batch_query(b, out, &got);
-        if (t == GIT_OBJ_ERROR) {
-            n = len; /* dialogo interrotto: il nome intero */
-        } else if ((t != GIT_OBJ_MISSING) && oid_eq(&got, v)) {
-            done = 1;
-        } else {
-            /* ambiguo: una cifra in piu' */
-        }
-    }
-    if (done == 0) {
-        (void)strcpy(out, hex);
-    }
-}
-
 /* La base di questo branch, cercata una volta sola. E' l'unica lettura
  * della catena del comando, la stessa di log: serve per la parola "base" e
  * per il segno "this branch"; il confronto usa solo i due vettori. */
@@ -104,46 +68,14 @@ static void read_base(CmpCtx_t *c)
     }
 }
 
-/* Versione nominata dall'utente: una parola, o un nome di sole cifre
- * esadecimali come lo mostra log. 0 con l'errore stampato. */
+/* Versione nominata dall'utente (cmd_version_named); la base si cerca solo
+ * se serve. 0 con l'errore stampato. */
 static int resolve(CmpCtx_t *c, const char *name, Oid_t *out)
 {
-    Str_t q = STR_INIT;
-    size_t len = strlen(name);
-    int ok = 0;
-
-    out->len = 0U;
-    if (strcmp(name, "latest") == 0) {
-        *out = c->tip;
-        ok = 1;
-    } else if (strcmp(name, "authority") == 0) {
-        if (c->auth_tip.len > 0U) {
-            *out = c->auth_tip;
-            ok = 1;
-        } else {
-            msg_error(MSG_ERR_COMPARE_NO_AUTHORITY, c->file);
-        }
-    } else if (strcmp(name, "base") == 0) {
+    if (strcmp(name, "base") == 0) {
         read_base(c);
-        if (c->base.len > 0U) {
-            *out = c->base;
-            ok = 1;
-        } else {
-            msg_error(MSG_ERR_COMPARE_NO_BASE, c->file);
-        }
-    } else if ((len >= NAME_MIN) && (len <= GS_OID_HEX_MAX) &&
-               (strspn(name, "0123456789abcdefABCDEF") == len)) {
-        str_addf(&q, "%s^{commit}", name);
-        if (git_batch_query(c->b, str_cstr(&q), out) == GIT_OBJ_COMMIT) {
-            ok = 1;
-        } else {
-            msg_error(MSG_ERR_COMPARE_NOT_VERSION, name, c->file);
-        }
-    } else {
-        msg_error(MSG_ERR_COMPARE_NOT_VERSION, name, c->file);
     }
-    str_free(&q);
-    return ok;
+    return cmd_version_named(c->b, c->file, name, &c->tip, &c->auth_tip, &c->base, out);
 }
 
 /*
@@ -167,7 +99,7 @@ static int load(const CmpCtx_t *c, const char *name, const Vec_t *tipv, Side_t *
             ((tipv->n == 0U) || !oid_eq(&s->vec.v[0].axis, &tipv->v[0].axis))) {
             msg_error(MSG_ERR_COMPARE_NOT_VERSION, name, c->file);
         } else {
-            short_name(c->b, &s->v, s->abbrev);
+            cmd_short_name(c->b, &s->v, s->abbrev);
             ok = 1;
         }
     }
@@ -255,7 +187,7 @@ static void print_only(const CmpCtx_t *c, const Side_t *s, const Vec_t *more,
             cmd_porc(c->eol, "axis", hex, "%s %lu %s", axis, more->v[i].n,
                      str_cstr(&author));
         } else {
-            short_name(c->b, &more->v[i].axis, axis);
+            cmd_short_name(c->b, &more->v[i].axis, axis);
             if (author.len > 0U) {
                 printf("      %lu  %s (%s)\n", more->v[i].n, str_cstr(&author), axis);
             } else {

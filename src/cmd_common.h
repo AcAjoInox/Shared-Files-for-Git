@@ -27,10 +27,12 @@
 #define CMD_OPT_ONE_WAY 0x400U /* --one-way (prune, D-118) */
 #define CMD_OPT_FROM_COPY 0x800U /* --from-copy (link, S-04, D-130) */
 #define CMD_OPT_SIGN   0x1000U /* --sign (push, D-133) */
+#define CMD_OPT_TO     0x2000U /* --to <versione> (update, D-159) */
 
 typedef struct {
     const char *message; /* -m; NULL = messaggio standard */
     const char *peer_ids; /* --as-peer: ID separati da virgole (D-115) */
+    const char *to;       /* --to: la versione, "-" = coppie da stdin (D-159) */
     unsigned commit : 1U;
     unsigned force : 1U;
     unsigned dry_run : 1U;
@@ -143,6 +145,15 @@ eGsErr_t cmd_write_file(const Repo_t *r, const char *path, const Oid_t *blob);
 /* 1 se il working tree del file e' diverso dall'index. */
 int cmd_worktree_differs(const Repo_t *r, const char *path);
 
+/* 1 se nel .gitshared del working tree c'e' il segno di update --to
+ * (D-160) e in HEAD no, o un altro: il file e' stato portato a quella
+ * versione e non ancora committato. Nessun processo senza il segno. */
+int cmd_pin_uncommitted(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b);
+
+/* Riscrive in .gitshared la base che c'e' in HEAD, segno compreso. Lo
+ * staging resta al chiamante. */
+eGsErr_t cmd_base_restore(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b);
+
 /*
  * 1 se il file ha modifiche dell'utente non committate (REQ-F-010): il
  * working tree e' diverso dall'index, oppure l'index e' diverso da HEAD e
@@ -250,6 +261,20 @@ int cmd_ratify_pending(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
  */
 int cmd_update_run(Repo_t *r, GitBatch_t *b, const unsigned char *sel,
                    CmdOpts_t *o, int rc, int *batch_ok);
+
+/*
+ * Dopo un commit dedicato fallito (B-62): con based != 0 mette in staging
+ * .gitshared, poi l'errore con i comandi per confermare o rinunciare.
+ * applied: i path, separati da '\0'.
+ */
+void cmd_commit_failed(const Repo_t *r, const Str_t *applied, int based);
+
+/*
+ * update --to (D-159, cmd_update_to.c): porta path (NULL = l'unico file
+ * collegato) alla versione o->to, o con "-" le coppie lette da stdin, tutte
+ * o nessuna. Ritorna il codice di uscita.
+ */
+int cmd_update_to(Repo_t *r, GitBatch_t *b, const CmdOpts_t *o, const char *path);
 
 /*
  * Cambi di autorita' da decidere (D-111, REQ-F-030) ricevuti in rv. warn
@@ -386,6 +411,20 @@ const char *cmd_local_date(unsigned long at, char *buf, size_t size);
  */
 SharedEntry_t *cmd_find_file(Repo_t *r, const char *arg);
 const SharedEntry_t *cmd_pick_file(Repo_t *r, const char *arg, const char *cmd);
+
+/* Il nome piu' corto che in questa repo indica solo v. Domande al cat-file
+ * gia' aperto. Se non si trova, il nome intero. */
+void cmd_short_name(GitBatch_t *b, const Oid_t *v, char out[OID_HEX_SIZE]);
+
+/*
+ * Versione nominata dall'utente (compare, update --to): latest, authority,
+ * base (le tre che il chiamante conosce; len 0 = non c'e'), o un nome di
+ * sole cifre esadecimali come lo mostra log. Non dice se la versione e'
+ * della catena. file: il file, per i messaggi. 0 con l'errore stampato.
+ */
+int cmd_version_named(GitBatch_t *b, const char *file, const char *name,
+                      const Oid_t *tip, const Oid_t *auth_tip,
+                      const Oid_t *base, Oid_t *out);
 
 /*
  * Base del branch (state_base, D-137): in *base la versione da cui parte il

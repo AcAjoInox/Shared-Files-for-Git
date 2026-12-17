@@ -36,6 +36,7 @@ int cmd_parse(int argc, char **argv, unsigned allowed, eMsgId_t usage,
 
     o->message = NULL;
     o->peer_ids = NULL;
+    o->to = NULL;
     o->commit = 0U;
     o->force = 0U;
     o->dry_run = 0U;
@@ -100,6 +101,14 @@ int cmd_parse(int argc, char **argv, unsigned allowed, eMsgId_t usage,
             i++;
             o->peer_ids = argv[i];
             o->as_peer = 1U;
+        } else if (((allowed & CMD_OPT_TO) != 0U) &&
+                   (strcmp(argv[i], "--to") == 0)) {
+            if ((i + 1) >= argc) {
+                msg_error(MSG_ERR_OPT_VALUE, argv[i]);
+                goto exit;
+            }
+            i++;
+            o->to = argv[i];
         } else if (((allowed & CMD_OPT_MERGE) != 0U) &&
                    (strcmp(argv[i], "--merge") == 0)) {
             o->merge = 1U;
@@ -916,6 +925,35 @@ eGsErr_t cmd_write_file(const Repo_t *r, const char *path, const Oid_t *blob)
     return err;
 }
 
+int cmd_pin_uncommitted(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b)
+{
+    char base[GS_OID_HEX_MAX + 1U];
+    char pin[GS_OID_HEX_MAX + 1U];
+
+    if (e->base_pin[0] == '\0') {
+        return 0; /* il caso comune: nessun processo */
+    }
+    state_head_base(r, e, b, base, pin);
+    return (strcmp(base, e->base) != 0) || (strcmp(pin, e->base_pin) != 0);
+}
+
+eGsErr_t cmd_base_restore(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b)
+{
+    char base[GS_OID_HEX_MAX + 1U];
+    char pin[GS_OID_HEX_MAX + 1U];
+    Str_t value = STR_INIT;
+    eGsErr_t err;
+
+    state_head_base(r, e, b, base, pin);
+    str_add(&value, base);
+    if (pin[0] != '\0') {
+        str_addf(&value, " pinned %s", pin);
+    }
+    err = cmd_gitshared_set(r, str_cstr(&e->name), "base", str_cstr(&value));
+    str_free(&value);
+    return err;
+}
+
 int cmd_worktree_differs(const Repo_t *r, const char *path)
 {
     /* "git diff" senza revisioni confronta l'index con il working tree,
@@ -970,6 +1008,16 @@ int cmd_has_local_changes(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b
     if ((git_batch_blob(b, str_cstr(&name), &h) != 0) && oid_eq(&i, &h)) {
         local = 0;
         goto exit;
+    }
+    /* La versione messa da update --to e non ancora committata (D-160): la
+     * base scritta nel working tree e' la sua, e quella di HEAD no. */
+    if (cmd_pin_uncommitted(r, e, b)) {
+        str_reset(&name);
+        str_addf(&name, "%s:content", e->base);
+        if ((git_batch_blob(b, str_cstr(&name), &tip) != 0) && oid_eq(&tip, &i)) {
+            local = 0;
+            goto exit;
+        }
     }
     /* 4. Index uguale a una versione della catena piu' recente della base:
      * e' un update applicato e non committato, non lavoro dell'utente
@@ -1756,6 +1804,78 @@ const char *cmd_local_date(unsigned long at, char *buf, size_t size)
 }
 
 /* ---- il file e la base di un comando che guarda la catena (log, compare) */
+
+/* Nome breve di una versione: le cifre da cui si parte, come git. */
+#define ABBREV_MIN 7U
+/* Il nome piu' corto che git accetta per un oggetto. */
+#define NAME_MIN   4U
+
+void cmd_short_name(GitBatch_t *b, const Oid_t *v, char out[OID_HEX_SIZE])
+{
+    char hex[OID_HEX_SIZE];
+    Oid_t got;
+    size_t len;
+    size_t n;
+    int done = 0;
+
+    oid_to_hex(v, hex);
+    len = strlen(hex);
+    for (n = ABBREV_MIN; (done == 0) && (n < len); n++) {
+        eGitObj_t t;
+
+        (void)memcpy(out, hex, n);
+        out[n] = '\0';
+        t = git_batch_query(b, out, &got);
+        if (t == GIT_OBJ_ERROR) {
+            n = len; /* dialogo interrotto: il nome intero */
+        } else if ((t != GIT_OBJ_MISSING) && oid_eq(&got, v)) {
+            done = 1;
+        } else {
+            /* ambiguo: una cifra in piu' */
+        }
+    }
+    if (done == 0) {
+        (void)strcpy(out, hex);
+    }
+}
+
+int cmd_version_named(GitBatch_t *b, const char *file, const char *name,
+                      const Oid_t *tip, const Oid_t *auth_tip,
+                      const Oid_t *base, Oid_t *out)
+{
+    Str_t q = STR_INIT;
+    size_t len = strlen(name);
+    eMsgId_t id = MSG_COUNT; /* l'errore */
+
+    out->len = 0U;
+    if (strcmp(name, "latest") == 0) {
+        *out = *tip;
+    } else if (strcmp(name, "authority") == 0) {
+        *out = *auth_tip;
+        id = (auth_tip->len > 0U) ? MSG_COUNT : MSG_ERR_COMPARE_NO_AUTHORITY;
+    } else if (strcmp(name, "base") == 0) {
+        *out = *base;
+        id = (base->len > 0U) ? MSG_COUNT : MSG_ERR_COMPARE_NO_BASE;
+    } else {
+        id = MSG_ERR_COMPARE_NOT_VERSION;
+        if ((len >= NAME_MIN) && (len <= GS_OID_HEX_MAX) &&
+            (strspn(name, "0123456789abcdefABCDEF") == len)) {
+            str_addf(&q, "%s^{commit}", name);
+            if (git_batch_query(b, str_cstr(&q), out) == GIT_OBJ_COMMIT) {
+                id = MSG_COUNT;
+            }
+        }
+    }
+    if (id == MSG_ERR_COMPARE_NOT_VERSION) {
+        msg_error(id, name, file);
+    } else if (id != MSG_COUNT) {
+        msg_error(id, file);
+    } else {
+        /* trovata */
+    }
+    str_free(&q);
+    return id == MSG_COUNT;
+}
 
 SharedEntry_t *cmd_find_file(Repo_t *r, const char *arg)
 {

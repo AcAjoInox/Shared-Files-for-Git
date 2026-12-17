@@ -66,6 +66,8 @@ eGsErr_t state_derive(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
  * l'indice della base, *found = 0 se non c'e' (base "none" e nessuna
  * versione propria o uguale a h). h: il blob del file in HEAD (regola 4),
  * len 0 per non usarla. *problem != BASE_OK: la base scritta non vale.
+ * Con "pinned <T>" (D-160) le versioni pubblicate da qui fino a T non
+ * spostano la base in avanti: il file e' tornato indietro apposta.
  */
 eGsErr_t state_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
                     const char *tip_hex, const Oid_t *h, OidList_t *blobs,
@@ -84,12 +86,13 @@ int state_base_with_file(const Repo_t *r, const SharedEntry_t *e,
 
 /*
  * La base scritta nel .gitshared di HEAD (D-137), in out (almeno
- * GS_OID_HEX_MAX + 1 byte): "" se assente, "?" se non valida. Nessun
+ * GS_OID_HEX_MAX + 1 byte): "" se assente, "?" se non valida. In pin (la
+ * stessa misura) il segno di update --to (D-160), "" se non c'e'. Nessun
  * processo se il .gitshared del working tree e' quello di HEAD (B-61),
  * altrimenti uno.
  */
 void state_head_base(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
-                     char *out);
+                     char *out, char *pin);
 
 /*
  * Base nella storia del file (path e old_paths, che puo' essere NULL) tra

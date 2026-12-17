@@ -122,7 +122,9 @@ static void hook_warn(void)
             }
             if (is_live(&repo, e) && (state_derive(&repo, e, &batch, &st, NULL) == GS_OK) &&
                 (st != STATE_ALIGNED) && state_is_derived(st)) {
-                if (st == STATE_TO_COMMIT) {
+                if ((st == STATE_TO_APPLY) && (e->base_pin[0] != '\0')) {
+                    /* tornato indietro apposta (D-160): niente da dire */
+                } else if (st == STATE_TO_COMMIT) {
                     msg_warning(MSG_UPD_TO_COMMIT, str_cstr(&e->path));
                 } else {
                     command = msg((st == STATE_TO_PUBLISH) ? MSG_WORD_PUBLISH
