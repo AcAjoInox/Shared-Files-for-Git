@@ -7,7 +7,7 @@ SINTASSI
     git shared ls [--porcelain] [-z] [--] <url>
 
 DESCRIZIONE
-    Remoto (beta). Mostra i file che un repository remoto condivide, per
+    Mostra i file che un repository remoto condivide, per
     sapere che cosa si puo' collegare da li': per ognuno il nome, l'ID
     firmato, il creatore e l'autorita'. <url> puo' essere anche il nome
     di un remote di questo repository, o un path relativo alla cartella

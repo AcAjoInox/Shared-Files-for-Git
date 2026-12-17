@@ -55,7 +55,7 @@ DESCRIZIONE
     repo, 'git shared update --peers', che la porta qui, oppure
     'git shared prune --one-way', che ferma i suoi avvisi.
 
-    Per un file condiviso attraverso un remoto (beta) una riga
+    Per un file condiviso attraverso un remoto una riga
     "creator" mostra il repository da cui arrivano le versioni e, tra
     parentesi, com'e' l'ultima versione di qui rispetto all'ultima vista
     li', e quando e' stata vista ("same version, seen 2026-11-24

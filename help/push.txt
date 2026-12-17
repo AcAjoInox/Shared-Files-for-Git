@@ -7,7 +7,7 @@ SYNOPSIS
     git shared push [--sign] [<remote>] [--] [<path>]
 
 DESCRIPTION
-    For a file shared through a remote (beta), sends the versions
+    For a file shared through a remote, sends the versions
     already published here to its creator, the remote repository where
     the official versions are. Only the version chain is pushed, never
     the project. Like 'git push' after 'git commit': publish creates the
@@ -48,7 +48,7 @@ DESCRIPTION
     remote out. If the authority does not answer and your remote is an
     heir, push says how to take over.
 
-    Signatures (git shared signers --help). 'git shared push --sign
+    Signatures, in beta (git shared signers --help). 'git shared push --sign
     <remote> <path>', the first time and only then, makes the file a
     signed one: your SSH key (git config user.signingKey) is written in
     the birth as its first signer, and from then on every version is

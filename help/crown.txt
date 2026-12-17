@@ -10,7 +10,9 @@ SYNOPSIS
     git shared crown --reject [<url>] <path>
 
 DESCRIPTION
-    A file shared through a remote (beta) has a creator: the remote of
+    Beta: crown, sovereigns and heirs may still change.
+
+    A file shared through a remote has a creator: the remote of
     its first 'git shared push <remote>'. The creator never changes: it
     is where the file comes from, and no command can change it. The
     authority of the file is the remote its official versions come from

@@ -9,7 +9,7 @@ Un header comune, un file di configurazione, uno script: spesso servono a più p
 
 Il file resta un file normale: chi usa la repo senza l'estensione installata lo vede, lo compila e lo usa come sempre.
 
-> **Stato:** prima versione, sharing tra repository sulla **stessa macchina**. L'uso tra repository remote (GitHub, GitLab) è in **beta**: vedi [Repository remote](#repository-remote-beta).
+> **Stato:** prima versione, sharing tra repository sulla **stessa macchina** e attraverso **repository remote**: vedi [Repository remote](#repository-remote). Sovrani, eredi e firme sono in **beta**.
 
 ## Installazione
 
@@ -143,8 +143,8 @@ Da sapere sul file `.gitshared`:
 |---|---|
 | `git shared set <file>` | Dichiara shared un file della repo |
 | `git shared link <file-in-altra-repo> [<dest>]` | Collega un file shared di un'altra repo; una copia che esiste già resta com'è e `update` la allinea |
-| `git shared link <url> [<nome> [<dest>]]` | Remoto (beta): collega per nome un file che `<url>` condivide e di cui è l'autorità; senza `<nome>`, il suo unico file shared. Con l'ID firmato al posto del nome, anche da una copia |
-| `git shared ls <url>` | Remoto (beta): elenca i file shared di una repo remota, con nome, ID firmato, creatore e autorità; `--porcelain` per gli script |
+| `git shared link <url> [<nome> [<dest>]]` | Remoto: collega per nome un file che `<url>` condivide e di cui è l'autorità; senza `<nome>`, il suo unico file shared. Con l'ID firmato al posto del nome, anche da una copia |
+| `git shared ls <url>` | Remoto: elenca i file shared di una repo remota, con nome, ID firmato, creatore e autorità; `--porcelain` per gli script |
 | `git shared signers <file>` | Remoto (beta): le chiavi che firmano un file nato con `push --sign`; `add`, `ratify` e `remove` le cambiano |
 | `git shared unlink <file>` | Smette di condividere il file, che resta come file normale |
 | `git shared mv <file> <dest>` | Rinomina un file shared, solo in questa repo |
@@ -154,10 +154,10 @@ Da sapere sul file `.gitshared`:
 | `git shared publish [<file>]` | Crea una versione nuova e avvisa i peer |
 | `git shared update [<repo>] [<file>]` | Riceve e applica l'ultima versione, anche in un'altra repo (`<repo>`); `--peers` aggiorna e committa anche tutti i peer; `--ours` / `--theirs` tiene una versione, `--abort` rinuncia a un'unione |
 | `git shared wait [--timeout <secondi>] [<file>...]` | Aspetta che un peer annunci una versione nuova, dice quale file e quale peer, ed esce; non riceve nulla, il passo dopo è `update`. Codice di uscita 2 quando il timeout scade |
-| `git shared push [<remote>] [<file>]` | Remoto (beta): invia al creatore le versioni pubblicate; la prima volta `<remote>` diventa il creatore |
-| `git shared pull [<file>]` | Remoto (beta): riceve le versioni del creatore, poi `update` |
+| `git shared push [<remote>] [<file>]` | Remoto: invia al creatore le versioni pubblicate; la prima volta `<remote>` diventa il creatore |
+| `git shared pull [<file>]` | Remoto: riceve le versioni del creatore, poi `update` |
 | `git shared crown [<remote>] <file>` | Remoto (beta): sposta l'autorità del file su un altro remoto (di default il tuo `origin`), il creatore resta; `--restore` torna al creatore, `--accept` / `--reject` decidono un cambio ricevuto |
-| `git shared verify [--strict] [--creator <url>] [--base <rev>] [<file>...]` | Remoto (beta), per la CI: codice 1 se un file shared del commit è stato modificato su una versione vecchia (vedi [Il controllo nella CI](#il-controllo-nella-ci-git-shared-verify)) |
+| `git shared verify [--strict] [--creator <url>] [--base <rev>] [<file>...]` | Remoto, per la CI: codice 1 se un file shared del commit è stato modificato su una versione vecchia (vedi [Il controllo nella CI](#il-controllo-nella-ci-git-shared-verify)) |
 | `git shared branch <file> [-a\|-rm <branch>]` | Sceglie i branch su cui il file è shared; sugli altri è un file normale |
 | `git shared prune [-n] [--one-way]` | Toglie i peer cancellati o che non condividono più il file; con `--one-way`, anche quelli che non elencano questa repo |
 | `git shared relocate [--copy]` | Avvisa i peer che la repo è stata spostata o copiata |
@@ -182,14 +182,14 @@ Ogni comando ha una sua pagina dedicata: `git shared <comando> --help`. Le stess
 
 
 
-## Repository remote (beta)
+## Repository remote
 
 Il file e la sua storia anche in remoto con i classici comandi _push_ e _pull_.
 
 Non c'è un server, è tutto distribuito: git shared usa il trasporto di git e i permessi dell'hosting. Viaggia solo la storia delle versioni del file, mai il progetto.
 
 > [!Note]
-> Su GitHub il flusso principale è stato testato: `push`, `pull` e `status --remote`. Sovrani ed eredi, descritti sotto, sono testati solo tra repository sulla stessa macchina; permessi, credenziali e GitLab non sono ancora provati.
+> Su GitHub il flusso principale è stato testato: `push`, `pull` e `status --remote`. Sovrani, eredi e firme, descritti sotto, sono in **beta**: sovrani ed eredi sono testati solo tra repository sulla stessa macchina; permessi, credenziali e GitLab non sono ancora provati.
 
 ### Il creatore
 
@@ -238,7 +238,7 @@ git shared pull -c
 
 Chi non può scrivere sul creatore è un **lettore**: la sua personale versione resta con lui, in locale e sul suo remote, e git shared non la consegna al creatore. Per proporre una modifica, il lettore può aprire una pull request sulla repository del creatore, come per qualunque altro file di quella repository.
 
-### E se il creatore sparisce?
+### E se il creatore sparisce? (beta)
 
 Il creatore non cambia mai: è l'identità remota immutabile del file. Può capitare però che la repository venga cancellata, o che tu non riesca più a raggiungerla. Non si perde nulla, perché ogni repository che usa il file conserva tutta la storia; si perde solo il punto d'incontro. git shared ti permette di sceglierne uno nuovo: il **sovrano**, mentre il creatore resta immutato. Il remoto da cui arrivano e verso cui vanno le versioni, il creatore o l'ultimo sovrano, rappresenta l'**autorità** del file.
 
@@ -282,7 +282,7 @@ Gli eredi sono un suggerimento, non un obbligo. Chi può scrivere su un qualsias
 
 Attenzione, il creatore può sempre ritornare. `git shared status --remote` lo segnala, e `git shared crown --restore` ti permette di tornare a seguirlo. Un sovrano che era uno dei suoi eredi può anche restituirgli la corona, e tutti i suoi lettori tornano con lui.
 
-### Le firme
+### Le firme (beta)
 
 Un file può nascere **firmato**: da quel momento ogni sua versione è un commit firmato con la chiave SSH di chi la crea, e chi la riceve dal remoto la prende solo se la firma è di una chiave ammessa. È una scelta che si fa una volta, al primo push:
 
@@ -384,7 +384,7 @@ anomalies:
 
 Sotto la tabella elenca indicazioni che potrebbero risultare possibili anomalie: un peer che non elenca l'altro in risposta, un peer che non esiste più o non condivide più il file (`git shared prune`), versioni annunciate e non ricevute, versioni da unire, comandi in attesa di un commit, catene delle versioni mancanti, cambi di autorità da decidere.
 
-Per i file condivisi attraverso un remoto, shared maps remota mostra da dove arrivano le versioni ufficiali, come lo dice la catena delle versioni qui: l'autorità e quando è stata vista l'ultima volta, l'albero della dinastia creatore, sovrani ed eredi (vedi [Repository remote](#repository-remote-beta) per i dettagli) con l'ordine in cui si provano gli eredi se l'autorità non risponde, e la storia dei cambi di autorità. I file con lo stesso albero sono mostrati insieme.
+Per i file condivisi attraverso un remoto, shared maps remota mostra da dove arrivano le versioni ufficiali, come lo dice la catena delle versioni qui: l'autorità e quando è stata vista l'ultima volta, l'albero della dinastia creatore, sovrani ed eredi (vedi [Repository remote](#repository-remote) per i dettagli) con l'ordine in cui si provano gli eredi se l'autorità non risponde, e la storia dei cambi di autorità. I file con lo stesso albero sono mostrati insieme.
 
 ```
 $ git shared maps --remote
@@ -433,7 +433,7 @@ Gli stessi comandi sui tre sistemi, con git 2.56.1 (ultimo aggiornamento dicembr
 | `git shared link -c` | verso un gruppo piccolo | 35 | 666 ms | 61 ms | 197 ms |
 | `git shared update --peers` | 32 peer da aggiornare | 101 | 902 ms | 126 ms | 327 ms |
 | `git shared update --peers` | 32 peer già allineati | 5 | 143 ms | – | – |
-| **Remoto (beta)** | | | | | |
+| **Remoto** | | | | | |
 | `git shared status` | file con un creatore, senza rete | 8 | 122 ms | – | – |
 | `git shared status --remote` | | 12 | 233 ms | – | – |
 | `git shared push` | una versione | 18 | 463 ms | 31 ms | 195 ms |
@@ -568,7 +568,7 @@ Solo chi pubblica o applica versioni nuove. Per tutti gli altri il file shared �
 
 ### Funziona con GitHub o GitLab?
 
-La prima versione funziona tra repository sulla stessa macchina. L'uso tra repository remote è in beta: vedi [Repository remote](#repository-remote-beta). Di base l'architettura remota è stata progettata per funzionare, ma aspetto un vostro feedback.
+La prima versione funziona tra repository sulla stessa macchina e attraverso repository remote: vedi [Repository remote](#repository-remote). Sovrani, eredi e firme sono in beta: aspetto un vostro feedback, soprattutto su questi.
 
 ## Come è stato fatto
 

@@ -10,7 +10,9 @@ SYNOPSIS
     git shared signers remove <public-key | url> <path>
 
 DESCRIPTION
-    Remote (beta). A file can be born signed: 'git shared push --sign
+    Beta: signatures may still change.
+
+    A file can be born signed: 'git shared push --sign
     <remote> <path>', at the first push and only then. From that moment
     every version of the file is a commit signed with the SSH key of who
     creates it (git config user.signingKey), and the file carries the

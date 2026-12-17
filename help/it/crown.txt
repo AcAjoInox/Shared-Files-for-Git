@@ -10,7 +10,9 @@ SINTASSI
     git shared crown --reject [<url>] <path>
 
 DESCRIZIONE
-    Un file condiviso attraverso un remoto (beta) ha un creatore: il
+    Beta: crown, sovrani ed eredi possono ancora cambiare.
+
+    Un file condiviso attraverso un remoto ha un creatore: il
     remoto del suo primo 'git shared push <remote>'. Il creatore non
     cambia mai: e' l'origine del file, e nessun comando lo modifica.
     L'autorita' del file e' il remoto da cui arrivano le versioni

@@ -7,7 +7,7 @@ SYNOPSIS
     git shared ls [--porcelain] [-z] [--] <url>
 
 DESCRIPTION
-    Remote (beta). Shows the files that a remote repository shares, to
+    Shows the files that a remote repository shares, to
     know what you can link from there: for each one its name, its signed
     ID, its creator and its authority. <url> can also be the name of a
     remote of this repository, or a path relative to the current folder.

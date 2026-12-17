@@ -10,7 +10,9 @@ SINTASSI
     git shared signers remove <chiave-pubblica | url> <path>
 
 DESCRIZIONE
-    Remoto (beta). Un file puo' nascere firmato: 'git shared push --sign
+    Beta: le firme possono ancora cambiare.
+
+    Un file puo' nascere firmato: 'git shared push --sign
     <remote> <path>', al primo push e solo allora. Da quel momento ogni
     versione del file e' un commit firmato con la chiave SSH di chi la
     crea (git config user.signingKey), e il file porta con se' l'elenco

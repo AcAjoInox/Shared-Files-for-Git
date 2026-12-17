@@ -23,7 +23,7 @@ DESCRIPTION
     that repository, 'git shared update --peers', which brings it here,
     or 'git shared prune --one-way', which stops its notices.
 
-    For a file shared through a remote (beta) a "creator" line
+    For a file shared through a remote a "creator" line
     shows the repository the versions come from and, in brackets, how
     the latest version here compares with the last one seen there, and
     when it was seen ("same version, seen 2026-11-24 10:32"): same

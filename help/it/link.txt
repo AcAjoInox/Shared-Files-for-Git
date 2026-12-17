@@ -47,7 +47,7 @@ DESCRIZIONE
     (status dice "unlinked"): collegalo di nuovo da uno dei suoi peer. Il
     file non viene toccato e il collegamento vale subito, senza commit.
 
-REMOTO (BETA)
+REMOTO
     Un file condiviso attraverso un remoto (vedi 'git shared push
     --help') si collega da un repository, non da un file: il primo
     argomento e' un URL, il nome di un remote di questo repository, o una

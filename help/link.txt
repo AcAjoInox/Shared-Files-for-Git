@@ -46,7 +46,7 @@ DESCRIPTION
     (status says "unlinked"): link it again from one of its peers. The
     file is not touched, and the link works at once, without a commit.
 
-REMOTE (BETA)
+REMOTE
     A file shared through a remote (see 'git shared push --help') is
     linked from a repository, not from a file: the first argument is a
     URL, the name of a remote of this repository, or a folder.
