@@ -25,6 +25,12 @@ git shared -h   # verifica
 
 Se `git shared` non viene trovato, aggiungi la cartella con l'eseguibile al `PATH`. Su Windows, per avere anche `git shared --help`, lancia `make install` da amministratore.
 
+**Nomi più corti (facoltativo).** Se usi spesso `git shared maps`, puoi dargli un alias nella tua configurazione di git:
+
+```bash
+git config --global alias.smaps "shared maps"    # git smaps
+```
+
 ## In due minuti
 
 ```bash

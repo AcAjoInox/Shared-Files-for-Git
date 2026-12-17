@@ -28,6 +28,13 @@ If `git shared` is not found, add the folder with the executable to your `PATH`.
 
 The tests run several files at a time: by default half of the logical processors of the machine. Set `JOBS` to choose another number, for example `make test JOBS=4`, or `make test JOBS=1` to run them one at a time.
 
+**Shorter names (optional).** If you use the separate programs often, give them an alias in your git configuration:
+
+```bash
+git config --global alias.smaps  "shared maps"     # git smaps
+git config --global alias.sgroup "shared group"    # git sgroup
+```
+
 ## Two-minute tour
 
 ```bash
