@@ -72,6 +72,9 @@ void gfile_format(GFile_t *g, Str_t *out);
 int gfile_add(GFile_t *g, const char *id, const char *version, const char *blob,
               const char *path);
 
+/* Toglie il membro con quell'id, se c'e'. */
+void gfile_remove(GFile_t *g, const char *id);
+
 /* Il membro con quell'id, o NULL. */
 GMember_t *gfile_find(const GFile_t *g, const char *id);
 

@@ -7,6 +7,9 @@ SINTASSI
     git shared group create [-c | -m <messaggio>] [--] <gruppo> <file>...
     git shared group publish [--label <nome>] [--note <testo>]
                              [-c | -m <messaggio>] [--] [<gruppo>]
+    git shared group add | rm [--label <nome>] [--note <testo>]
+                              [-c | -m <messaggio>] [--] <gruppo>
+                              <file>...
     git shared group link [-f] [-c | -m <messaggio>] [--]
                           <gruppo-sorgente> [<cartella>]
     git shared group update [-f] [-c | -m <messaggio>] [--] [<gruppo>]
@@ -56,6 +59,21 @@ COMANDI
         versione nuova. Con -c fa tutto in una volta.
 
         <gruppo> si puo' omettere se la repository ne ha uno solo.
+
+    add <gruppo> <file>...
+    rm <gruppo> <file>...
+        Dichiara una versione nuova del gruppo con i file aggiunti, o
+        tolti. E' una publish con un altro elenco di file: gli stessi
+        controlli, gli stessi due passi o uno solo con -c, e anche gli
+        altri file sono dichiarati alla versione dell'ultimo commit.
+        Dice quali cambiano. Se un file non si puo' aggiungere o
+        togliere, non scrive niente.
+
+        Un file da aggiungere deve essere gia' shared, e stare nella
+        cartella del file del gruppo o sotto. Un file tolto resta
+        shared, qui e negli altri repository, dove update dice che non
+        e' piu' nel gruppo. L'ultimo file non si puo' togliere: per
+        rinunciare a un gruppo, 'git shared unlink' sul suo file.
 
     link <gruppo-sorgente> [<cartella>]
         Collega qui il gruppo di un altro repository, con tutti i suoi
@@ -229,6 +247,9 @@ ESEMPI
 
     In un'altra repository, per prendere la versione nuova del gruppo:
         git shared group update -c
+
+    Per mettere un file in piu' nel gruppo:
+        git shared group add -c lib/can/can.group lib/can/can_cfg.h
 
     Per collegare un gruppo in un altro repository, nella cartella
     drivers/can:

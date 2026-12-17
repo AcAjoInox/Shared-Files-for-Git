@@ -108,6 +108,20 @@ int gfile_add(GFile_t *g, const char *id, const char *version, const char *blob,
     return ok;
 }
 
+void gfile_remove(GFile_t *g, const char *id)
+{
+    size_t at = 0U;
+
+    while ((at < g->n) && (strcmp(g->v[at].id, id) != 0)) {
+        at++;
+    }
+    if (at < g->n) {
+        str_free(&g->v[at].path);
+        memmove(&g->v[at], &g->v[at + 1U], (g->n - at - 1U) * sizeof g->v[0]);
+        g->n--;
+    }
+}
+
 /* Le righe member, come nel file. */
 static void member_lines(const GFile_t *g, Str_t *out)
 {

@@ -26,6 +26,8 @@ static const char usage_text[] =
     "usage: git shared group create [-c | -m <message>] <group> <file>...\n"
     "   or: git shared group publish [--label <name>] [--note <text>]\n"
     "                                [-c | -m <message>] [<group>]\n"
+    "   or: git shared group add|rm [--label <name>] [--note <text>]\n"
+    "                               [-c | -m <message>] <group> <file>...\n"
     "   or: git shared group link [-f] [-c | -m <message>] <source-group>\n"
     "                             [<folder>]\n"
     "   or: git shared group update [-f] [-c | -m <message>] [<group>]\n"
@@ -38,6 +40,8 @@ static const char usage_text[] =
     "\n"
     "    create   make a group of <file>..., at the versions in the last commit\n"
     "    publish  declare the versions in the last commit as a new version\n"
+    "    add, rm  publish a new version of the group with <file>... added or\n"
+    "             removed\n"
     "    link     link the group of another repository, with all its files, in\n"
     "             <folder> (default: the same as there): all of them or none\n"
     "    update   take the files to the versions of the latest version of the\n"
@@ -72,6 +76,8 @@ typedef struct {
 static const GCmdDef_t commands[] = {
     { "create", gcmd_create, OPT_COMMIT, 2U, (size_t)-1 },
     { "publish", gcmd_publish, OPT_COMMIT | OPT_TEXTS, 0U, 1U },
+    { "add", gcmd_add, OPT_COMMIT | OPT_TEXTS, 2U, (size_t)-1 },
+    { "rm", gcmd_rm, OPT_COMMIT | OPT_TEXTS, 2U, (size_t)-1 },
     { "link", gcmd_link, OPT_COMMIT | OPT_FORCE, 1U, 2U },
     { "update", gcmd_update, OPT_COMMIT | OPT_FORCE, 0U, 1U },
     { "status", gcmd_status, OPT_PORC, 0U, 1U },

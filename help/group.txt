@@ -7,6 +7,8 @@ SYNOPSIS
     git shared group create [-c | -m <message>] [--] <group> <file>...
     git shared group publish [--label <name>] [--note <text>]
                              [-c | -m <message>] [--] [<group>]
+    git shared group add | rm [--label <name>] [--note <text>]
+                              [-c | -m <message>] [--] <group> <file>...
     git shared group link [-f] [-c | -m <message>] [--] <source-group>
                           [<folder>]
     git shared group update [-f] [-c | -m <message>] [--] [<group>]
@@ -55,6 +57,21 @@ COMMANDS
         new version. With -c it does everything at once.
 
         <group> can be left out if the repository has only one.
+
+    add <group> <file>...
+    rm <group> <file>...
+        Declares a new version of the group with the files added, or
+        removed. It is a publish with another list of files: the same
+        checks, the same two steps or one with -c, and the other files
+        too are declared at the version in the last commit. It says
+        which ones change. If a file cannot be added or removed, nothing
+        is written.
+
+        A file to add must be shared already, and be in the folder of
+        the group file or below. A removed file stays shared, here and
+        in the other repositories, where update says that it is no
+        longer in the group. The last file cannot be removed: to give up
+        a group, run 'git shared unlink' on its file.
 
     link <source-group> [<folder>]
         Links here the group of another repository, with all its files:
@@ -224,6 +241,9 @@ EXAMPLES
 
     In another repository, to take the new version of the group:
         git shared group update -c
+
+    To put one more file in the group:
+        git shared group add -c lib/can/can.group lib/can/can_cfg.h
 
     To link a group in another repository, in the folder drivers/can:
         git shared group link -c ../first/lib/can/can.group drivers/can

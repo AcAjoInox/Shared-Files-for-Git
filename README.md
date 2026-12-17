@@ -445,6 +445,7 @@ can/can.group: the files are at the version of the group v1.1, committed:
 
 - **The group is a file.** `can.group` is a small text file, and a shared file like the others: its new versions arrive in the same way. `git log can/can.group` says which version of the group is in which release of the project.
 - **All or none.** `group update` takes every file exactly to the declared version, also back to an older one, with one commit. If a file has changes not committed or not published, it stops before touching anything. `group link` is the same: if one file cannot be linked, everything goes back as it was.
+- **The files of a group can change.** `git shared group add` and `rm` declare a new version with one file more or less; `group update` links the new file by itself, and leaves a removed one where it is.
 - **The single files stay free.** `git shared update` still takes a file to its latest version, even beyond the group; `git shared group status` says so, and `group update` goes back.
 - **No combination by accident.** If two repositories declare two versions of the group in parallel, it is always a conflict: you choose one, or try a new combination and declare it.
 

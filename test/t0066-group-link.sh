@@ -253,24 +253,11 @@ expect_eq "update con membri mancanti: un commit" "$(conta M)" "$((N + 1))"
 expect_eq "update con membri mancanti: allineato" "$(gruppo M)" "aligned aligned aligned "
 expect_eq "update con membri mancanti: niente di sospeso" "$(pulita M)" ""
 
-# una versione nuova del gruppo con un membro in piu' e uno che cambia. Il
-# membro in piu' per ora si scrive a mano: un gruppo nuovo, la sua riga e il
-# check che publish ricalcola
+# una versione nuova del gruppo con un membro in piu' e uno che cambia
 cd "$TRASH/A" || exit 1
 put lib/tx.h t1
 git shared set -c lib/tx.h >/dev/null
-git shared group create lib/tmp.group lib/tx.h >/dev/null
-RIGA=$(grep '^member' lib/tmp.group)
-git shared status >/dev/null 2>&1
-git rm -q --cached lib/tmp.group
-rm lib/tmp.group
-git checkout -q HEAD -- .gitshared
-git shared status >/dev/null 2>&1
-{
-	sed -n '/^member/!p' lib/$G
-	{ grep '^member' lib/$G; printf '%s\n' "$RIGA"; } | sort
-} >nuovo && mv nuovo lib/$G
-run git shared group publish -c --label v2
+run git shared group add -c --label v2 lib/$G lib/tx.h
 expect_rc "versione con un membro in piu': pubblicata" 0
 expect_eq "versione con un membro in piu': A" "$(gruppo A)" "aligned aligned aligned aligned "
 
