@@ -1,0 +1,216 @@
+GIT-SHARED-TWIN(1)
+
+NAME
+    git shared twin - tell how much a C file and a Python file behave
+    alike
+
+SYNOPSIS
+    git shared twin [-v | --porcelain [-z]] [--deep] [--seed <n>]
+                    [--domain <file>] [--draft-domain <file>]
+                    [--pair <c>=<python>]...
+                    [--arg <function>.<parameter>=<value>]...
+                    [-D <macro>[=<value>]]... [-I <folder>]...
+                    [--with <file.c>]... [--python <program>]
+                    [--no-cache]
+                    [--] <file.c> <file.py>
+
+DESCRIPTION
+    The same algorithm can live in two files that do not have a byte in
+    common: crc.c in the firmware, crc.py in the test bench. twin runs
+    the functions they have in common on the same inputs, compares the
+    outputs, and says how often they agree and where they do not.
+
+    IT RUNS THE CODE OF BOTH FILES, also the one written by others. Use
+    it only on code you trust.
+
+    It needs Python 3.12 or later, gcc and gcov in PATH. The files can
+    be anywhere, also outside a repository. Inside one, it remembers the
+    last comparison in .git (WHAT IT REMEMBERS below); nothing else of
+    the repository is read or changed.
+
+    twin is a separate program, git-shared-twin, installed next to
+    git-shared: git shared runs it for 'git shared twin'.
+
+HOW TO READ THE ANSWER
+     94% similar    4 of 9 functions compared
+                    domain not known: every input counts
+                    5 likely causes in 2 functions
+
+      100%  bech32_decode, decode
+       96%  encode
+            - Python raises IndexError, C gives a value, always with
+              witver negative
+
+    100% means that no difference was found, not that the two files are
+    equal: an error that shows only on an input that was not tried is
+    not seen. The percentage says how often they agree on the inputs
+    tried, not how serious a difference is: look at the causes first.
+
+    Neither file is taken as the right one. If both have the same
+    mistake, they agree.
+
+    A cause groups the differences that look the same, and says, when
+    it can tell, which inputs have them. Each difference was seen again
+    by running some of its cases alone.
+
+    The same command on the same files gives the same answer. Another
+    --seed tries other inputs.
+
+    Decimals are equal within 1e-9 of their value. C is compiled without
+    optimizations: a C file whose result depends on them is not found
+    out.
+
+WHAT IT REMEMBERS
+    In a repository, for each pair of files, in .git/shared-twin. It is
+    local, never committed, and can be deleted at any time.
+
+    If nothing has changed, the answer is the same as the last time, and
+    comes at once without running the files. What counts is the two
+    files, the headers, the Python modules they import, the options, and
+    the versions of Python, gcc and this program. A data file that the
+    Python file reads by itself does not count: use --no-cache.
+
+    If something has changed, the inputs that gave a difference are tried
+    again first:
+
+        since the last time: 1 of 2 causes solved
+          solved                parse_frame: different numbers
+          still there           build_frame: C rejects, Python does not
+
+    Then comes the whole comparison. Those inputs are not in its
+    percentage, which would otherwise depend on what was run before. But
+    if a difference is still there and the new search does not find it, a
+    note says so and the exit status is 1.
+
+HOW THE FUNCTIONS ARE PAIRED
+    By name, without looking at case, underscores, a prefix common to
+    the C file, and 2 for "to": hsluv2rgb and hsluv_to_rgb are the same.
+    Methods of a class count too. If two names are only similar, a note
+    suggests the --pair to add. static functions of the C file are
+    compared only with --deep, unless there is nothing else.
+
+    A function is not compared when its inputs or outputs cannot be
+    told from the C prototype; the reason is in the answer.
+
+OPTIONS
+    -v, --verbose
+        For each cause an example, with the two outputs; for each
+        function how many inputs were tried and how many were accepted;
+        the lines never run; each function not compared and why.
+
+    --porcelain, --porcelain=1
+        Writes the answer for a program (PORCELAIN below).
+
+    -z
+        Like --porcelain, each line ending with NUL.
+
+    --deep
+        Searches for minutes instead of seconds.
+
+    --seed <n>
+        Other random inputs. The default is 11.
+
+    --domain <file>
+        The inputs each function is meant for (DOMAIN below).
+
+    --draft-domain <file>
+        Writes a first version of that file, with the limits found by
+        trying, to be checked and completed. <file> must not exist.
+
+    --pair <c>=<python>
+        Compares the C function <c> with the Python function <python>,
+        or with a method, as Class.method.
+
+    --arg <function>.<parameter>=<value>
+        Gives <value> to a parameter that the other file does not have:
+        for C an expression, for example NULL; for Python a constant.
+
+    -D <macro>[=<value>], -I <folder>
+        For the C compiler, as in gcc.
+
+    --with <file.c>
+        Another C file to compile together.
+
+    --no-cache
+        Does not use and does not write what it remembers.
+
+    --python <program>
+        The Python to use. By default the first in PATH that is 3.12 or
+        later.
+
+DOMAIN
+    A type says that a parameter is an int, not that it goes from 0 to
+    16. With a domain the first percentage is on the valid inputs only.
+    The others are tried as well, and counted apart: they tell whether
+    the two files defend themselves in the same way.
+
+    [segwit_addr_encode]
+    prototype = int segwit_addr_encode(char *output, const char *hrp, int witver, const uint8_t *witprog, size_t witprog_len)
+    hrp.length = 1..83
+    hrp.chars = !-@ [-~          # the others are rejected
+    witver = 0..16
+    witprog.length = 2..40
+
+    name = <min>..<max>       a side can be missing; or a list: 20, 32
+    name.length, name.chars   for texts and bytes; \x0a for a character
+                              that cannot be written
+    name = ?                  not known
+    output.tolerance = 1e-9   an absolute error accepted on an output
+                              ("result" is the return value; for a struct,
+                              every field without its own)
+    # after a space           a comment
+
+    If the prototype of a function changes, its section is not used
+    until you review it.
+
+PORCELAIN
+    The first word is the type of the line; only the last field can
+    contain spaces. A program must ignore the lines it does not know.
+    Functions are identified by their name in the C file.
+
+    # porcelain 1                       format version
+    file <language> <path>              c, python
+    before <name> <state> <text>        a difference of the last time,
+                                        before "result"; state: solved,
+                                        partly, present, unknown (it
+                                        cannot be tried again)
+    result <percent> <compared> <total> <test> <seed>
+                                        percent: "-" if nothing was
+                                        compared; test: quick, deep
+    result-except <percent> <text>      without the differences due to
+                                        rounding or constants, named in
+                                        <text>
+    result-outside <percent>            outside the domain
+    function <name> <percent> <different> <inputs> <accepted> <domain> <python name>
+                                        accepted: inputs that Python did
+                                        not reject; domain: complete,
+                                        partial, unknown
+    outside <name> <different> <inputs>
+                                        the same, outside the domain
+    cause <name> <n> <inputs> <where> <text>
+                                        where: valid, outside
+    when <name> <n> <text>              which inputs have it
+    call <name> <n> <python call>       the shortest input found, ready
+                                        to be run
+    c-output <name> <n> <text>
+    python-output <name> <n> <text>
+    skipped <name> <reason>             not compared
+    note <kind> <text>                  kind: check (a person should
+                                        look at it), info
+
+EXIT STATUS
+    0 no difference found, 1 at least one, also outside the domain, 2
+    nothing to compare, 128 on fatal error, 129 on wrong usage.
+
+EXAMPLES
+    git shared twin ../firmware/crc.c test/crc.py
+
+    The first time on two files that check their input:
+        git shared twin --draft-domain crc.domain crc.c crc.py
+        git shared twin --domain crc.domain crc.c crc.py
+
+    A header in another folder, and a configuration of the firmware:
+        git shared twin -I ../firmware/include -D BOARD_A can.c can.py
+
+SEE ALSO
+    git shared --help

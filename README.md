@@ -19,7 +19,7 @@ The file stays a regular file: anyone using the repository without the extension
 
 ```bash
 make            # build
-make install    # copy git-shared, git-shared-maps, git-shared-live and git-shared-group to ~/bin (Windows: %USERPROFILE%\bin)
+make install    # copy the executables to ~/bin (Windows: %USERPROFILE%\bin)
 git shared -h   # check
 make test       # run the test suite (on Windows, from Git Bash)
 ```
@@ -457,6 +457,34 @@ can/can.group: the files are at the version of the group v1.1, committed:
 - **No combination by accident.** If two repositories declare two versions of the group in parallel, it is always a conflict: you choose one, or try a new combination and declare it.
 
 For now `group link` works only between repositories on the same machine. `group` is a separate program, `git-shared-group`, installed next to `git-shared`. For its manual: `git shared group --help`.
+
+## The same code in C and in Python: git shared twin
+
+The same algorithm can live in two files that do not have a byte in common: `crc.c` in the firmware, `crc.py` in the test bench. Over time they drift apart, and no diff can tell. `git shared twin` runs the functions they have in common on the same inputs and says how often they give the same answer, and where they do not:
+
+```
+$ git shared twin segwit_addr.c segwit_addr.py
+ 94% similar    4 of 9 functions compared
+                domain not known: every input counts
+                5 likely causes in 2 functions
+
+  100%  bech32_decode, decode
+   96%  encode
+        - Python raises IndexError, C gives a value, always with witver negative
+        - Python returns None, C gives a value, always with hrp empty
+...
+```
+
+- **100% means "no difference found", not "equal".** The inputs come from the types, from the constants written in the code, from the boundary cases and from following the lines that are run, but they are still a sample.
+- **Look at the causes before the percentage.** It says how often the two files agree, not how serious a difference is.
+- **It runs the code of both files.** Use it only on code you trust.
+- **Neither file is the right one.** If they have the same mistake, they agree.
+
+With `-v` it shows an example of each cause; with `--domain <file>` it counts only the inputs a function is meant for, and the others apart; `--porcelain` is for scripts and for agents. The two files can be anywhere, also outside a repository.
+
+Inside a repository it remembers the last comparison, only locally: if nothing has changed it answers at once, and after a fix it first says which differences are solved.
+
+It needs Python 3.12 or later and `gcc` with `gcov`. `twin` is a separate program, `git-shared-twin`. For its manual: `git shared twin --help`.
 
 ## Performance
 
