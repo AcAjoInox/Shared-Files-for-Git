@@ -166,10 +166,10 @@ const char *tg(eTermGlyph_t g)
 
 eTermColor_t term_state_color(const char *state)
 {
-    static const char *const green[] = { "aligned", "same", NULL };
+    static const char *const green[] = { "aligned", "same", "declared", NULL };
     static const char *const yellow[] = { "to-apply", "to-publish", "to-commit",
                                           "merging", "pending", "suspended",
-                                          "behind", "ahead", NULL };
+                                          "behind", "ahead", "other", NULL };
     static const char *const red[] = { "diverged", "inconsistent", "absent",
                                        "unlinked", "missing", "unseen", "?",
                                        NULL };

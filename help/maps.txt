@@ -15,7 +15,9 @@ DESCRIPTION
     the end, in the ANOMALIES section. Between the two, MUTEX says which
     repository holds the mutex of each file and who waits for it, and
     VERSIONS compares the versions of a file that the repositories of
-    the local part do not all have.
+    the local part do not all have, and GROUPS shows the groups of files
+    (git shared group --help), with their files and the repositories
+    that have them.
 
     maps changes nothing, in this repository or in the others: it does
     not receive the announced versions and does not complete the
@@ -124,6 +126,29 @@ VERSIONS
     Its anomaly, in the ANOMALIES section: two different versions with
     the same coordinates, that is a copied repository or a forged
     version vector.
+
+GROUPS
+    When a shared file of the local part is a group file, its name
+    ending in .group, the GROUPS section shows each group: a table with
+    one row per repository that has it and one column per file of the
+    group. In each repository the declaration is the one in its last
+    commit, as 'git shared group status' reads it there.
+
+    GROUP is the version of the group there: its label, if it has one,
+    and the short name of the version of the group file. "changed by
+    hand" means the file was merged or edited, and nobody declared
+    those versions; "not committed" and "not a group" that there is no
+    declaration to read. Then, for each file:
+
+    declared              the last commit has the content that the group
+                          declares there
+    other                 another content: a newer or older version, or
+                          a change not declared yet
+    missing               the file is in the group but not linked there
+                          (git shared group update)
+    -                     not in that version of the group
+
+    Without groups, no section.
 
 REMOTE PART
     For each file with a creator (git shared push --help), what the

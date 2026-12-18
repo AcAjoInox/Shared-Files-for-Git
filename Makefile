@@ -103,7 +103,9 @@ MAPS_HELP_C := $(MAPS_DIR)/help_text.c
 MAPS_OBJ := $(addprefix $(MAPS_DIR)/,$(notdir $(patsubst %.c,%.o,$(wildcard maps/*.c)))) \
             $(MAPS_DIR)/help_text.o
 MAPS_BIN := $(BUILD)/git-shared-maps$(EXE)
-MAPS_CPPFLAGS := -Imaps -Iutils $(filter -D%,$(CPPFLAGS))
+MAPS_CPPFLAGS := -Imaps -Igroup -Iutils $(filter -D%,$(CPPFLAGS))
+# La sezione GROUPS legge i file del gruppo con il parser di group/ (D-167).
+MAPS_GROUP_OBJ := $(BUILD)/group/gfile.o
 
 # git-shared-live (D-149): live/*.c, la visita del gruppo e la lettura
 # della porcelain di maps/, i moduli di utils/; oggetti in build/live/.
@@ -181,7 +183,7 @@ all: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN) $(TWIN_BIN)
 $(BIN): $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-$(MAPS_BIN): $(MAPS_OBJ) $(UTIL_OBJ)
+$(MAPS_BIN): $(MAPS_OBJ) $(MAPS_GROUP_OBJ) $(UTIL_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 $(MAPS_DIR)/%.o: maps/%.c | $(MAPS_DIR)

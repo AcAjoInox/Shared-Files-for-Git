@@ -438,4 +438,17 @@ expect_eq "membri da pubblicare: la versione nuova di a.h" \
 	"$(sed -n 's/^member [0-9a-f]* [0-9a-f]* \([0-9a-f]*\) [0-9a-f]* a.h$/\1/p' p.group)" "$(tip P a.h)"
 expect_eq "membri da pubblicare: niente in sospeso" "$(git status --porcelain)" ""
 
+# --- maps: la sezione GROUPS (D-167) ----------------------------------------------------------
+run git shared maps --local --no-pager --no-color
+expect_out "maps: la sezione" "GROUPS  1 group of files"
+expect_out "maps: il gruppo, i file, le repo" "p.group  3 files, in 1 repository"
+expect_out "maps: le colonne" "GROUP       a.h       b.h       c.h"
+expect_out "maps: la repo, la versione del gruppo, i file" \
+	"* .           v2 $(tip P p.group | cut -c1-7)  declared  declared  declared"
+put a.h a3
+git shared unlink -c c.h >/dev/null
+run git shared maps --local --no-pager --no-color
+expect_out "maps: un altro contenuto, un file scollegato" "v2 $(tip P p.group | cut -c1-7)  other  declared  missing"
+expect_eq "maps: non cambia niente" "$(git status --porcelain)" ""
+
 done_testing

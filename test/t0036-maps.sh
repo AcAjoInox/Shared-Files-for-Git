@@ -27,9 +27,11 @@ put o.txt o
 run git shared maps -h
 expect_rc "git shared maps -h: codice 0" 0
 expect_out "git shared maps -h: l'uso di maps" "usage: git shared maps [--all | --local | --remote]"
+expect_out "git shared maps -h: le opzioni" "--local    only the repositories on this machine"
 run git shared maps --boh
 expect_rc "codice di uscita dello strato: 129" 129
 expect_err "stderr dello strato" "unknown option: '--boh'"
+expect_err "errore d'uso: rimanda a -h" "See 'git shared maps -h'"
 run git shared-maps -h
 expect_out "git shared-maps: lo lancia git" "usage: git shared maps"
 run git shared nonce

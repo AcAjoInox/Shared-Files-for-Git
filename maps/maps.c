@@ -30,6 +30,7 @@
 #include <time.h>
 
 #include "err.h"
+#include "gfile.h"
 #include "group.h"
 #include "help_text.h"
 #include "mem.h"
@@ -52,7 +53,14 @@
 
 static const char usage_text[] =
     "usage: git shared maps [--all | --local | --remote] [--no-pager]\n"
-    "                       [--color[=<when>] | --no-color]\n"
+    "                       [--color[=<when>] | --no-color]\n";
+
+/* Dopo un errore d'uso: la sintassi e dove trovare il resto. */
+static const char usage_more[] =
+    "\nSee 'git shared maps -h' for what each option does.\n";
+
+/* -h: la sintassi, poi cosa fa e le opzioni. */
+static const char usage_long[] =
     "\n"
     "Show the repositories that share files with this one, following the\n"
     "peers, with the state and the version of each file in each of them;\n"
@@ -679,6 +687,260 @@ static void print_versions(const Map_t *m, const Col_t *cols, size_t ncols)
         }
     }
     str_free(&text);
+}
+
+/* ------------------------------------------------------------------------
+ * Gruppi (D-167): i file del gruppo di git-shared-group (D-150) tra le repo
+ * della mappa. Un file shared il cui nome finisce in .group (D-165) e' un
+ * gruppo; di ogni repo che lo ha si legge la dichiarazione nell'ultimo
+ * commit, come fa "git shared group status" li', e si dice com'e' li' ogni
+ * suo file.
+ * ------------------------------------------------------------------------ */
+
+/* Una repo che ha il gruppo, e la sua dichiarazione. */
+typedef struct {
+    const MapRepo_t *r;
+    const PorcFile_t *f; /* il file del gruppo in r */
+    GFile_t g;
+    int read;            /* 1 se la dichiarazione si e' letta */
+} GrRow_t;
+
+/* Un file del gruppo, in una delle dichiarazioni. */
+typedef struct {
+    const char *id;
+    const char *path; /* come lo scrive la dichiarazione */
+} GrCol_t;
+
+/* 1 se il file id e' un gruppo in qualche repo della mappa. */
+static int is_group_col(const Map_t *m, const char *id)
+{
+    const PorcFile_t *f;
+    size_t i;
+    int yes = 0;
+
+    for (i = 0U; (i < m->n) && !yes; i++) {
+        f = (m->v[i].ok && !m->v[i].dup) ? porc_find(&m->v[i].porc, id) : NULL;
+        yes = (f != NULL) && (gfile_named(str_cstr(&f->path)) ||
+                              gfile_named(str_cstr(&f->name)));
+    }
+    return yes;
+}
+
+/* La dichiarazione nell'ultimo commit della repo r: il contenuto di HEAD,
+ * letto da git in quella repo. 0 se non c'e' o non e' un gruppo valido. */
+static int group_read(const MapRepo_t *r, const PorcFile_t *f, GFile_t *g)
+{
+    const char *args[] = { "git", "-C", str_cstr(&r->porc.top), "cat-file", "blob",
+                           f->head, NULL };
+    Str_t text = STR_INIT;
+    Str_t why = STR_INIT;
+    int code = -1;
+    int ok;
+
+    ok = (f->head[0] != '\0') &&
+         (proc_capture(args, PROC_STDERR_NULL | PROC_CLEAN_ENV, &text, &code) == GS_OK) &&
+         (code == 0) && gfile_is_group(str_cstr(&text)) && gfile_parse(&text, g, &why);
+    str_free(&why);
+    str_free(&text);
+    return ok;
+}
+
+/* La cella GROUP: la label e la versione del file del gruppo in quella
+ * repo, o perche' la dichiarazione non si legge. */
+static void group_cell(const GrRow_t *row, Str_t *out)
+{
+    str_reset(out);
+    if (row->f->head[0] == '\0') {
+        str_add(out, "not committed");
+    } else if (!row->read) {
+        str_add(out, "not a group");
+    } else {
+        if (row->g.label.len > 0U) {
+            str_add_printable(out, str_cstr(&row->g.label));
+            str_addch(out, ' ');
+        }
+        str_addf(out, "%.*s", (int)MAPS_TIP_SHORT, row->f->tip);
+        if (!row->g.check_ok) {
+            str_add(out, " changed by hand");
+        }
+    }
+}
+
+/*
+ * Un file del gruppo in una repo, rispetto alla dichiarazione di quella
+ * repo: declared se nell'ultimo commit c'e' il contenuto dichiarato, other
+ * se un altro, missing se il file li' non e' collegato, "-" se quella
+ * versione del gruppo non lo ha.
+ */
+static const char *member_word(const GrRow_t *row, const char *id)
+{
+    const GMember_t *mb = row->read ? gfile_find(&row->g, id) : NULL;
+    const PorcFile_t *f = porc_find(&row->r->porc, id);
+
+    if (!row->read) {
+        return "?";
+    }
+    if (mb == NULL) {
+        return "-";
+    }
+    if ((f == NULL) || (f->path.len == 0U) || (strcmp(str_cstr(&f->state), "unlinked") == 0)) {
+        return "missing";
+    }
+    return (strcmp(f->head, mb->blob) == 0) ? "declared" : "other";
+}
+
+static int cmp_grcol(const void *a, const void *b)
+{
+    return strcmp(((const GrCol_t *)a)->path, ((const GrCol_t *)b)->path);
+}
+
+/* Le colonne: i file di tutte le dichiarazioni, per path. */
+static GrCol_t *group_cols(const GrRow_t *rows, size_t nrows, size_t *n)
+{
+    GrCol_t *v = NULL;
+    size_t i;
+    size_t k;
+    size_t c;
+    int seen;
+
+    *n = 0U;
+    for (i = 0U; i < nrows; i++) {
+        for (k = 0U; rows[i].read && (k < rows[i].g.n); k++) {
+            seen = 0;
+            for (c = 0U; (c < *n) && !seen; c++) {
+                seen = (strcmp(v[c].id, rows[i].g.v[k].id) == 0);
+            }
+            if (!seen) {
+                v = xrealloc(v, (*n + 1U) * sizeof *v);
+                v[*n].id = rows[i].g.v[k].id;
+                v[*n].path = str_cstr(&rows[i].g.v[k].path);
+                (*n)++;
+            }
+        }
+    }
+    if (*n > 1U) {
+        qsort(v, *n, sizeof *v, cmp_grcol);
+    }
+    return v;
+}
+
+/* Un gruppo: titolo, poi una tabella con una riga per repo che lo ha e
+ * una colonna per suo file. */
+static void print_group(const Map_t *m, const Col_t *col)
+{
+    static const char repo_head[] = "REPOSITORY";
+    static const char group_head[] = "GROUP";
+    GrRow_t *rows = xmalloc(m->n * sizeof *rows);
+    const GFile_t empty = GFILE_INIT;
+    GrCol_t *gc;
+    size_t *w;
+    Str_t cell = STR_INIT;
+    size_t nrows = 0U;
+    size_t ngc;
+    size_t lw = out_width(repo_head);
+    size_t gw = out_width(group_head);
+    size_t i;
+    size_t c;
+    const char *word;
+    const PorcFile_t *f;
+    int cur;
+
+    for (i = 0U; i < m->n; i++) {
+        f = (m->v[i].ok && !m->v[i].dup) ? porc_find(&m->v[i].porc, col->id) : NULL;
+        if ((f != NULL) && (f->path.len > 0U)) {
+            rows[nrows].r = &m->v[i];
+            rows[nrows].f = f;
+            rows[nrows].g = empty;
+            rows[nrows].read = group_read(&m->v[i], f, &rows[nrows].g);
+            nrows++;
+        }
+    }
+    gc = group_cols(rows, nrows, &ngc);
+    w = xmalloc(((ngc > 0U) ? ngc : 1U) * sizeof *w);
+    for (i = 0U; i < nrows; i++) {
+        lw = (out_width(str_cstr(&rows[i].r->label)) > lw) ? out_width(str_cstr(&rows[i].r->label)) : lw;
+        group_cell(&rows[i], &cell);
+        gw = (out_width(str_cstr(&cell)) > gw) ? out_width(str_cstr(&cell)) : gw;
+    }
+    for (c = 0U; c < ngc; c++) {
+        w[c] = out_width(gc[c].path);
+        for (i = 0U; i < nrows; i++) {
+            word = member_word(&rows[i], gc[c].id);
+            w[c] = (strlen(word) > w[c]) ? strlen(word) : w[c];
+        }
+    }
+
+    putchar('\n');
+    term_put(TC_BOLD, str_cstr(&col->head));
+    printf("  %u file%s, in %u repositor%s\n", (unsigned)ngc, (ngc == 1U) ? "" : "s",
+           (unsigned)nrows, (nrows == 1U) ? "y" : "ies");
+    (void)fputs("  ", stdout);
+    out_cell(TC_BOLD, repo_head, lw);
+    (void)fputs("  ", stdout);
+    out_cell(TC_BOLD, group_head, (ngc > 0U) ? gw : 0U);
+    for (c = 0U; c < ngc; c++) {
+        (void)fputs("  ", stdout);
+        out_cell(TC_BOLD, gc[c].path, ((c + 1U) < ngc) ? w[c] : 0U);
+    }
+    putchar('\n');
+    (void)fputs(tc(TC_DIM), stdout);
+    (void)fputs("  ", stdout);
+    term_rep(TG_RULE, lw);
+    (void)fputs("  ", stdout);
+    term_rep(TG_RULE, gw);
+    for (c = 0U; c < ngc; c++) {
+        (void)fputs("  ", stdout);
+        term_rep(TG_RULE, w[c]);
+    }
+    (void)fputs(tc(TC_RESET), stdout);
+    putchar('\n');
+    for (i = 0U; i < nrows; i++) {
+        cur = (rows[i].r == &m->v[0]);
+        term_put(cur ? TC_BOLD : TC_RESET, cur ? "*" : " ");
+        putchar(' ');
+        out_cell(cur ? TC_BOLD : TC_RESET, str_cstr(&rows[i].r->label), lw);
+        (void)fputs("  ", stdout);
+        group_cell(&rows[i], &cell);
+        out_cell(rows[i].read && rows[i].g.check_ok ? TC_RESET : TC_RED, str_cstr(&cell),
+                 (ngc > 0U) ? gw : 0U);
+        for (c = 0U; c < ngc; c++) {
+            word = member_word(&rows[i], gc[c].id);
+            (void)fputs("  ", stdout);
+            out_cell(term_state_color(word), word, ((c + 1U) < ngc) ? w[c] : 0U);
+        }
+        putchar('\n');
+    }
+
+    for (i = 0U; i < nrows; i++) {
+        gfile_free(&rows[i].g);
+    }
+    str_free(&cell);
+    free(w);
+    free(gc);
+    free(rows);
+}
+
+/* La sezione GROUPS: niente se nella mappa non ci sono gruppi. */
+static void print_groups(const Map_t *m, const Col_t *cols, size_t ncols)
+{
+    size_t n = 0U;
+    size_t c;
+
+    for (c = 0U; c < ncols; c++) {
+        n += is_group_col(m, cols[c].id) ? 1U : 0U;
+    }
+    if (n == 0U) {
+        return;
+    }
+    out_section("GROUPS", "%u group%s of files", (unsigned)n, (n == 1U) ? "" : "s");
+    for (c = 0U; c < ncols; c++) {
+        if (is_group_col(m, cols[c].id)) {
+            print_group(m, &cols[c]);
+        }
+    }
+    printf("\n%s  declared: the last commit has the content that the group declares there\n"
+           "  other: another content; missing: the file is not linked there\n"
+           "  -: not in that version of the group%s\n", tc(TC_DIM), tc(TC_RESET));
 }
 
 /* ------------------------------------------------------------------------
@@ -1443,6 +1705,7 @@ int main(int argc, char **argv)
                 fprintf(stderr, "error: --color: '%s': use always, never or auto\n",
                         when);
                 fputs(usage_text, stderr);
+                fputs(usage_more, stderr);
                 goto exit;
             }
             topts.color = (when[0] == 'a') ? ((when[1] == 'l') ? 1 : -1) : 0;
@@ -1450,6 +1713,7 @@ int main(int argc, char **argv)
             topts.color = 0;
         } else if (strcmp(argv[i], "-h") == 0) {
             fputs(usage_text, stdout);
+            fputs(usage_long, stdout);
             rc = GS_EXIT_OK;
             goto exit;
         } else if (strcmp(argv[i], "--help") == 0) {
@@ -1461,6 +1725,7 @@ int main(int argc, char **argv)
                     (argv[i][0] == '-') ? "unknown option" : "unexpected argument",
                     argv[i]);
             fputs(usage_text, stderr);
+            fputs(usage_more, stderr);
             goto exit;
         }
     }
@@ -1468,6 +1733,7 @@ int main(int argc, char **argv)
     if (scopes > 1) {
         fputs("error: --all, --local and --remote cannot be used together\n", stderr);
         fputs(usage_text, stderr);
+        fputs(usage_more, stderr);
         goto exit;
     }
 
@@ -1502,6 +1768,7 @@ int main(int argc, char **argv)
         print_matrix(&m, cols, ncols, mx);
         print_mutex(&m, cols, ncols, mx);
         print_versions(&m, cols, ncols);
+        print_groups(&m, cols, ncols);
         print_anomalies(&m, cols, ncols, mx);
         rc = unread ? GS_EXIT_ERROR : GS_EXIT_OK;
     }

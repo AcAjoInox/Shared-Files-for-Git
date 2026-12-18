@@ -15,7 +15,8 @@ DESCRIZIONE
     raccolto alla fine, nella sezione ANOMALIES. Tra le due, MUTEX dice
     quale repository tiene il mutex di ogni file e chi lo aspetta, e
     VERSIONS confronta le versioni di un file che le repository della
-    parte locale non hanno tutte.
+    parte locale non hanno tutte, e GROUPS mostra i gruppi di file (git
+    shared group --help), con i loro file e le repository che li hanno.
 
     maps non cambia nulla, ne' in questa repository ne' nelle altre: non
     riceve le versioni annunciate e non completa i comandi in attesa,
@@ -131,6 +132,31 @@ VERSIONI
     La sua anomalia, nella sezione ANOMALIES: due versioni diverse con
     le stesse coordinate, cioe' una repository copiata o un vettore
     falso.
+
+GRUPPI
+    Quando un file shared della parte locale e' un file del gruppo, con
+    il nome che finisce in .group, la sezione GROUPS mostra ogni gruppo:
+    una tabella con una riga per repository che lo ha e una colonna per
+    file del gruppo. In ogni repository la dichiarazione e' quella del
+    suo ultimo commit, come la legge li' 'git shared group status'.
+
+    GROUP e' la versione del gruppo li': la sua label, se c'e', e il
+    nome breve della versione del file del gruppo. "changed by hand"
+    vuol dire che il file e' stato unito o modificato a mano, e quelle
+    versioni non le ha dichiarate nessuno; "not committed" e "not a
+    group" che non c'e' una dichiarazione da leggere. Poi, per ogni
+    file:
+
+    declared              l'ultimo commit ha il contenuto che il gruppo
+                          dichiara li'
+    other                 un altro contenuto: una versione piu' nuova o
+                          piu' vecchia, o una modifica non ancora
+                          dichiarata
+    missing               il file e' nel gruppo ma li' non e' collegato
+                          (git shared group update)
+    -                     non e' in quella versione del gruppo
+
+    Senza gruppi, nessuna sezione.
 
 PARTE REMOTA
     Per ogni file con un creatore (git shared push --help), quello che
