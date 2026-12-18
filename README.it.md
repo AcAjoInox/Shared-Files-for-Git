@@ -28,8 +28,9 @@ Se `git shared` non viene trovato, aggiungi la cartella con l'eseguibile al `PAT
 **Nomi più corti (facoltativo).** Se usi spesso i programmi separati, puoi dar loro un alias nella tua configurazione di git:
 
 ```bash
-git config --global alias.smaps  "shared maps"     # git smaps
-git config --global alias.sgroup "shared group"    # git sgroup
+git config --global alias.mshared "shared maps"    # git mshared
+git config --global alias.gshared "shared group"   # git gshared
+git config --global alias.tshared "shared twin"    # git tshared
 ```
 
 ## In due minuti

@@ -31,8 +31,9 @@ The tests run several files at a time: by default half of the logical processors
 **Shorter names (optional).** If you use the separate programs often, give them an alias in your git configuration:
 
 ```bash
-git config --global alias.smaps  "shared maps"     # git smaps
-git config --global alias.sgroup "shared group"    # git sgroup
+git config --global alias.mshared "shared maps"    # git mshared
+git config --global alias.gshared "shared group"   # git gshared
+git config --global alias.tshared "shared twin"    # git tshared
 ```
 
 ## Two-minute tour
