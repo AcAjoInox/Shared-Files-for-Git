@@ -208,6 +208,11 @@ int cmd_publish_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *b,
  * radice. 0 se assoluto o fuori dalla repo. */
 int cmd_repo_path(const Repo_t *r, const char *user_path, Str_t *out);
 
+/* L'argomento <remote|url> di link, crown e ls (AB-06): il nome di un
+ * remote (il suo URL), un URL, un path relativo alla cartella corrente.
+ * 1 con l'URL in url; 0 con l'errore stampato. */
+int cmd_url_arg(const Repo_t *r, const char *arg, Str_t *url);
+
 /*
  * Voci su cui lavorano publish e update: tutte quelle collegate, o quella
  * del path dato (NULL = tutte). Ritorna 0 se il path non e' un file shared

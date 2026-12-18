@@ -85,6 +85,41 @@ typedef struct {
     int linked;              /* ha dati locali: serve un unlink in attesa */
 } Adopt_t;
 
+/* Tutto un "git shared link", passato da una fase all'altra (cmd_link). */
+typedef struct {
+    CmdOpts_t o;
+    Repo_t repo;
+    GitBatch_t batch;
+    const char *arg;      /* il primo argomento: la sorgente */
+    const char *arg2;     /* il secondo (ID firmato o nome), o NULL */
+    const char *arg_dest; /* la destinazione data, o NULL */
+    Source_t src;
+    Adopt_t old;          /* la vecchia identita', con --adopt */
+    Str_t id;
+    Str_t name;
+    Str_t dest;
+    Str_t second;         /* nome o ID firmato, per i messaggi */
+    Str_t pinned;         /* --to: il valore della base (D-160) */
+    char uuid[GS_ID_HEX_LEN + 1U];
+    Oid_t want;           /* la nascita voluta, in remoto (D-130) */
+    Oid_t blob;           /* il contenuto da scrivere */
+    Oid_t in_tip;         /* la punta della catena arrivata: nascita, base, --to */
+    Oid_t base_v;         /* la base trovata da check_existing (D-137) */
+    int remote;           /* forma remota: <url> <id> [<dest>] (D-106) */
+    int by_name;          /* forma remota per nome: <url> [<nome> [<dest>]] */
+    int relink;
+    int adopt;
+    int existing;         /* la destinazione c'e' gia' (D-062) */
+    int no_base;          /* --merge senza base (D-102) */
+    int write;            /* il file si scrive dall'ultima versione */
+    int dest_new;         /* il file non e' in HEAD: entra nel commit */
+    int opened;           /* repo e cat-file aperti */
+    int hooks;            /* hook da installare alla fine */
+    int undo;             /* C-21: sezione e attesa da togliere se fallisce */
+    int incoming;         /* C-33: ref temporanea da togliere se fallisce */
+    int gs_new;           /* .gitshared non c'era */
+} Link_t;
+
 static void source_free(Source_t *s)
 {
     str_free(&s->top);
@@ -193,6 +228,60 @@ static int signed_from_birth(const Repo_t *r, GitBatch_t *b, const Oid_t *tip,
 }
 
 /*
+ * 1 se la catena tip, scaricata da url, e' della famiglia della nascita
+ * (D-130) e ogni suo vettore, dalla prima versione, vale (D-142). Se no lo
+ * dice.
+ */
+static int chain_trusted(GitBatch_t *b, const Oid_t *tip, const Oid_t *birth,
+                         const char *url, const char *id)
+{
+    if (!chain_family(b, tip, birth)) {
+        msg_error(MSG_ERR_NOT_FAMILY, url, id);
+        return 0;
+    }
+    if (vec_check(b, NULL, tip, 0, NULL) != VEC_CHECK_OK) {
+        msg_error(MSG_ERR_BAD_VECTOR, url, id);
+        return 0;
+    }
+    return 1;
+}
+
+/*
+ * Un file gia' collegato non si tocca: il fetch sovrascriverebbe la ref
+ * temporanea di un link in attesa. 1 se lo e' (errore stampato).
+ */
+static int already_linked(Repo_t *r, const char *id)
+{
+    const SharedEntry_t *e = repo_find_id(r, id);
+
+    if ((e != NULL) && e->in_config) {
+        msg_error(MSG_ERR_ALREADY_LINKED, e->in_gitshared ? str_cstr(&e->name) : id, id);
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ * Se .gitshared dice gia' una nascita per l'ID (un clone), deve essere
+ * want. 1 se e' un'altra (errore stampato).
+ */
+static int birth_differs(Repo_t *r, const char *id, const Oid_t *want)
+{
+    const SharedEntry_t *e = repo_find_id(r, id);
+    char hex[OID_HEX_SIZE];
+
+    if ((e == NULL) || !e->in_gitshared || shared_birth_is_zero(e->birth)) {
+        return 0;
+    }
+    oid_to_hex(want, hex);
+    if (strcmp(hex, e->birth) != 0) {
+        msg_error(MSG_ERR_LINK_BIRTH_DIFFERS, str_cstr(&e->path), e->birth);
+        return 1;
+    }
+    return 0;
+}
+
+/*
  * Forma remota (D-106): catena da <url> in refs/shared-incoming/<id>/0,
  * che deve avere un creatore; nome dal messaggio della versione. src->top
  * riceve l'URL: e' la sorgente per i messaggi e per l'attesa. GS_EXIT_OK o
@@ -211,20 +300,18 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
     unsigned long extra;
     Str_t ref = STR_INIT;
     Str_t creator = STR_INIT;
-    Str_t cwd = STR_INIT;
     Str_t resolved = STR_INIT;
     const char *url;
     Oid_t tip;
     int sovereign = 0;
+    int drop = 0; /* la ref temporanea c'e': un errore la toglie */
     int rc = GS_EXIT_ERROR;
 
     /* AB-06: l'argomento si risolve come in crown: il nome di un remote
      * (il suo URL), un path relativo alla cartella corrente. Da qui in poi
      * vale l'URL risolto: fetch, confronto con l'autorita', messaggi e
      * sorgente dell'attesa. */
-    str_addf(&cwd, "%s/%s", str_cstr(&r->top), str_cstr(&r->prefix));
-    if (remote_arg_url(str_cstr(&r->top), str_cstr(&cwd), arg, &resolved) != GS_OK) {
-        msg_error(MSG_ERR_CROWN_BAD_URL, arg);
+    if (!cmd_url_arg(r, arg, &resolved)) {
         goto exit;
     }
     url = str_cstr(&resolved);
@@ -234,29 +321,16 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
         msg_error(MSG_ERR_REMOTE_FETCH, id, url);
         goto exit;
     }
+    drop = 1;
     if ((remote_creator_url(b, &tip, &creator) != GS_OK) || (creator.len == 0U)) {
         msg_error(MSG_ERR_NO_CREATOR, id, url);
-        str_reset(&creator);
-        str_addz(&creator, str_cstr(&ref));
-        (void)git_delete_refs(&creator);
         goto exit;
     }
     /* D-130: la catena deve essere della famiglia della nascita data.
      * Un altro file con lo stesso UUID (una copia con un creatore scritto
-     * a mano, S-04; un URL riusato) ha un'altra nascita. */
-    if (!chain_family(b, &tip, birth)) {
-        msg_error(MSG_ERR_NOT_FAMILY, url, id);
-        str_reset(&creator);
-        str_addz(&creator, str_cstr(&ref));
-        (void)git_delete_refs(&creator);
-        goto exit;
-    }
-    /* D-142: ogni vettore della catena scaricata, dalla prima versione. */
-    if ((vec_check(b, NULL, &tip, 0, NULL) != VEC_CHECK_OK)) {
-        msg_error(MSG_ERR_BAD_VECTOR, url, id);
-        str_reset(&creator);
-        str_addz(&creator, str_cstr(&ref));
-        (void)git_delete_refs(&creator);
+     * a mano, S-04; un URL riusato) ha un'altra nascita. D-142: ogni
+     * vettore della catena scaricata, dalla prima versione. */
+    if (!chain_trusted(b, &tip, birth, url, id)) {
         goto exit;
     }
     /* Da una copia (D-111): chi governa il file, perche' il file seguira'
@@ -274,23 +348,9 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
             if ((remote_fetch(str_cstr(&creator), id, str_cstr(&ref)) != GS_OK) ||
                 (git_batch_query(b, str_cstr(&ref), &tip) != GIT_OBJ_COMMIT)) {
                 msg_error(MSG_ERR_LINK_COPY_NO_AUTH, url, str_cstr(&creator));
-                str_reset(&out);
-                str_addz(&out, str_cstr(&ref));
-                (void)git_delete_refs(&out);
                 goto exit;
             }
-            if ((vec_check(b, NULL, &tip, 0, NULL) != VEC_CHECK_OK)) { /* D-142 */
-                msg_error(MSG_ERR_BAD_VECTOR, str_cstr(&creator), id);
-                str_reset(&out);
-                str_addz(&out, str_cstr(&ref));
-                (void)git_delete_refs(&out);
-                goto exit;
-            }
-            if (!chain_family(b, &tip, birth)) {
-                msg_error(MSG_ERR_NOT_FAMILY, str_cstr(&creator), id);
-                str_reset(&out);
-                str_addz(&out, str_cstr(&ref));
-                (void)git_delete_refs(&out);
+            if (!chain_trusted(b, &tip, birth, str_cstr(&creator), id)) {
                 goto exit;
             }
             oid_to_hex(&tip, ha);
@@ -308,9 +368,6 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
         }
     }
     if (!signed_from_birth(r, b, &tip, birth, url, id)) { /* D-133 */
-        str_reset(&out);
-        str_addz(&out, str_cstr(&ref));
-        (void)git_delete_refs(&out);
         goto exit;
     }
     rlist_version_name(b, &tip, id, name);
@@ -318,10 +375,14 @@ static int remote_source(const Repo_t *r, GitBatch_t *b, const char *arg,
     rc = GS_EXIT_OK;
 
 exit:
+    if ((rc != GS_EXIT_OK) && (drop != 0)) {
+        str_reset(&out);
+        str_addz(&out, str_cstr(&ref));
+        (void)git_delete_refs(&out);
+    }
     str_free(&out);
     str_free(&range);
     str_free(&resolved);
-    str_free(&cwd);
     str_free(&creator);
     str_free(&ref);
     return rc;
@@ -344,23 +405,19 @@ static int named_source(Repo_t *r, GitBatch_t *b, const char *arg,
     const char *upd[] = { "update-ref", NULL, NULL, NULL };
     char hex[OID_HEX_SIZE];
     Rlist_t list = RLIST_INIT;
-    Str_t cwd = STR_INIT;
     Str_t resolved = STR_INIT;
     Str_t ref = STR_INIT;
     Str_t sid = STR_INIT;
     const RlistChain_t *c;
     const RlistChain_t *hit = NULL;  /* la catena di cui l'URL e' l'autorita' */
     const RlistChain_t *copy = NULL; /* una copia con quel nome */
-    const SharedEntry_t *e;
     const char *url;
     unsigned nhit = 0U;
     unsigned ncopy = 0U;
     size_t k;
     int rc = GS_EXIT_ERROR;
 
-    str_addf(&cwd, "%s/%s", str_cstr(&r->top), str_cstr(&r->prefix));
-    if (remote_arg_url(str_cstr(&r->top), str_cstr(&cwd), arg, &resolved) != GS_OK) {
-        msg_error(MSG_ERR_CROWN_BAD_URL, arg);
+    if (!cmd_url_arg(r, arg, &resolved)) {
         goto exit;
     }
     url = str_cstr(&resolved);
@@ -423,21 +480,9 @@ static int named_source(Repo_t *r, GitBatch_t *b, const char *arg,
         goto exit;
     }
     /* Un file gia' collegato non si tocca: la ref /0 puo' essere quella di
-     * un link in attesa. */
-    e = repo_find_id(r, hit->id);
-    if ((e != NULL) && e->in_config) {
-        msg_error(MSG_ERR_ALREADY_LINKED,
-                  e->in_gitshared ? str_cstr(&e->name) : hit->id, hit->id);
-        goto exit;
-    }
-    /* La nascita dichiarata deve reggere al controllo di famiglia, come
-     * quella scritta dall'utente (D-130). */
-    if (!chain_family(b, &hit->tip, &hit->birth)) {
-        msg_error(MSG_ERR_NOT_FAMILY, url, hit->id);
-        goto exit;
-    }
-    if ((vec_check(b, NULL, &hit->tip, 0, NULL) != VEC_CHECK_OK)) { /* D-142 */
-        msg_error(MSG_ERR_BAD_VECTOR, url, hit->id);
+     * un link in attesa. La nascita dichiarata deve reggere al controllo di
+     * famiglia, come quella scritta dall'utente (D-130). */
+    if (already_linked(r, hit->id) || !chain_trusted(b, &hit->tip, &hit->birth, url, hit->id)) {
         goto exit;
     }
     if (!signed_from_birth(r, b, &hit->tip, &hit->birth, url, hit->id)) { /* D-133 */
@@ -469,7 +514,6 @@ exit:
     str_free(&sid);
     str_free(&ref);
     str_free(&resolved);
-    str_free(&cwd);
     return rc;
 }
 
@@ -725,33 +769,28 @@ exit:
 }
 
 /*
- * --to (D-161): la versione nella catena appena arrivata. In blob il suo
- * contenuto, in base il valore da scrivere in .gitshared. 0 con l'errore
- * stampato.
+ * --to (D-161): la versione nella catena appena arrivata, la cui punta e'
+ * tip. In blob il suo contenuto, in base il valore da scrivere in
+ * .gitshared. 0 con l'errore stampato.
  */
-static int link_to(GitBatch_t *b, const char *id, const char *label,
+static int link_to(GitBatch_t *b, const Oid_t *tip, const char *label,
                    const char *version, Oid_t *blob, Str_t *base)
 {
     static const Oid_t none = { 0U, { 0U } };
     Str_t name = STR_INIT;
     char hex[OID_HEX_SIZE];
-    Oid_t tip;
     Oid_t v;
     int ok = 0;
 
-    peers_incoming_ref(&name, id, 0U);
-    if (git_batch_query(b, str_cstr(&name), &tip) != GIT_OBJ_COMMIT) {
-        msg_error(MSG_ERR_CHAIN, label);
-    } else if (!cmd_version_named(b, label, version, &tip, &none, &none, &v)) {
+    if (!cmd_version_named(b, label, version, tip, &none, &none, &v)) {
         /* gia' detto */
     } else {
         oid_to_hex(&v, hex);
-        str_reset(&name);
         str_addf(&name, "%s:content", hex);
-        ok = (chain_is_ancestor(b, &v, &tip) == 1) &&
+        ok = (chain_is_ancestor(b, &v, tip) == 1) &&
              (git_batch_blob(b, str_cstr(&name), blob) != 0);
         if (ok) {
-            cmd_pinned_base(&v, &tip, base);
+            cmd_pinned_base(&v, tip, base);
         } else {
             msg_error(MSG_ERR_COMPARE_NOT_VERSION, version, label);
         }
@@ -760,76 +799,89 @@ static int link_to(GitBatch_t *b, const char *id, const char *label,
     return ok;
 }
 
-int cmd_link(int argc, char **argv)
+/* ------------------------------------------------------------------------
+ * Le fasi di cmd_link. Ognuna ritorna GS_EXIT_OK per andare avanti, o il
+ * codice di uscita con il messaggio stampato; link_finish chiude sempre.
+ * ------------------------------------------------------------------------ */
+
+static void link_init(Link_t *k)
 {
-    CmdOpts_t o;
-    Repo_t repo = REPO_INIT;
-    GitBatch_t batch;
-    Source_t src = { STR_INIT, STR_INIT, STR_INIT, REPO_INIT };
-    Adopt_t old = { STR_INIT, "", "", 0 };
-    PeerTally_t tally = { 0U, 0U, 0U };
-    const SharedEntry_t *se;
-    SharedEntry_t *e;
-    SharedEntry_t *other;
-    Str_t dest = STR_INIT;
-    Str_t name = STR_INIT;
-    Str_t id = STR_INIT;
-    Str_t peers = STR_INIT;
-    Str_t text = STR_INIT;
-    Str_t paths = STR_INIT;
-    Oid_t blob;
-    Oid_t head_blob;
-    Oid_t in_tip;  /* la catena arrivata, per la nascita (D-130) */
-    Oid_t birth;
-    char birth_hex[OID_HEX_SIZE];
-    char uuid[GS_ID_HEX_LEN + 1U];
-    char hex[OID_HEX_SIZE];
+    const Repo_t none = REPO_INIT;
+
+    k->repo = none;
+    k->arg = NULL;
+    k->arg2 = NULL;
+    k->arg_dest = NULL;
+    str_init(&k->src.top);
+    str_init(&k->src.rel);
+    str_init(&k->src.objfmt);
+    k->src.shared = none;
+    str_init(&k->old.name);
+    k->old.id[0] = '\0';
+    k->old.head[0] = '\0';
+    k->old.linked = 0;
+    str_init(&k->id);
+    str_init(&k->name);
+    str_init(&k->dest);
+    str_init(&k->second);
+    str_init(&k->pinned);
+    k->uuid[0] = '\0';
+    k->want.len = 0U;
+    k->blob.len = 0U;
+    k->in_tip.len = 0U;
+    k->base_v.len = 0U;
+    k->remote = 0;
+    k->by_name = 0;
+    k->relink = 0;
+    k->adopt = 0;
+    k->existing = 0;
+    k->no_base = 0;
+    k->write = 1;
+    k->dest_new = 1;
+    k->opened = 0;
+    k->hooks = 0;
+    k->undo = 0;
+    k->incoming = 0;
+    k->gs_new = 0;
+}
+
+/* Il collegamento detto con il messaggio id: destinazione, nome, sorgente. */
+static void link_say(const Link_t *k, eMsgId_t id)
+{
+    printf(msg(id), str_cstr(&k->dest), str_cstr(&k->name), str_cstr(&k->src.top));
+    putchar('\n');
+}
+
+/*
+ * Opzioni e argomenti; apre la repo. Forma remota (D-106, D-130): il
+ * secondo argomento e' l'ID firmato <uuid><nascita>, attaccati; solo l'UUID
+ * e' riconosciuto per dire che manca la nascita. Per nome (D-131): il
+ * secondo argomento non e' un ID e il primo indica una repo, non il file di
+ * un'altra repo locale.
+ */
+static int link_args(Link_t *k, int argc, char **argv)
+{
+    Str_t cwd = STR_INIT;
     const char *barg = NULL; /* la nascita dentro l'ID firmato */
     eSharedArg_t kind;
-    Oid_t want;       /* la nascita voluta, in remoto (D-130) */
-    uint8_t fetched = 0U;
     int first;
     int npos;
-    int remote = 0;   /* forma remota: <url> <id> [<dest>] (D-106) */
-    int by_name = 0;  /* forma remota per nome: <url> [<nome> [<dest>]] */
-    int has_dest = 0; /* l'ultimo argomento e' la destinazione */
-    Str_t cwd = STR_INIT;
-    Str_t second = STR_INIT; /* nome o ID firmato, per i messaggi */
-    int relink = 0;
-    int adopt = 0;
-    int existing = 0; /* la destinazione c'e' gia' (D-062) */
-    int no_base = 0;  /* --merge senza base (D-102) */
-    Oid_t base_v;     /* la base da scrivere in .gitshared (D-137) */
-    char base_hex[OID_HEX_SIZE];
-    Str_t pinned = STR_INIT; /* --to: il valore della base (D-160) */
-    int write = 1;    /* il file si scrive dall'ultima versione */
-    int dest_new = 1; /* il file non e' in HEAD: entra nel commit */
-    int opened = 0;
-    int hooks = 0;
-    int undo = 0;     /* C-21: sezione e attesa da togliere se fallisce */
-    int incoming = 0; /* C-33: ref temporanea da togliere se fallisce */
-    int gs_new = 0;   /* .gitshared non c'era */
     int rc = GS_EXIT_USAGE;
 
     first = cmd_parse(argc, argv,
                       CMD_OPT_COMMIT | CMD_OPT_FORCE | CMD_OPT_MERGE | CMD_OPT_ADOPT |
                           CMD_OPT_FROM_COPY | CMD_OPT_TO,
-                      MSG_USAGE_LINK, &o);
+                      MSG_USAGE_LINK, &k->o);
     if (first < 0) {
         goto exit;
     }
     npos = argc - first;
-    /* Forma remota (D-106, D-130): il secondo argomento e' l'ID firmato
-     * <uuid><nascita>, attaccati; solo l'UUID e' riconosciuto per dire
-     * che manca la nascita. */
-    uuid[0] = '\0';
-    want.len = 0U;
     if (npos >= 2) {
-        kind = shared_split_id(argv[first + 1], uuid, &barg);
-        remote = (kind != SHARED_ARG_NOT_ID);
+        kind = shared_split_id(argv[first + 1], k->uuid, &barg);
+        k->remote = (kind != SHARED_ARG_NOT_ID);
         if ((kind == SHARED_ARG_BAD) ||
             ((kind == SHARED_ARG_SIGNED) &&
-             (shared_birth_is_zero(barg) || !oid_from_hex(&want, barg, strlen(barg))))) {
+             (shared_birth_is_zero(barg) || !oid_from_hex(&k->want, barg, strlen(barg))))) {
             msg_error(MSG_ERR_LINK_BAD_BIRTH, argv[first + 1]);
             fputs(msg(MSG_USAGE_LINK), stderr);
             goto exit;
@@ -840,272 +892,307 @@ int cmd_link(int argc, char **argv)
         fputs(msg(MSG_USAGE_LINK), stderr);
         goto exit;
     }
-    if ((o.force != 0U) && (o.merge != 0U)) {
+    if ((k->o.force != 0U) && (k->o.merge != 0U)) {
         msg_error(MSG_ERR_FORCE_MERGE);
         fputs(msg(MSG_USAGE_LINK), stderr);
         goto exit;
     }
-    rc = cmd_open(&repo, &batch);
+    rc = cmd_open(&k->repo, &k->batch);
     if (rc != GS_EXIT_OK) {
         goto exit;
     }
-    opened = 1;
-    /* Per nome (D-131): il secondo argomento non e' un ID e il primo
-     * indica una repo, non il file di un'altra repo locale. */
-    str_addf(&cwd, "%s/%s", str_cstr(&repo.top), str_cstr(&repo.prefix));
-    if (!remote && remote_arg_is_repo(str_cstr(&cwd), argv[first])) {
-        remote = 1;
-        by_name = 1;
+    k->opened = 1;
+    rc = GS_EXIT_USAGE;
+    str_addf(&cwd, "%s/%s", str_cstr(&k->repo.top), str_cstr(&k->repo.prefix));
+    if (!k->remote && remote_arg_is_repo(str_cstr(&cwd), argv[first])) {
+        k->remote = 1;
+        k->by_name = 1;
     }
-    if (npos > (remote ? 3 : 2)) {
+    if (npos > (k->remote ? 3 : 2)) {
         msg_error(MSG_ERR_TOO_MANY_ARGS);
         fputs(msg(MSG_USAGE_LINK), stderr);
-        rc = GS_EXIT_USAGE;
         goto exit;
     }
-    if (by_name && (o.from_copy != 0U)) {
+    if (k->by_name && (k->o.from_copy != 0U)) {
         msg_error(MSG_ERR_LINK_NAME_FROM_COPY);
-        rc = GS_EXIT_USAGE;
         goto exit;
     }
-    has_dest = (npos == (remote ? 3 : 2));
-    rc = GS_EXIT_ERROR;
+    k->arg = argv[first];
+    k->arg2 = (npos >= 2) ? argv[first + 1] : NULL;
+    k->arg_dest = (npos == (k->remote ? 3 : 2)) ? argv[argc - 1] : NULL;
+    rc = GS_EXIT_OK;
 
-    /* --- sorgente ----------------------------------------------------- */
-    if (by_name) {
-        if (named_source(&repo, &batch, argv[first],
-                         (npos >= 2) ? argv[first + 1] : NULL, &src, &name, uuid,
-                         &want) != GS_EXIT_OK) {
-            goto exit;
+exit:
+    str_free(&cwd);
+    return rc;
+}
+
+/* La sorgente: per nome, remota o locale. In id, name e src. */
+static int link_source(Link_t *k)
+{
+    const SharedEntry_t *se;
+    char hex[OID_HEX_SIZE];
+
+    if (k->by_name) {
+        if (named_source(&k->repo, &k->batch, k->arg, k->arg2, &k->src, &k->name,
+                         k->uuid, &k->want) != GS_EXIT_OK) {
+            return GS_EXIT_ERROR;
         }
-        str_add(&id, uuid);
-        incoming = 1;
+        str_add(&k->id, k->uuid);
+        k->incoming = 1;
         /* Se .gitshared dice gia' una nascita (un clone), deve essere
          * quella della catena. */
-        e = repo_find_id(&repo, uuid);
-        if ((e != NULL) && e->in_gitshared && !shared_birth_is_zero(e->birth)) {
-            oid_to_hex(&want, hex);
-            if (strcmp(hex, e->birth) != 0) {
-                msg_error(MSG_ERR_LINK_BIRTH_DIFFERS, str_cstr(&e->path), e->birth);
-                goto exit;
-            }
+        if (birth_differs(&k->repo, k->uuid, &k->want)) {
+            return GS_EXIT_ERROR;
         }
-        if (npos >= 2) {
-            str_add(&second, argv[first + 1]);
+        if (k->arg2 != NULL) {
+            str_add(&k->second, k->arg2);
         } else {
-            oid_to_hex(&want, hex);
-            str_addf(&second, "%s%s", uuid, hex);
+            oid_to_hex(&k->want, hex);
+            str_addf(&k->second, "%s%s", k->uuid, hex);
         }
-    } else if (remote) {
-        str_add(&second, argv[first + 1]);
-        /* Un file gia' collegato non si tocca: il fetch sovrascriverebbe
-         * la ref temporanea di un link in attesa. */
-        e = repo_find_id(&repo, uuid);
-        if ((e != NULL) && e->in_config) {
-            msg_error(MSG_ERR_ALREADY_LINKED,
-                      e->in_gitshared ? str_cstr(&e->name) : uuid, uuid);
-            goto exit;
+    } else if (k->remote) {
+        str_add(&k->second, k->arg2);
+        if (already_linked(&k->repo, k->uuid)) {
+            return GS_EXIT_ERROR;
         }
         /* La nascita: sempre dall'utente, anche nel ri-aggancio dopo un
          * clone (decisione dell'autore). Mai dal remoto. Se .gitshared ne
          * dice gia' una, deve essere la stessa. */
-        if (want.len == 0U) {
-            msg_error(MSG_ERR_LINK_NEED_BIRTH, argv[first + 1]);
-            rc = GS_EXIT_USAGE;
-            goto exit;
+        if (k->want.len == 0U) {
+            msg_error(MSG_ERR_LINK_NEED_BIRTH, k->arg2);
+            return GS_EXIT_USAGE;
         }
-        if ((e != NULL) && e->in_gitshared && !shared_birth_is_zero(e->birth)) {
-            oid_to_hex(&want, hex);
-            if (strcmp(hex, e->birth) != 0) {
-                msg_error(MSG_ERR_LINK_BIRTH_DIFFERS, str_cstr(&e->path), e->birth);
-                goto exit;
-            }
+        if (birth_differs(&k->repo, k->uuid, &k->want) ||
+            (remote_source(&k->repo, &k->batch, k->arg, k->uuid, &k->want,
+                           (int)k->o.from_copy, &k->src, &k->name) != GS_EXIT_OK)) {
+            return GS_EXIT_ERROR;
         }
-        if (remote_source(&repo, &batch, argv[first], uuid, &want, (int)o.from_copy,
-                          &src, &name) != GS_EXIT_OK) {
-            goto exit;
-        }
-        str_add(&id, uuid);
-        incoming = 1;
+        str_add(&k->id, k->uuid);
+        k->incoming = 1;
     } else {
-        se = find_source(&repo, argv[first], &src);
+        se = find_source(&k->repo, k->arg, &k->src);
         if (se == NULL) {
-            goto exit;
+            return GS_EXIT_ERROR;
         }
-        str_add(&name, str_cstr(&se->name));
-        str_add(&id, se->id);
+        str_add(&k->name, str_cstr(&se->name));
+        str_add(&k->id, se->id);
     }
+    return GS_EXIT_OK;
+}
 
-    /* --- destinazione (D-028) ----------------------------------------- */
-    if (has_dest) {
-        if (!cmd_repo_path(&repo, argv[argc - 1], &dest) ||
-            (strchr(argv[argc - 1], '\n') != NULL) ||
-            !path_is_plain(str_cstr(&dest))) { /* C-31: dentro .git */
-            msg_error(MSG_ERR_DEST_PATH, argv[argc - 1]);
+/*
+ * La destinazione (D-028) e che cosa ne sara': ri-aggancio, --adopt
+ * (D-064), file che esiste (D-062) o file nuovo.
+ */
+static int link_dest(Link_t *k)
+{
+    Str_t text = STR_INIT;
+    SharedEntry_t *e;
+    int rc = GS_EXIT_ERROR;
+
+    if (k->arg_dest != NULL) {
+        if (!cmd_repo_path(&k->repo, k->arg_dest, &k->dest) ||
+            (strchr(k->arg_dest, '\n') != NULL) ||
+            !path_is_plain(str_cstr(&k->dest))) { /* C-31: dentro .git */
+            msg_error(MSG_ERR_DEST_PATH, k->arg_dest);
             goto exit;
         }
-    } else if (remote) {
+    } else if (k->remote) {
         /* il path nel creatore non si conosce: il nome del file, dalla
          * radice come in locale, se e' un nome semplice (S-08) */
-        if (!name_is_simple(str_cstr(&name)) ||
-            !path_join_norm("", str_cstr(&name), &dest)) {
-            msg_error(MSG_ERR_LINK_NAME_UNSAFE, str_cstr(&name), argv[first],
-                      str_cstr(&second));
+        if (!name_is_simple(str_cstr(&k->name)) ||
+            !path_join_norm("", str_cstr(&k->name), &k->dest)) {
+            msg_error(MSG_ERR_LINK_NAME_UNSAFE, str_cstr(&k->name), k->arg,
+                      str_cstr(&k->second));
             goto exit;
         }
     } else {
-        str_add(&dest, str_cstr(&src.rel));
+        str_add(&k->dest, str_cstr(&k->src.rel));
     }
-    if (shared_path_reserved(str_cstr(&dest))) {
-        msg_error(MSG_ERR_PATH_RESERVED, str_cstr(&dest)); /* B-36 */
+    if (shared_path_reserved(str_cstr(&k->dest))) {
+        msg_error(MSG_ERR_PATH_RESERVED, str_cstr(&k->dest)); /* B-36 */
         goto exit;
     }
-    e = repo_find_id(&repo, str_cstr(&id));
-    relink = (e != NULL) && e->in_gitshared && e->valid && !e->in_config;
-    if (relink) {
+    e = repo_find_id(&k->repo, str_cstr(&k->id));
+    k->relink = (e != NULL) && e->in_gitshared && e->valid && !e->in_config;
+    if (k->relink) {
         /* Ri-aggancio: vale la sezione che c'e' (nome e path locali). Il
          * file non si tocca mai: -f, --merge e --adopt non c'entrano. */
-        if (has_dest && !str_eq(&e->path, str_cstr(&dest))) {
-            msg_error(MSG_ERR_RELINK_PATH, str_cstr(&e->name),
-                      str_cstr(&e->path));
+        if ((k->arg_dest != NULL) && !str_eq(&e->path, str_cstr(&k->dest))) {
+            msg_error(MSG_ERR_RELINK_PATH, str_cstr(&e->name), str_cstr(&e->path));
             goto exit;
         }
-        if ((o.force != 0U) || (o.merge != 0U) || (o.adopt != 0U) || (o.to != NULL)) {
+        if ((k->o.force != 0U) || (k->o.merge != 0U) || (k->o.adopt != 0U) ||
+            (k->o.to != NULL)) {
             msg_error(MSG_ERR_RELINK_OPTS, str_cstr(&e->path));
             goto exit;
         }
-        str_reset(&dest);
-        str_add(&dest, str_cstr(&e->path));
-        str_reset(&name);
-        str_add(&name, str_cstr(&e->name));
-        write = 0;
-    } else if ((e != NULL) && (e->in_gitshared || e->in_config)) {
-        msg_error(MSG_ERR_ALREADY_LINKED, str_cstr(&name), str_cstr(&id));
+        str_reset(&k->dest);
+        str_add(&k->dest, str_cstr(&e->path));
+        str_reset(&k->name);
+        str_add(&k->name, str_cstr(&e->name));
+        k->write = 0;
+        rc = GS_EXIT_OK;
         goto exit;
-    } else {
-        /* Destinazione gia' shared con un altro ID (D-064). */
-        e = repo_find_path(&repo, str_cstr(&dest));
-        if ((e != NULL) && (o.adopt == 0U)) {
-            msg_error(MSG_ERR_DEST_SHARED, str_cstr(&dest), str_cstr(&e->name));
-            goto exit;
-        }
-        if ((e == NULL) && (o.adopt != 0U)) {
-            msg_error(MSG_ERR_ADOPT_NOT_SHARED, str_cstr(&dest));
-            goto exit;
-        }
-        if (e != NULL) {
-            str_reset(&dest);
-            str_add(&dest, str_cstr(&e->path)); /* il path dichiarato (C-29) */
-            rc = prepare_adopt(&batch, e, &old);
-            if (rc != GS_EXIT_OK) {
-                goto exit;
-            }
-            rc = GS_EXIT_ERROR;
-            adopt = 1;
-        }
-        /* Il nome della vecchia identita' si libera con --adopt. */
-        other = repo_find_name(&repo, str_cstr(&name));
-        if ((other != NULL) && !(adopt && str_eq(&old.name, str_cstr(&name)))) {
-            msg_error(MSG_ERR_NAME_USED, str_cstr(&name));
-            goto exit;
-        }
-        existing = cmd_path_exists(&repo, &batch, str_cstr(&dest));
-        str_reset(&text);
-        str_addf(&text, "%s/%s", str_cstr(&repo.top), str_cstr(&dest));
-        if (existing && sys_is_dir(str_cstr(&text))) {
-            msg_error(MSG_ERR_IS_DIR, str_cstr(&dest));
-            goto exit;
-        }
-        if (parent_is_file(&repo, &batch, str_cstr(&dest), &text)) {
-            msg_error(MSG_ERR_DEST_PARENT_FILE, str_cstr(&dest), str_cstr(&text));
-            goto exit;
-        }
-        write = !existing || (o.force != 0U);
-        if (!write && (o.to != NULL)) {
-            msg_error(MSG_ERR_LINK_TO_KEPT, str_cstr(&dest));
-            goto exit;
-        }
     }
+    if ((e != NULL) && (e->in_gitshared || e->in_config)) {
+        msg_error(MSG_ERR_ALREADY_LINKED, str_cstr(&k->name), str_cstr(&k->id));
+        goto exit;
+    }
+    /* Destinazione gia' shared con un altro ID (D-064). */
+    e = repo_find_path(&k->repo, str_cstr(&k->dest));
+    if ((e != NULL) && (k->o.adopt == 0U)) {
+        msg_error(MSG_ERR_DEST_SHARED, str_cstr(&k->dest), str_cstr(&e->name));
+        goto exit;
+    }
+    if ((e == NULL) && (k->o.adopt != 0U)) {
+        msg_error(MSG_ERR_ADOPT_NOT_SHARED, str_cstr(&k->dest));
+        goto exit;
+    }
+    if (e != NULL) {
+        str_reset(&k->dest);
+        str_add(&k->dest, str_cstr(&e->path)); /* il path dichiarato (C-29) */
+        rc = prepare_adopt(&k->batch, e, &k->old);
+        if (rc != GS_EXIT_OK) {
+            goto exit;
+        }
+        rc = GS_EXIT_ERROR;
+        k->adopt = 1;
+    }
+    /* Il nome della vecchia identita' si libera con --adopt. */
+    if ((repo_find_name(&k->repo, str_cstr(&k->name)) != NULL) &&
+        !(k->adopt && str_eq(&k->old.name, str_cstr(&k->name)))) {
+        msg_error(MSG_ERR_NAME_USED, str_cstr(&k->name));
+        goto exit;
+    }
+    k->existing = cmd_path_exists(&k->repo, &k->batch, str_cstr(&k->dest));
+    str_addf(&text, "%s/%s", str_cstr(&k->repo.top), str_cstr(&k->dest));
+    if (k->existing && sys_is_dir(str_cstr(&text))) {
+        msg_error(MSG_ERR_IS_DIR, str_cstr(&k->dest));
+        goto exit;
+    }
+    if (parent_is_file(&k->repo, &k->batch, str_cstr(&k->dest), &text)) {
+        msg_error(MSG_ERR_DEST_PARENT_FILE, str_cstr(&k->dest), str_cstr(&text));
+        goto exit;
+    }
+    k->write = !k->existing || (k->o.force != 0U);
+    if (!k->write && (k->o.to != NULL)) {
+        msg_error(MSG_ERR_LINK_TO_KEPT, str_cstr(&k->dest));
+        goto exit;
+    }
+    rc = GS_EXIT_OK;
 
-    /* --- sorgente in attesa: la si completa (D-100) ------------------- */
-    if (!remote && !source_settle(&src, str_cstr(&id))) {
-        msg_error(MSG_ERR_SRC_PENDING, argv[first], str_cstr(&src.top));
+exit:
+    str_free(&text);
+    return rc;
+}
+
+/*
+ * La catena, prima di scrivere: sorgente in attesa completata (D-100),
+ * limite dei peer (B-38), fetch in refs/shared-incoming/<id>/0 (D-040; in
+ * remoto e' gia' arrivata), contenuto, vettori, --to e, per una
+ * destinazione che esiste, la base (D-062, D-029).
+ */
+static int link_chain(Link_t *k)
+{
+    PeerTally_t tally = { 0U, 0U, 0U };
+    Str_t peers = STR_INIT;
+    Str_t text = STR_INIT;
+    Oid_t head_blob;
+    uint8_t fetched = 0U;
+    int rc = GS_EXIT_ERROR;
+
+    if (!k->remote && !source_settle(&k->src, str_cstr(&k->id))) {
+        msg_error(MSG_ERR_SRC_PENDING, k->arg, str_cstr(&k->src.top));
         goto exit;
     }
     /* B-38: il gruppo (la sorgente e i suoi peer) diventa l'elenco dei peer
      * di questa repo, e questa repo entra in quello di ognuno: al piu'
      * GS_PEER_MAX. Si controlla qui, prima di scrivere qualcosa. */
-    if (!remote && (peers_of(str_cstr(&src.top), str_cstr(&id), &peers) == GS_OK) &&
+    if (!k->remote && (peers_of(str_cstr(&k->src.top), str_cstr(&k->id), &peers) == GS_OK) &&
         ((str_zcount(&peers) + 1U) > GS_PEER_MAX)) {
-        msg_error(MSG_ERR_TOO_MANY_PEERS, str_cstr(&dest), GS_PEER_MAX);
+        msg_error(MSG_ERR_TOO_MANY_PEERS, str_cstr(&k->dest), GS_PEER_MAX);
         goto exit;
     }
     str_reset(&peers);
-
-    /* --- catena: fetch in refs/shared-incoming/<id>/0 (D-040); in
-     * remoto e' gia' arrivata (remote_source) ---------------------------- */
-    if (remote) {
+    if (k->remote) {
         fetched = 1U;
     } else {
-        str_addz(&peers, str_cstr(&src.top));
-        peers_fetch(str_cstr(&dest), str_cstr(&id), &peers, &fetched, &tally);
-        incoming = (fetched != 0U);
+        str_addz(&peers, str_cstr(&k->src.top));
+        peers_fetch(str_cstr(&k->dest), str_cstr(&k->id), &peers, &fetched, &tally);
+        k->incoming = (fetched != 0U);
     }
-    peers_incoming_ref(&text, str_cstr(&id), 0U);
+    peers_incoming_ref(&text, str_cstr(&k->id), 0U);
     str_add(&text, ":content");
-    if ((fetched == 0U) || (git_batch_blob(&batch, str_cstr(&text), &blob) == 0)) {
-        msg_error(MSG_ERR_SRC_NO_VERSIONS, argv[first], str_cstr(&src.top));
+    if ((fetched == 0U) || (git_batch_blob(&k->batch, str_cstr(&text), &k->blob) == 0)) {
+        msg_error(MSG_ERR_SRC_NO_VERSIONS, k->arg, str_cstr(&k->src.top));
         goto exit;
     }
-    if (!remote) {
-        /* D-142: i vettori della catena del peer, dalla prima versione
-         * (in remoto li ha gia' controllati remote_source) */
-        Oid_t peer_tip;
-
-        peers_incoming_ref(&text, str_cstr(&id), 0U);
-        if ((git_batch_query(&batch, str_cstr(&text), &peer_tip) != GIT_OBJ_COMMIT) ||
-            (vec_check(&batch, NULL, &peer_tip, 0, NULL) != VEC_CHECK_OK)) {
-            msg_error(MSG_ERR_BAD_VECTOR, str_cstr(&src.top), str_cstr(&id));
-            goto exit;
-        }
-    }
-    if ((o.to != NULL) && !link_to(&batch, str_cstr(&id), str_cstr(&dest), o.to, &blob,
-                                   &pinned)) {
+    peers_incoming_ref(&text, str_cstr(&k->id), 0U);
+    if (git_batch_query(&k->batch, str_cstr(&text), &k->in_tip) != GIT_OBJ_COMMIT) {
+        msg_error(MSG_ERR_CHAIN, str_cstr(&k->dest));
         goto exit;
     }
-    if (!remote && write && (o.to == NULL) && source_differs(&src, &blob)) {
-        msg_warning(MSG_WARN_LINK_SOURCE_DIFFERS, argv[first]); /* B-44 */
+    /* D-142: i vettori della catena del peer, dalla prima versione (in
+     * remoto li ha gia' controllati remote_source) */
+    if (!k->remote && (vec_check(&k->batch, NULL, &k->in_tip, 0, NULL) != VEC_CHECK_OK)) {
+        msg_error(MSG_ERR_BAD_VECTOR, str_cstr(&k->src.top), str_cstr(&k->id));
+        goto exit;
     }
-
-    /* --- destinazione che esiste: serve una base (D-062, D-029) -------- */
-    if (existing && (write == 0)) {
-        rc = check_existing(&repo, &batch, str_cstr(&id), str_cstr(&dest),
-                            (int)o.merge, &no_base, &base_v);
+    if ((k->o.to != NULL) &&
+        !link_to(&k->batch, &k->in_tip, str_cstr(&k->dest), k->o.to, &k->blob, &k->pinned)) {
+        goto exit;
+    }
+    if (!k->remote && k->write && (k->o.to == NULL) && source_differs(&k->src, &k->blob)) {
+        msg_warning(MSG_WARN_LINK_SOURCE_DIFFERS, k->arg); /* B-44 */
+    }
+    if (k->existing && (k->write == 0)) {
+        rc = check_existing(&k->repo, &k->batch, str_cstr(&k->id), str_cstr(&k->dest),
+                            (int)k->o.merge, &k->no_base, &k->base_v);
         if (rc != GS_EXIT_OK) {
             goto exit;
         }
-        rc = GS_EXIT_ERROR;
     }
     str_reset(&text);
-    str_addf(&text, "HEAD:%s", str_cstr(&dest));
-    dest_new = !git_batch_blob(&batch, str_cstr(&text), &head_blob);
+    str_addf(&text, "HEAD:%s", str_cstr(&k->dest));
+    k->dest_new = !git_batch_blob(&k->batch, str_cstr(&text), &head_blob);
+    rc = GS_EXIT_OK;
 
-    /* --- scrittura: attesa per prima (come set) ------------------------- */
-    if (cmd_set_pending(&repo, str_cstr(&id), "link", str_cstr(&dest),
-                        str_cstr(&src.top), remote, NULL) != GS_OK) {
+exit:
+    str_free(&text);
+    str_free(&peers);
+    return rc;
+}
+
+/*
+ * La scrittura: l'attesa per prima (come set), la vecchia identita' con
+ * --adopt, la sezione in .gitshared con nascita e base, il file, lo
+ * staging.
+ */
+static int link_write(Link_t *k)
+{
+    Str_t text = STR_INIT;
+    Oid_t birth;
+    char birth_hex[OID_HEX_SIZE];
+    char base_hex[OID_HEX_SIZE];
+    int rc = GS_EXIT_ERROR;
+
+    if (cmd_set_pending(&k->repo, str_cstr(&k->id), "link", str_cstr(&k->dest),
+                        str_cstr(&k->src.top), k->remote, NULL) != GS_OK) {
         msg_error(MSG_ERR_PENDING);
         goto exit;
     }
-    incoming = 0; /* ora la ref serve all'attesa */
-    if (adopt) {
+    k->incoming = 0; /* ora la ref serve all'attesa */
+    if (k->adopt) {
         /* La vecchia identita' esce con lo stesso commit (D-064). */
-        if (old.linked &&
-            (cmd_set_pending(&repo, old.id, "unlink", str_cstr(&dest), NULL, 0,
-                             old.head) != GS_OK)) {
+        if (k->old.linked &&
+            (cmd_set_pending(&k->repo, k->old.id, "unlink", str_cstr(&k->dest), NULL, 0,
+                             k->old.head) != GS_OK)) {
             msg_error(MSG_ERR_PENDING);
             goto exit;
         }
-        if (cmd_drop_gitshared(&repo, str_cstr(&old.name)) != GS_OK) {
+        if (cmd_drop_gitshared(&k->repo, str_cstr(&k->old.name)) != GS_OK) {
             msg_error(MSG_ERR_WRITE_GITSHARED);
             goto exit;
         }
@@ -1114,47 +1201,37 @@ int cmd_link(int argc, char **argv)
      * che e' fidata come ogni dato locale (S-13); zero se il file e' solo
      * locale. In remoto: quella dell'ID firmato <uuid><nascita>. */
     birth_hex[0] = '\0';
-    if (remote) {
-        oid_to_hex(&want, birth_hex); /* controllata da remote_source */
+    if (k->remote) {
+        oid_to_hex(&k->want, birth_hex); /* controllata da remote_source */
+    } else if ((chain_birth(&k->batch, &k->in_tip, &birth) == GS_OK) && (birth.len > 0U)) {
+        oid_to_hex(&birth, birth_hex);
     } else {
-        peers_incoming_ref(&text, str_cstr(&id), 0U);
-        if ((git_batch_query(&batch, str_cstr(&text), &in_tip) == GIT_OBJ_COMMIT) &&
-            (chain_birth(&batch, &in_tip, &birth) == GS_OK) && (birth.len > 0U)) {
-            oid_to_hex(&birth, birth_hex);
-        }
+        /* file solo locale: nascita zero */
     }
-    str_reset(&text);
-    str_addf(&text, "%s/.gitshared", str_cstr(&repo.top));
-    gs_new = !file_exists(str_cstr(&text));
+    str_addf(&text, "%s/.gitshared", str_cstr(&k->repo.top));
+    k->gs_new = !file_exists(str_cstr(&text));
     /* La base (D-137): la versione collegata, cioe' la catena arrivata;
      * per una destinazione che esiste quella trovata da check_existing, o
      * "none" se non c'e' (--merge, unione senza base, D-029). */
-    if (existing && (write == 0)) {
-        if (no_base != 0) {
+    if (k->existing && (k->write == 0)) {
+        if (k->no_base != 0) {
             (void)snprintf(base_hex, sizeof base_hex, "none");
         } else {
-            oid_to_hex(&base_v, base_hex);
+            oid_to_hex(&k->base_v, base_hex);
         }
     } else {
-        peers_incoming_ref(&text, str_cstr(&id), 0U);
-        if (git_batch_query(&batch, str_cstr(&text), &base_v) != GIT_OBJ_COMMIT) {
-            msg_error(MSG_ERR_CHAIN, str_cstr(&dest));
-            goto exit;
-        }
-        oid_to_hex(&base_v, base_hex);
+        oid_to_hex(&k->in_tip, base_hex);
     }
-    str_reset(&text);
-    str_addf(&text, "%s/.gitshared", str_cstr(&repo.top));
-    if (!relink && (cmd_write_gitshared(&repo, str_cstr(&name), str_cstr(&id),
-                                        birth_hex, str_cstr(&dest),
-                                        (o.to != NULL) ? str_cstr(&pinned)
-                                                       : base_hex) != GS_OK)) {
+    if (!k->relink &&
+        (cmd_write_gitshared(&k->repo, str_cstr(&k->name), str_cstr(&k->id), birth_hex,
+                             str_cstr(&k->dest),
+                             (k->o.to != NULL) ? str_cstr(&k->pinned) : base_hex) != GS_OK)) {
         msg_error(MSG_ERR_WRITE_GITSHARED);
         goto exit;
     }
-    undo = !relink && !adopt; /* C-21: da qui un errore toglie sezione e attesa */
-    if (write && (cmd_write_file(&repo, str_cstr(&dest), &blob) != GS_OK)) {
-        msg_error(MSG_ERR_WRITE_FILE, str_cstr(&dest));
+    k->undo = !k->relink && !k->adopt; /* C-21: da qui un errore toglie sezione e attesa */
+    if (k->write && (cmd_write_file(&k->repo, str_cstr(&k->dest), &k->blob) != GS_OK)) {
+        msg_error(MSG_ERR_WRITE_FILE, str_cstr(&k->dest));
         goto exit;
     }
     /* Ri-aggancio: il file non si tocca. Se non e' in HEAD (attesa
@@ -1162,39 +1239,49 @@ int cmd_link(int argc, char **argv)
      * .gitshared; se c'e', eventuali modifiche dell'utente restano fuori
      * dal commit. Una destinazione che esiste e' gia' nell'index
      * (check_existing): quello che c'e' in staging resta com'e'. */
-    if (relink && dest_new && (cmd_stage(&repo, str_cstr(&dest)) != GS_OK)) {
-        msg_error(MSG_ERR_WRITE_FILE, str_cstr(&dest));
+    if (k->relink && k->dest_new && (cmd_stage(&k->repo, str_cstr(&k->dest)) != GS_OK)) {
+        msg_error(MSG_ERR_WRITE_FILE, str_cstr(&k->dest));
         goto exit;
     }
-    if (cmd_stage(&repo, ".gitshared") != GS_OK) {
+    if (cmd_stage(&k->repo, ".gitshared") != GS_OK) {
         msg_error(MSG_ERR_STAGE_GITSHARED);
         goto exit;
     }
-    undo = 0;
-    hooks = 1; /* REQ-F-016: installati alla fine, vedi exit */
+    k->undo = 0;
+    k->hooks = 1; /* REQ-F-016: installati alla fine, in link_finish */
+    rc = GS_EXIT_OK;
 
-    /* --- la repo in memoria, per gli hook ------------------------------ */
-    if (adopt) {
-        e = repo_find_id(&repo, old.id);
+exit:
+    str_free(&text);
+    return rc;
+}
+
+/* La repo in memoria come appena scritta, per gli hook. */
+static void link_memory(Link_t *k)
+{
+    SharedEntry_t *e;
+
+    if (k->adopt) {
+        e = repo_find_id(&k->repo, k->old.id);
         if (e != NULL) {
             e->in_gitshared = 0U;
-            if (old.linked) {
-                str_add(&e->pending_path, str_cstr(&dest));
-                str_add(&e->pending_branch, str_cstr(&repo.branch));
-                str_add(&e->pending_commit, old.head);
+            if (k->old.linked) {
+                str_add(&e->pending_path, str_cstr(&k->dest));
+                str_add(&e->pending_branch, str_cstr(&k->repo.branch));
+                str_add(&e->pending_commit, k->old.head);
                 e->pending = SHARED_PENDING_UNLINK;
             }
         }
     }
-    if (!relink) {
-        e = repo_add(&repo);
-        str_add(&e->name, str_cstr(&name));
-        str_add(&e->path, str_cstr(&dest));
-        memcpy(e->id, str_cstr(&id), GS_ID_HEX_LEN + 1U);
+    if (!k->relink) {
+        e = repo_add(&k->repo);
+        str_add(&e->name, str_cstr(&k->name));
+        str_add(&e->path, str_cstr(&k->dest));
+        memcpy(e->id, str_cstr(&k->id), GS_ID_HEX_LEN + 1U);
         e->in_gitshared = 1U;
         e->valid = 1U;
     } else {
-        e = repo_find_id(&repo, str_cstr(&id));
+        e = repo_find_id(&k->repo, str_cstr(&k->id));
     }
     /* Come la chiave appena scritta (D-113): un ri-aggancio puo' avere
      * campi letti da chiavi vecchie rimaste. */
@@ -1202,111 +1289,150 @@ int cmd_link(int argc, char **argv)
     str_reset(&e->pending_path);
     str_reset(&e->pending_branch);
     str_reset(&e->pending_commit);
-    str_add(&e->pending_src, str_cstr(&src.top));
-    str_add(&e->pending_path, str_cstr(&dest));
-    str_add(&e->pending_branch, str_cstr(&repo.branch));
+    str_add(&e->pending_src, str_cstr(&k->src.top));
+    str_add(&e->pending_path, str_cstr(&k->dest));
+    str_add(&e->pending_branch, str_cstr(&k->repo.branch));
     e->in_config = 1U;
     e->pending = SHARED_PENDING_LINK;
     e->pending_packed = 1U;
-    e->pending_remote = (remote != 0) ? 1U : 0U;
+    e->pending_remote = (k->remote != 0) ? 1U : 0U;
+}
 
-    /* Ri-aggancio con la sezione gia' committata (es. un clone): niente
-     * da committare, il collegamento vale subito. */
-    if (relink) {
-        if (cmd_reopen(&repo, &batch) != GS_EXIT_OK) {
-            opened = 0;
+/*
+ * Ri-aggancio con la sezione gia' committata (es. un clone): niente da
+ * committare, il collegamento vale subito. Senza -c: in staging. Con -c:
+ * commit dedicato di .gitshared e del file (D-007), poi il completamento
+ * con un cat-file che veda il nuovo HEAD.
+ */
+static int link_commit(Link_t *k)
+{
+    Str_t text = STR_INIT;
+    Str_t paths = STR_INIT;
+    const SharedEntry_t *e;
+    const char *message = k->o.message;
+    int rc = GS_EXIT_ERROR;
+
+    if (k->relink) {
+        if (cmd_reopen(&k->repo, &k->batch) != GS_EXIT_OK) {
+            k->opened = 0;
             goto exit;
         }
-        e = repo_find_id(&repo, str_cstr(&id));
+        e = repo_find_id(&k->repo, str_cstr(&k->id));
         if ((e != NULL) && (e->pending == SHARED_PENDING_NONE)) {
-            printf(msg(MSG_LINK_DONE), str_cstr(&dest), str_cstr(&name),
-                   str_cstr(&src.top));
-            putchar('\n');
+            link_say(k, MSG_LINK_DONE);
             rc = GS_EXIT_OK;
             goto exit;
         }
     }
-
-    if (o.commit == 0U) {
-        printf(msg(MSG_LINK_STAGED), str_cstr(&dest), str_cstr(&name),
-               str_cstr(&src.top));
-        putchar('\n');
+    if (k->o.commit == 0U) {
+        link_say(k, MSG_LINK_STAGED);
         rc = GS_EXIT_OK;
-        goto exit; /* note sotto, in exit */
+        goto exit; /* note in link_finish */
     }
-
-    /* --- commit dedicato: .gitshared e il file (D-007) ------------------ */
-    str_reset(&text);
-    if (o.message == NULL) {
-        str_addf(&text, msg(MSG_LINK_COMMIT_MSG), str_cstr(&dest));
-        o.message = str_cstr(&text);
+    if (message == NULL) {
+        str_addf(&text, msg(MSG_LINK_COMMIT_MSG), str_cstr(&k->dest));
+        message = str_cstr(&text);
     }
     str_addz(&paths, ".gitshared");
-    if (dest_new || write) {
-        str_addz(&paths, str_cstr(&dest));
+    if (k->dest_new || k->write) {
+        str_addz(&paths, str_cstr(&k->dest));
     }
-    if (cmd_commit(&repo, o.message, &paths) != GS_OK) {
+    if (cmd_commit(&k->repo, message, &paths) != GS_OK) {
         msg_error(MSG_ERR_COMMIT);
         goto exit;
     }
-    /* Completamento con un cat-file che veda il nuovo HEAD. */
-    if (cmd_reopen(&repo, &batch) != GS_EXIT_OK) {
-        opened = 0;
+    if (cmd_reopen(&k->repo, &k->batch) != GS_EXIT_OK) {
+        k->opened = 0;
         goto exit;
     }
-    e = repo_find_path(&repo, str_cstr(&dest));
+    e = repo_find_path(&k->repo, str_cstr(&k->dest));
     if ((e != NULL) && (e->pending == SHARED_PENDING_NONE)) {
-        printf(msg(MSG_LINK_DONE), str_cstr(&dest), str_cstr(&name),
-               str_cstr(&src.top));
-        putchar('\n');
+        link_say(k, MSG_LINK_DONE);
     }
     rc = GS_EXIT_OK;
 
 exit:
-    if ((rc != GS_EXIT_OK) && (undo != 0)) {
-        undo_link(&repo, str_cstr(&id), str_cstr(&name), gs_new);
-        incoming = 1;
+    str_free(&paths);
+    str_free(&text);
+    return rc;
+}
+
+/*
+ * Fine, con qualunque esito: se e' fallito, sezione, attesa e ref
+ * temporanea tolte (C-21, C-33); se e' riuscito, l'evento (D-149) e che
+ * cosa succede al file. Poi gli hook e la memoria.
+ */
+static void link_finish(Link_t *k, int rc)
+{
+    Str_t ref = STR_INIT;
+    Str_t refs = STR_INIT;
+
+    if ((rc != GS_EXIT_OK) && (k->undo != 0)) {
+        undo_link(&k->repo, str_cstr(&k->id), str_cstr(&k->name), k->gs_new);
+        k->incoming = 1;
     }
-    if ((rc != GS_EXIT_OK) && (incoming != 0)) {
+    if ((rc != GS_EXIT_OK) && (k->incoming != 0)) {
         /* C-33: nessun'attesa la usa, e nessun comando la toglierebbe */
-        peers_incoming_ref(&text, str_cstr(&id), 0U);
-        str_reset(&paths);
-        str_addz(&paths, str_cstr(&text));
-        (void)git_delete_refs(&paths);
+        peers_incoming_ref(&ref, str_cstr(&k->id), 0U);
+        str_addz(&refs, str_cstr(&ref));
+        (void)git_delete_refs(&refs);
     }
-    if ((rc == GS_EXIT_OK) && (opened != 0)) {
-        events_add(str_cstr(&repo.top), "link", str_cstr(&id), NULL); /* D-149 */
+    if ((rc == GS_EXIT_OK) && (k->opened != 0)) {
+        events_add(str_cstr(&k->repo.top), "link", str_cstr(&k->id), NULL); /* D-149 */
     }
     /* Che cosa succede al file, dopo il messaggio del collegamento. */
-    if ((rc == GS_EXIT_OK) && adopt) {
-        printf(msg(MSG_LINK_ADOPTED), str_cstr(&dest), old.id);
+    if ((rc == GS_EXIT_OK) && k->adopt) {
+        printf(msg(MSG_LINK_ADOPTED), str_cstr(&k->dest), k->old.id);
         putchar('\n');
     }
-    if ((rc == GS_EXIT_OK) && existing && (write == 0)) {
-        printf(msg(no_base ? MSG_LINK_NO_BASE_NEXT : MSG_LINK_KEPT),
-               str_cstr(&dest));
+    if ((rc == GS_EXIT_OK) && k->existing && (k->write == 0)) {
+        printf(msg(k->no_base ? MSG_LINK_NO_BASE_NEXT : MSG_LINK_KEPT), str_cstr(&k->dest));
         putchar('\n');
     }
     /* Hook alla fine, quando l'attesa e' aperta o gia' chiusa: il
      * post-commit serve solo se resta aperta (D-100). Un errore e' solo un
      * avviso. */
-    if ((opened != 0) && (hooks != 0)) {
-        (void)hooks_sync(&repo);
+    if ((k->opened != 0) && (k->hooks != 0)) {
+        (void)hooks_sync(&k->repo);
     }
-    if (opened != 0) {
-        git_batch_close(&batch);
-        repo_close(&repo);
+    if (k->opened != 0) {
+        git_batch_close(&k->batch);
+        repo_close(&k->repo);
     }
-    source_free(&src);
-    str_free(&old.name);
-    str_free(&pinned);
-    str_free(&second);
-    str_free(&cwd);
-    str_free(&paths);
-    str_free(&text);
-    str_free(&peers);
-    str_free(&id);
-    str_free(&name);
-    str_free(&dest);
+    source_free(&k->src);
+    str_free(&k->old.name);
+    str_free(&k->pinned);
+    str_free(&k->second);
+    str_free(&k->id);
+    str_free(&k->name);
+    str_free(&k->dest);
+    str_free(&refs);
+    str_free(&ref);
+}
+
+int cmd_link(int argc, char **argv)
+{
+    Link_t k;
+    int rc;
+
+    link_init(&k);
+    rc = link_args(&k, argc, argv);
+    if (rc == GS_EXIT_OK) {
+        rc = link_source(&k);
+    }
+    if (rc == GS_EXIT_OK) {
+        rc = link_dest(&k);
+    }
+    if (rc == GS_EXIT_OK) {
+        rc = link_chain(&k);
+    }
+    if (rc == GS_EXIT_OK) {
+        rc = link_write(&k);
+    }
+    if (rc == GS_EXIT_OK) {
+        link_memory(&k);
+        rc = link_commit(&k);
+    }
+    link_finish(&k, rc);
     return rc;
 }

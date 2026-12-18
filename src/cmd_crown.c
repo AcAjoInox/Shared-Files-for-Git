@@ -558,15 +558,12 @@ static int remote_side(Crown_t *c, const char *url, Oid_t *u, Auth_t *au)
 static int crown_url(Crown_t *c, const char *arg)
 {
     Str_t url = STR_INIT;
-    Str_t cwd = STR_INIT;
     Auth_t au = AUTH_INIT;
     Oid_t u;
     int side;
     int rc = GS_EXIT_ERROR;
 
-    str_addf(&cwd, "%s/%s", str_cstr(&c->r->top), str_cstr(&c->r->prefix));
-    if (remote_arg_url(str_cstr(&c->r->top), str_cstr(&cwd), arg, &url) != GS_OK) {
-        msg_error(MSG_ERR_CROWN_BAD_URL, arg);
+    if (!cmd_url_arg(c->r, arg, &url)) {
         goto exit;
     }
     if (remote_same(str_cstr(&url), str_cstr(&c->rv->authority))) {
@@ -588,7 +585,6 @@ static int crown_url(Crown_t *c, const char *arg)
 exit:
     drop_tmp(c);
     auth_free(&au);
-    str_free(&cwd);
     str_free(&url);
     return rc;
 }

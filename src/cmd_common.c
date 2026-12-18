@@ -1426,6 +1426,20 @@ int cmd_repo_path(const Repo_t *r, const char *user_path, Str_t *out)
     return ok && (out->len <= GS_PATH_MAX);
 }
 
+int cmd_url_arg(const Repo_t *r, const char *arg, Str_t *url)
+{
+    Str_t cwd = STR_INIT;
+    int ok;
+
+    str_addf(&cwd, "%s/%s", str_cstr(&r->top), str_cstr(&r->prefix));
+    ok = (remote_arg_url(str_cstr(&r->top), str_cstr(&cwd), arg, url) == GS_OK);
+    if (!ok) {
+        msg_error(MSG_ERR_CROWN_BAD_URL, arg);
+    }
+    str_free(&cwd);
+    return ok;
+}
+
 int cmd_skip_entry(const char *path, eState_t st, int named)
 {
     eMsgId_t id = MSG_SKIP_STATE;

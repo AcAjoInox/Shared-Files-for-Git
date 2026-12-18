@@ -28,7 +28,6 @@
 
 #include "cmd.h"
 #include "cmd_common.h"
-#include "remote.h"
 #include "rlist.h"
 
 static void print_porcelain(const Rlist_t *l, const char *url, int eol)
@@ -107,7 +106,6 @@ int cmd_ls(int argc, char **argv)
     Repo_t repo = REPO_INIT;
     GitBatch_t batch;
     Rlist_t list = RLIST_INIT;
-    Str_t cwd = STR_INIT;
     Str_t url = STR_INIT;
     const char *arg = NULL;
     int porcelain = 0;
@@ -149,11 +147,8 @@ int cmd_ls(int argc, char **argv)
     opened = 1;
     rc = GS_EXIT_ERROR;
 
-    /* L'argomento come in link e crown: il nome di un remote, un URL, un
-     * path relativo alla cartella corrente. */
-    str_addf(&cwd, "%s/%s", str_cstr(&repo.top), str_cstr(&repo.prefix));
-    if (remote_arg_url(str_cstr(&repo.top), str_cstr(&cwd), arg, &url) != GS_OK) {
-        msg_error(MSG_ERR_CROWN_BAD_URL, arg);
+    /* L'argomento come in link e crown. */
+    if (!cmd_url_arg(&repo, arg, &url)) {
         goto exit;
     }
     if (rlist_fetch(&batch, str_cstr(&url), &list) != GS_OK) {
@@ -174,6 +169,5 @@ exit:
         repo_close(&repo);
     }
     str_free(&url);
-    str_free(&cwd);
     return rc;
 }
