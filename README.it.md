@@ -13,7 +13,7 @@ Il file resta un file normale: chi usa la repo senza l'estensione installata lo 
 
 ## Installazione
 
-**Windows, senza compilare.** Scarica [`dist/windows/git-shared.exe`](dist/windows/git-shared.exe) (compilato dall'ultimo tag, v0.19.0) e mettilo in una cartella del `PATH`, per esempio `%USERPROFILE%\bin`. Serve solo git 2.34 o più recente. Verifica con `git shared -h`; il manuale è in `git shared help`. Per `git shared maps` e `git shared live`, mettici accanto [`git-shared-maps.exe`](dist/windows/git-shared-maps.exe) e [`git-shared-live.exe`](dist/windows/git-shared-live.exe). I file non sono firmati: la prima volta Windows potrebbe chiedere conferma.
+**Windows, senza compilare.** Scarica [`dist/windows/git-shared.exe`](dist/windows/git-shared.exe) (compilato dall'ultimo tag, v0.20.0) e mettilo in una cartella del `PATH`, per esempio `%USERPROFILE%\bin`. Serve solo git 2.34 o più recente. Verifica con `git shared -h`; il manuale è in `git shared help`. Per `git shared maps`, `git shared live` e `git shared group`, mettici accanto [`git-shared-maps.exe`](dist/windows/git-shared-maps.exe), [`git-shared-live.exe`](dist/windows/git-shared-live.exe) e [`git-shared-group.exe`](dist/windows/git-shared-group.exe). I file non sono firmati: la prima volta Windows potrebbe chiedere conferma.
 
 **Dai sorgenti.** Servono git 2.34 o più recente, `make` e `gcc` (su Windows MinGW-w64).
 
