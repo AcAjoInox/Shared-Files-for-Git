@@ -6,7 +6,7 @@
 #                   quello di "git shared live" (D-149),
 #                   build/git-shared-group, quello di "git shared group"
 #                   (D-158), e build/git-shared-twin, quello di
-#                   "git shared twin"
+#                   "git shared twin", se c'e' twin/ (in sviluppo)
 #   make test       compila ed esegue i test in test/ (serve sh: Git Bash),
 #                   JOBS alla volta: di default meta' dei processori,
 #                   make test JOBS=1 per uno alla volta
@@ -35,6 +35,8 @@
 # group/ e' git-shared-group, con la lettura della porcelain di maps.
 # twin/ e' git-shared-twin: un guscio in C con dentro il motore in Python
 # (twin/engine.py), che serve solo a chi lo lancia e non per compilare.
+# Per ora e' in sviluppo e non versionato (.gitignore): si compila solo se
+# la cartella c'e'.
 #
 # PREFIX di default: ~/bin su Linux, %USERPROFILE%\bin su Windows.
 # Su Windows serve MinGW-w64 GCC. make funziona da Git Bash, PowerShell e cmd.
@@ -144,7 +146,8 @@ TWIN_TXT := help/twin.txt help/it/twin.txt
 TWIN_HELP_C := $(TWIN_DIR)/help_text.c
 TWIN_ENGINE_C := $(TWIN_DIR)/engine.c
 TWIN_OBJ := $(TWIN_DIR)/twin.o $(TWIN_DIR)/help_text.o $(TWIN_DIR)/engine.o
-TWIN_BIN := $(BUILD)/git-shared-twin$(EXE)
+TWIN_ON  := $(wildcard twin/twin.c)
+TWIN_BIN := $(if $(TWIN_ON),$(BUILD)/git-shared-twin$(EXE))
 TWIN_CPPFLAGS := -Itwin -Iutils $(filter -D%,$(CPPFLAGS))
 
 # Pagine di aiuto (D-087): help/*.txt -> build/help_text.c, generato.
@@ -170,8 +173,8 @@ DOC_GROUP_SRC  := $(if $(filter it,$(DOC_LANG)),help/it/group.txt,help/group.txt
 DOC_GROUP_HTML := $(BUILD)/doc-$(DOC_LANG)/git-shared-group.html
 DOC_GROUP_MAN  := $(BUILD)/doc-$(DOC_LANG)/git-shared-group.1
 DOC_TWIN_SRC  := $(if $(filter it,$(DOC_LANG)),help/it/twin.txt,help/twin.txt)
-DOC_TWIN_HTML := $(BUILD)/doc-$(DOC_LANG)/git-shared-twin.html
-DOC_TWIN_MAN  := $(BUILD)/doc-$(DOC_LANG)/git-shared-twin.1
+DOC_TWIN_HTML := $(if $(TWIN_ON),$(BUILD)/doc-$(DOC_LANG)/git-shared-twin.html)
+DOC_TWIN_MAN  := $(if $(TWIN_ON),$(BUILD)/doc-$(DOC_LANG)/git-shared-twin.1)
 ifeq ($(OS),Windows_NT)
 HTML_DIR := $(shell git --html-path)
 else
@@ -234,6 +237,7 @@ $(GROUP_HELP_C): $(GROUP_TXT) $(EMBED) | $(GROUP_DIR)
 $(GROUP_DIR)/help_text.o: $(GROUP_HELP_C)
 	$(CC) $(GROUP_CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
+ifneq ($(TWIN_ON),)
 $(TWIN_BIN): $(TWIN_OBJ) $(UTIL_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
@@ -254,6 +258,7 @@ $(TWIN_ENGINE_C): twin/engine.py $(EMBED) | $(TWIN_DIR)
 
 $(TWIN_DIR)/engine.o: $(TWIN_ENGINE_C)
 	$(CC) $(TWIN_CPPFLAGS) $(CFLAGS) -c -o $@ $<
+endif
 
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
@@ -301,11 +306,13 @@ $(DOC_GROUP_HTML): $(DOC_GROUP_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
 $(DOC_GROUP_MAN): $(DOC_GROUP_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
 	$(call RUN,$(EMBED)) -man $@ $<
 
+ifneq ($(TWIN_ON),)
 $(DOC_TWIN_HTML): $(DOC_TWIN_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
 	$(call RUN,$(EMBED)) -html $@ $<
 
 $(DOC_TWIN_MAN): $(DOC_TWIN_SRC) $(EMBED) | $(BUILD)/doc-$(DOC_LANG)
 	$(call RUN,$(EMBED)) -man $@ $<
+endif
 
 -include $(OBJ:.o=.d)
 -include $(MAPS_OBJ:.o=.d)
@@ -335,21 +342,27 @@ install: $(BIN) $(MAPS_BIN) $(LIVE_BIN) $(GROUP_BIN) $(TWIN_BIN) doc
 	$(call CP,$(MAPS_BIN),$(PREFIX)/git-shared-maps$(EXE))
 	$(call CP,$(LIVE_BIN),$(PREFIX)/git-shared-live$(EXE))
 	$(call CP,$(GROUP_BIN),$(PREFIX)/git-shared-group$(EXE))
+ifneq ($(TWIN_ON),)
 	$(call CP,$(TWIN_BIN),$(PREFIX)/git-shared-twin$(EXE))
+endif
 	@echo installato in $(PREFIX)
 ifeq ($(OS),Windows_NT)
 	@$(call TRYCP,$(DOC_HTML),$(HTML_DIR)/git-shared.html,per git shared --help copiare $(DOC_HTML) in $(HTML_DIR) - servono i permessi di amministratore)
 	@$(call TRYCP,$(DOC_MAPS_HTML),$(HTML_DIR)/git-shared-maps.html,per git shared-maps --help copiare $(DOC_MAPS_HTML) in $(HTML_DIR))
 	@$(call TRYCP,$(DOC_LIVE_HTML),$(HTML_DIR)/git-shared-live.html,per git shared-live --help copiare $(DOC_LIVE_HTML) in $(HTML_DIR))
 	@$(call TRYCP,$(DOC_GROUP_HTML),$(HTML_DIR)/git-shared-group.html,per git shared-group --help copiare $(DOC_GROUP_HTML) in $(HTML_DIR))
+ifneq ($(TWIN_ON),)
 	@$(call TRYCP,$(DOC_TWIN_HTML),$(HTML_DIR)/git-shared-twin.html,per git shared-twin --help copiare $(DOC_TWIN_HTML) in $(HTML_DIR))
+endif
 else
 	$(call MKDIR,$(MANDIR))
 	$(call CP,$(DOC_MAN),$(MANDIR)/git-shared.1)
 	$(call CP,$(DOC_MAPS_MAN),$(MANDIR)/git-shared-maps.1)
 	$(call CP,$(DOC_LIVE_MAN),$(MANDIR)/git-shared-live.1)
 	$(call CP,$(DOC_GROUP_MAN),$(MANDIR)/git-shared-group.1)
+ifneq ($(TWIN_ON),)
 	$(call CP,$(DOC_TWIN_MAN),$(MANDIR)/git-shared-twin.1)
+endif
 endif
 
 clean:

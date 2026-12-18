@@ -5,3 +5,8 @@ test/uso/
 # prestazioni: si versionano solo gli script (risultati e report restano locali)
 test/prestazioni/*
 !test/prestazioni/*.sh
+# twin: in sviluppo, per ora non versionato (il Makefile lo compila se c'e')
+twin/
+help/twin.txt
+help/it/twin.txt
+test/t0066-twin.sh
