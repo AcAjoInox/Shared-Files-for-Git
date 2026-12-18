@@ -30,6 +30,8 @@ typedef struct {
     char tip[PORC_OID_MAX + 1U]; /* commit di refs/shared/<id>, "" se no */
     char tip_blob[PORC_OID_MAX + 1U]; /* il suo contenuto */
     char head[PORC_OID_MAX + 1U]; /* riga head: il file in HEAD, "" se no */
+    char birth[PORC_OID_MAX + 1U]; /* riga birth (D-130), "" prima del primo
+                                    * push */
     int suspended;   /* 1 se sospeso su questo branch */
     int invalid;     /* riga invalid: voce di .gitshared non valida */
     int chain_missing;

@@ -37,10 +37,12 @@ static size_t dir_len(const char *path)
 
 /*
  * La versione in HEAD di un membro, se si puo' dichiarare: committata,
- * pubblicata, senza modifiche. 0 con l'errore stampato.
+ * pubblicata, senza modifiche. Committata e non pubblicata si puo'
+ * dichiarare dopo averla pubblicata: *publish a 1, version vuota. 0 con
+ * l'errore stampato.
  */
 static int member_version(GCore_t *c, const PorcFile_t *f,
-                          char version[PORC_OID_MAX + 1U])
+                          char version[PORC_OID_MAX + 1U], int *publish)
 {
     const char *path = str_cstr(&f->path);
     const char *st = str_cstr(&f->state);
@@ -48,24 +50,26 @@ static int member_version(GCore_t *c, const PorcFile_t *f,
     int ok = 0;
 
     version[0] = '\0';
+    *publish = 0;
     gcore_user_path(c, path, &cmd);
     if (strcmp(st, "pending") == 0) {
         gcore_error("%s: shared but not committed yet: commit it first", path);
     } else if (strcmp(st, "to-commit") == 0) {
         gcore_error("%s: a new version is applied but not committed: "
                     "commit it first", path);
-    } else if (strcmp(st, "to-publish") == 0) {
-        gcore_error("%s: changes not published: run 'git shared publish %s'",
-                    path, str_cstr(&cmd));
+    } else if ((strcmp(st, "to-publish") == 0) && !gcore_dirty(c, path)) {
+        *publish = 1; /* la pubblica publish_members */
+        ok = 1;
     } else if ((strcmp(st, "diverged") == 0) || (strcmp(st, "merging") == 0)) {
         gcore_error("%s: %s: run 'git shared update %s' first", path,
                     (st[0] == 'd') ? "diverged" : "merge in progress",
                     str_cstr(&cmd));
-    } else if ((strcmp(st, "aligned") != 0) && (strcmp(st, "to-apply") != 0)) {
+    } else if ((strcmp(st, "aligned") != 0) && (strcmp(st, "to-apply") != 0) &&
+               (strcmp(st, "to-publish") != 0)) {
         gcore_error("%s: %s: 'git shared status' says why", path, st);
     } else if (gcore_dirty(c, path)) {
-        gcore_error("%s: changes not committed: commit and publish them, or "
-                    "discard them", path);
+        gcore_error("%s: changes not committed: commit them, or discard them",
+                    path);
     } else {
         if (strcmp(st, "aligned") == 0) {
             (void)strcpy(version, f->tip);
@@ -173,7 +177,7 @@ static int add_files(const GCore_t *c, const char *group, char *const *files,
                 bad = 1;
             }
         }
-        (void)gfile_add(g, f->id, f->tip, f->head, rel);
+        (void)gfile_add(g, f->id, "", f->tip, f->head, rel);
     }
     if (g->n > GFILE_MEMBERS_MAX) {
         gcore_error("too many members (at most %u)", GFILE_MEMBERS_MAX);
@@ -183,13 +187,17 @@ static int add_files(const GCore_t *c, const char *group, char *const *files,
     return bad == 0;
 }
 
-/* I membri di cur alle versioni che hanno in HEAD, in next. 0 se uno non si
- * puo' dichiarare, con tutti gli errori stampati. */
-static int head_versions(GCore_t *c, const GFile_t *cur, GFile_t *next)
+/* I membri di cur alle versioni che hanno in HEAD, in next; i path di quelli
+ * da pubblicare prima in todo (lista str_addz), e non in next. 0 se uno non
+ * si puo' dichiarare, con tutti gli errori stampati. */
+static int collect_versions(GCore_t *c, const GFile_t *cur, GFile_t *next,
+                            Str_t *todo)
 {
     char version[PORC_OID_MAX + 1U];
+    char birth[PORC_OID_MAX + 1U];
     const PorcFile_t *f;
     size_t i;
+    int publish;
     int bad = 0;
 
     for (i = 0U; i < cur->n; i++) {
@@ -198,13 +206,60 @@ static int head_versions(GCore_t *c, const GFile_t *cur, GFile_t *next)
             gcore_error("%s: member of the group, not linked in this repository",
                         str_cstr(&cur->v[i].path));
             bad = 1;
-        } else if (!member_version(c, f, version)) {
+        } else if (!member_version(c, f, version, &publish)) {
             bad = 1;
+        } else if (publish != 0) {
+            str_addz(todo, str_cstr(&f->path));
         } else {
-            (void)gfile_add(next, f->id, version, f->head, str_cstr(&cur->v[i].path));
+            gfile_birth_of(f->birth, version, birth);
+            (void)gfile_add(next, f->id, birth, version, f->head,
+                            str_cstr(&cur->v[i].path));
         }
     }
     return bad == 0;
+}
+
+/*
+ * Come collect_versions, ma prima pubblica i membri committati e non
+ * pubblicati, con "git shared publish" uno alla volta: avvisi, mutex e firme
+ * sono quelli del core. Solo se tutti gli altri si possono dichiarare. Una
+ * versione pubblicata non si ritira: se uno fallisce, quelli prima restano
+ * pubblicati, e il gruppo non si dichiara. Rilegge lo stato: i puntatori ai
+ * file di c non valgono piu'.
+ */
+static int head_versions(GCore_t *c, const GFile_t *cur, GFile_t *next)
+{
+    const char *args[] = { "publish", "--", NULL, NULL };
+    const GFile_t empty = GFILE_INIT;
+    Str_t todo = STR_INIT;
+    Str_t done = STR_INIT;
+    const char *p;
+    int ok = collect_versions(c, cur, next, &todo);
+
+    for (p = str_znext(&todo, NULL); ok && (p != NULL); p = str_znext(&todo, p)) {
+        args[2] = p;
+        if (gcore_run(c, args, 1) != GS_EXIT_OK) {
+            gcore_error("%s: not published, so the group is not declared%s%s%s", p,
+                        (done.len > 0U) ? "; already published, and they stay so: "
+                                        : "",
+                        str_cstr(&done),
+                        (done.len > 0U) ? " (the group declares them next time)" : "");
+            ok = 0;
+        } else {
+            str_addf(&done, "%s%s", (done.len > 0U) ? ", " : "", p);
+        }
+    }
+    if (ok && (todo.len > 0U)) {
+        /* le versioni appena pubblicate: si rilegge, e ora sono aligned */
+        gfile_free(next);
+        *next = empty;
+        str_reset(&todo);
+        ok = (gcore_status(c, 0) == GS_EXIT_OK) &&
+             collect_versions(c, cur, next, &todo) && (todo.len == 0U);
+    }
+    str_free(&done);
+    str_free(&todo);
+    return ok;
 }
 
 /* ---- create ---- */
@@ -235,6 +290,11 @@ int gcmd_create(GCore_t *c, const GOpts_t *o, char *const *args, size_t n)
     int bad;
     int rc = GS_EXIT_ERROR;
 
+    if (!gfile_named(args[0])) {
+        gcore_error("'%s': the name of a group file must end in .group, for "
+                    "example can.group", args[0]);
+        goto exit;
+    }
     if (!gcore_path(c, args[0], &path) || !gfile_path_ok(str_cstr(&path))) {
         gcore_error("'%s' cannot be a group file", args[0]);
         goto exit;
@@ -303,6 +363,11 @@ const PorcFile_t *gcmd_find_group(const GCore_t *c, const char *user)
     size_t i;
     int is_group = 0;
 
+    if (!gfile_named(user)) {
+        gcore_error("'%s' is not a group file: the name of a group file ends in "
+                    ".group", user);
+        return NULL;
+    }
     if (gcore_path(c, user, &path)) {
         f = gcore_file(c, str_cstr(&path));
     }
@@ -381,13 +446,15 @@ static int merge_members(const char *path, GFile_t *out)
     for (i = 0U; ok && (i < ours.n); i++) {
         m = &ours.v[i];
         if ((gfile_find(&theirs, m->id) != NULL) || (gfile_find(&base, m->id) == NULL)) {
-            (void)gfile_add(out, m->id, m->version, m->blob, str_cstr(&m->path));
+            (void)gfile_add(out, m->id, m->birth, m->version, m->blob,
+                            str_cstr(&m->path));
         }
     }
     for (i = 0U; ok && (i < theirs.n); i++) {
         m = &theirs.v[i];
         if ((gfile_find(&ours, m->id) == NULL) && (gfile_find(&base, m->id) == NULL)) {
-            (void)gfile_add(out, m->id, m->version, m->blob, str_cstr(&m->path));
+            (void)gfile_add(out, m->id, m->birth, m->version, m->blob,
+                            str_cstr(&m->path));
         }
     }
     gfile_free(&base);
@@ -550,6 +617,7 @@ static int declare(GCore_t *c, const GOpts_t *o, char *const *args, size_t n,
     const char *pub_args[] = { "publish", "--", NULL, NULL };
     const char *upd_args[] = { "update", NULL, NULL, NULL, NULL, NULL };
     Str_t commit_paths = STR_INIT;
+    Str_t gpath = STR_INIT; /* copia: head_versions rilegge lo stato */
     const char *message;
     const PorcFile_t *group;
     const char *path;
@@ -569,8 +637,10 @@ static int declare(GCore_t *c, const GOpts_t *o, char *const *args, size_t n,
     if ((group == NULL) || !group_ready(c, group)) {
         goto exit;
     }
-    path = str_cstr(&group->path);
+    str_add(&gpath, str_cstr(&group->path));
+    path = str_cstr(&gpath);
     merging = str_eq(&group->state, "merging");
+    group = NULL; /* da qui non vale piu' */
     if ((merging != 0) && (edit != EDIT_NONE)) {
         gcore_error("%s: two versions of the group in parallel: choose one first, "
                     "'git shared group status' says how", path);
@@ -671,6 +741,7 @@ exit:
     gfile_free(&cur);
     gfile_free(&old);
     gfile_free(&next);
+    str_free(&gpath);
     str_free(&commit_paths);
     str_free(&text);
     str_free(&head);

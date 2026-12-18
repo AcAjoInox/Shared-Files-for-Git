@@ -15,11 +15,11 @@ gruppo() {
 }
 # membri <file del gruppo>: i path, in ordine
 membri() {
-	sed -n 's/^member [0-9a-f]* [0-9a-f]* [0-9a-f]* //p' "$1" | sort | tr '\n' ' '
+	sed -n 's/^member [0-9a-f]* [0-9a-f]* [0-9a-f]* [0-9a-f]* //p' "$1" | sort | tr '\n' ' '
 }
 # versione <file del gruppo> <path>
 versione() {
-	sed -n "s|^member [0-9a-f]* \([0-9a-f]*\) [0-9a-f]* $2\$|\1|p" "$1"
+	sed -n "s|^member [0-9a-f]* [0-9a-f]* \([0-9a-f]*\) [0-9a-f]* $2\$|\1|p" "$1"
 }
 tip() { # <repo> <nome>
 	git -C "$TRASH/$1" rev-parse "refs/shared/$(git -C "$TRASH/$1" config -f .gitshared "shared.$2.id")"
@@ -96,18 +96,20 @@ expect_eq "chi riceve: allineato" "$(gruppo B)" "aligned aligned aligned aligned
 
 # --- gli altri membri entrano alla versione che hanno qui, e lo dice ------------------------
 cd "$TRASH/A" || exit 1
-put lib/can.h h2
+echo h2 >lib/can.h
 run git shared group add -c lib/$G lib/rx.h
-expect_rc "un altro membro non pubblicato: codice 1" 1
-expect_err "un altro membro non pubblicato: lo dice" "lib/can.h: changes not published"
-expect_eq "un altro membro non pubblicato: niente di scritto" "$(pulita A)" ""
-git shared publish lib/can.h >/dev/null 2>&1
+expect_rc "un altro membro non committato: codice 1" 1
+expect_err "un altro membro non committato: lo dice" "lib/can.h: changes not committed"
+expect_eq "un altro membro non committato: niente di scritto" "$(pulita A)" " M lib/can.h"
+git commit -q -a -m "lib/can.h: h2" 2>/dev/null
 H1=$(versione lib/$G can.h)
 # da una sottocartella, in due passi
 cd lib || exit 1
 run git shared group add $G rx.h
 expect_rc "add in due passi: codice 0" 0
 expect_out "add in due passi: il membro nuovo" "rx.h: "
+expect_eq "add in due passi: can.h pubblicato da add" \
+	"$(git shared status --porcelain | grep -c 'aligned active lib/can.h')" 1
 expect_out "add in due passi: can.h va avanti" \
 	"can.h: $(printf %.7s "$H1") -> $(printf %.7s "$(tip A can.h)")"
 expect_out "add in due passi: committare" "Commit it, then run 'git shared group publish can.group' to send it"

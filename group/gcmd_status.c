@@ -146,8 +146,8 @@ static void print_next(const GCore_t *c, const PorcFile_t *f, const GFile_t *g,
     } else if (cnt[MEM_MISSING] > 0U) {
         printf("    next   'git shared group update %s' links the missing files\n", p);
     } else if (cnt[MEM_MODIFIED] > 0U) {
-        printf("    next   publish the changed files with 'git shared publish', try "
-               "them together, then 'git shared group publish %s'\n", p);
+        printf("    next   try the changed files together, then 'git shared group "
+               "publish %s': it publishes them too\n", p);
     } else if (st == GROUP_NOT_ALIGNED) {
         printf("    next   'git shared group update %s' takes the files to the "
                "declared versions; or, to declare the ones that are here, try "

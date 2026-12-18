@@ -38,6 +38,20 @@ int gfile_is_group(const char *text)
     return strncmp(text, s_magic, sizeof s_magic - 1U) == 0;
 }
 
+int gfile_named(const char *name)
+{
+    static const char ext[] = ".group";
+    size_t len = strlen(name);
+    size_t n = sizeof ext - 1U;
+    char before;
+
+    if (len <= n) {
+        return 0;
+    }
+    before = name[len - n - 1U];
+    return (strcmp(name + len - n, ext) == 0) && (before != '/') && (before != '\\');
+}
+
 /* 1 se s sono n cifre esadecimali minuscole, e basta. */
 static int is_hex(const char *s, size_t n)
 {
@@ -76,8 +90,8 @@ GMember_t *gfile_find(const GFile_t *g, const char *id)
 }
 
 /* Mette il membro all'indice at; i campi sono gia' della misura giusta. */
-static void insert_at(GFile_t *g, size_t at, const char *id, const char *version,
-                      const char *blob, const char *path)
+static void insert_at(GFile_t *g, size_t at, const char *id, const char *birth,
+                      const char *version, const char *blob, const char *path)
 {
     GMember_t *m;
 
@@ -86,14 +100,15 @@ static void insert_at(GFile_t *g, size_t at, const char *id, const char *version
     g->n++;
     m = &g->v[at];
     (void)snprintf(m->id, sizeof m->id, "%s", id);
+    (void)snprintf(m->birth, sizeof m->birth, "%s", birth);
     (void)snprintf(m->version, sizeof m->version, "%s", version);
     (void)snprintf(m->blob, sizeof m->blob, "%s", blob);
     str_init(&m->path);
     str_add(&m->path, path);
 }
 
-int gfile_add(GFile_t *g, const char *id, const char *version, const char *blob,
-              const char *path)
+int gfile_add(GFile_t *g, const char *id, const char *birth, const char *version,
+              const char *blob, const char *path)
 {
     size_t at = 0U;
     int ok;
@@ -103,9 +118,27 @@ int gfile_add(GFile_t *g, const char *id, const char *version, const char *blob,
     }
     ok = (at == g->n) || (strcmp(g->v[at].id, id) != 0);
     if (ok) {
-        insert_at(g, at, id, version, blob, path);
+        insert_at(g, at, id, birth, version, blob, path);
     }
     return ok;
+}
+
+void gfile_birth_of(const char *birth, const char *version,
+                    char out[PORC_OID_MAX + 1U])
+{
+    size_t n = strlen(version);
+
+    if ((birth != NULL) && (strlen(birth) == n)) {
+        (void)strcpy(out, birth);
+    } else {
+        memset(out, '0', n);
+        out[n] = '\0';
+    }
+}
+
+int gfile_birth_known(const GMember_t *m)
+{
+    return strspn(m->birth, "0") != strlen(m->birth);
 }
 
 void gfile_remove(GFile_t *g, const char *id)
@@ -129,8 +162,8 @@ static void member_lines(const GFile_t *g, Str_t *out)
 
     str_reset(out);
     for (i = 0U; i < g->n; i++) {
-        str_addf(out, "member %s %s %s %s\n", g->v[i].id, g->v[i].version,
-                 g->v[i].blob, str_cstr(&g->v[i].path));
+        str_addf(out, "member %s %s %s %s %s\n", g->v[i].id, g->v[i].birth,
+                 g->v[i].version, g->v[i].blob, str_cstr(&g->v[i].path));
     }
 }
 
@@ -208,15 +241,18 @@ static const char *take(const char *p, char *out, size_t size)
 static const char *parse_member(GFile_t *g, const char *p)
 {
     char id[PORC_ID_LEN + 1U];
+    char birth[PORC_OID_MAX + 1U];
     char version[PORC_OID_MAX + 1U];
     char blob[PORC_OID_MAX + 1U];
     size_t i;
 
     p = take(p, id, sizeof id);
+    p = (p != NULL) ? take(p, birth, sizeof birth) : NULL;
     p = (p != NULL) ? take(p, version, sizeof version) : NULL;
     p = (p != NULL) ? take(p, blob, sizeof blob) : NULL;
     if ((p == NULL) || !is_hex(id, PORC_ID_LEN) || !is_oid(version) ||
         !is_oid(blob) || (strlen(version) != strlen(blob)) ||
+        (strlen(birth) != strlen(version)) || !is_oid(birth) ||
         ((g->n > 0U) && (strlen(version) != strlen(g->v[0].version)))) {
         return "malformed member";
     }
@@ -235,7 +271,7 @@ static const char *parse_member(GFile_t *g, const char *p)
             return "two members with the same path";
         }
     }
-    insert_at(g, g->n, id, version, blob, p);
+    insert_at(g, g->n, id, birth, version, blob, p);
     return NULL;
 }
 

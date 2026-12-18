@@ -200,6 +200,10 @@ static void parse_rec(PorcRepo_t *r, const char *rec)
         if (strlen(x.rest) <= PORC_OID_MAX) {
             memcpy(f->head, x.rest, strlen(x.rest) + 1U);
         }
+    } else if (kw_is(&x, "birth")) {
+        if (strlen(x.rest) <= PORC_OID_MAX) {
+            memcpy(f->birth, x.rest, strlen(x.rest) + 1U);
+        }
     } else if (kw_is(&x, "peer")) {
         rest = first_field(x.rest, &field);
         str_addz(&f->peer_state, str_cstr(&field));

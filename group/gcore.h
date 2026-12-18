@@ -64,6 +64,9 @@ int gcore_dirty(GCore_t *c, const char *path);
  * sempre. Il suo codice di uscita. */
 int gcore_run(const GCore_t *c, const char *const args[], int print);
 
+/* Lo stesso, con l'uscita in out invece che a schermo. */
+int gcore_capture(const GCore_t *c, const char *const args[], Str_t *out);
+
 /* Lo stesso, con un testo sullo stdin del comando. La sua uscita non si
  * stampa; gli errori passano. */
 int gcore_run_in(const GCore_t *c, const char *const args[], const Str_t *in);

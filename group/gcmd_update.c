@@ -14,8 +14,8 @@
  *
  * Un membro che qui non e' collegato (la nuova versione del gruppo ne ha
  * uno in piu') si collega da solo, da una repo del file del gruppo che lo
- * ha (D-162): prima i collegamenti, che si possono annullare, poi il
- * resto, poi il commit.
+ * ha (D-162), o dal remoto da cui arriva il file del gruppo (D-164): prima
+ * i collegamenti, che si possono annullare, poi il resto, poi il commit.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -185,7 +185,10 @@ static int find_missing(GCore_t *c, const char *group_id, const GFile_t *g,
     const char *peer;
     const char *slash;
     GSource_t s = GSOURCE_INIT;
+    GRemote_t r = GREMOTE_INIT;
     Str_t dest = STR_INIT;
+    const char *url;
+    int reported = 0;
     size_t missing = 0U;
     size_t i;
     int ok = 1;
@@ -230,7 +233,32 @@ static int find_missing(GCore_t *c, const char *group_id, const GFile_t *g,
         }
         gsource_free(&s);
     }
-    for (i = 0U; ok && (missing > 0U) && (i < g->n); i++) {
+    /* Il resto dal remoto del file del gruppo, se arriva da li'. */
+    url = (group->authority.len > 0U) ? str_cstr(&group->authority)
+                                      : str_cstr(&group->creator);
+    if (ok && (missing > 0U) && (url[0] != '\0') && gremote_open(c, url, &r)) {
+        for (i = 0U; i < g->n; i++) {
+            m = &g->v[i];
+            if (glink_linked(porc_find(&c->porc, m->id)) ||
+                (glink_find(l, m->id) != NULL)) {
+                continue;
+            }
+            str_reset(&dest);
+            if (slash != NULL) {
+                str_addn(&dest, str_cstr(&group->path),
+                         (size_t)(slash - str_cstr(&group->path)) + 1U);
+            }
+            str_add(&dest, str_cstr(&m->path));
+            if (glink_add_member(c, l, &r, m, str_cstr(&dest), force)) {
+                missing--;
+            } else {
+                ok = 0;
+            }
+        }
+        reported = 1; /* i membri che mancano li ha gia' detti glink_add_member */
+    }
+    gremote_free(&r);
+    for (i = 0U; ok && !reported && (missing > 0U) && (i < g->n); i++) {
         m = &g->v[i];
         if (!glink_linked(porc_find(&c->porc, m->id)) &&
             (glink_find(l, m->id) == NULL)) {

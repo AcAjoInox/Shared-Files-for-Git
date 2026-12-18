@@ -71,7 +71,7 @@ H2=$(tip A can.h)
 nuova B
 run git shared group link
 expect_rc "senza argomenti: codice 129" 129
-run git shared group link a b c
+run git shared group link a b c d
 expect_rc "troppi argomenti: codice 129" 129
 run git shared group link --label x ../A/lib/$G
 expect_rc "opzione di un altro comando: codice 129" 129
@@ -79,12 +79,14 @@ PRIMA=$(traccia B)
 run git shared group link ../nonce/$G
 expect_rc "sorgente che non c'e': codice 1" 1
 expect_err "sorgente che non c'e': lo dice" "is not a group file of another repository on this machine"
-run git shared group link https://example.invalid/r.git
-expect_err "un URL: non ancora" "is not a group file of another repository on this machine"
+run git shared group link ../A/lib/$G x y
+expect_rc "forma locale con tre argomenti: codice 129" 129
 run git shared group link ../A/lib/nonce.group
 expect_err "file che non c'e': lo dice" "is not a shared file there"
 run git shared group link ../A/sola.h
-expect_err "un file che non e' un gruppo: lo dice" "is a shared file, but not a group"
+expect_rc "un nome che non finisce in .group: codice 129" 129
+expect_err "un nome che non finisce in .group: lo dice" \
+	"'../A/sola.h' is not a group file, whose name ends in .group"
 run git shared group link ../A/lib/$G ../fuori
 expect_err "cartella fuori dalla repo" "is outside this repository"
 expect_eq "errori: niente di cambiato" "$(traccia B)" "$PRIMA"
@@ -193,11 +195,20 @@ PRIMA=$(traccia I)
 run git shared group link -c ../A/lib/$G
 expect_rc "cartella che e' un file: codice 1" 1
 expect_eq "cartella che e' un file: tutto come prima" "$(traccia I)" "$PRIMA"
+# .gitshared con modifiche, una in staging e una no: un fallimento a meta'
+# lo rimette com'era, nei due posti
 git config -f .gitshared shared.p.h.prova x
-run git shared group link ../A/lib/$G altra
-expect_rc ".gitshared modificato: codice 1" 1
-expect_err ".gitshared modificato: lo dice" ".gitshared has changes not committed"
-expect_eq ".gitshared modificato: resta" "$(git config -f .gitshared shared.p.h.prova)" x
+git add .gitshared
+git config -f .gitshared shared.p.h.prova2 y
+INDEX=$(git rev-parse :.gitshared)
+WT=$(cat .gitshared)
+run git shared group link ../A/lib/$G
+expect_rc ".gitshared modificato e fallimento: codice 1" 1
+expect_eq ".gitshared modificato: l'index com'era" "$(git rev-parse :.gitshared)" "$INDEX"
+expect_eq ".gitshared modificato: il working tree com'era" "$(cat .gitshared)" "$WT"
+expect_eq ".gitshared modificato: nessuna attesa" \
+	"$(git config --local --get-regexp '^shared\..*pending')" ""
+git reset -q .gitshared
 git checkout -q .gitshared
 # il nome di un membro gia' usato
 mkdir n

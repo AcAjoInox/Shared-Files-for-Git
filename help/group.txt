@@ -11,6 +11,8 @@ SYNOPSIS
                               [-c | -m <message>] [--] <group> <file>...
     git shared group link [-f] [-c | -m <message>] [--] <source-group>
                           [<folder>]
+    git shared group link [-f] [-c | -m <message>] [--] <url> <group>
+                          [<folder>]
     git shared group update [-f] [-c | -m <message>] [--] [<group>]
     git shared group status [--porcelain] [-z] [--] [<group>]
 
@@ -22,11 +24,12 @@ DESCRIPTION
     A group is a set of shared files. A version of the group is the
     exact combination of versions of its files that somebody declared
     good: it is what ASPICE calls a baseline. It is kept in a text file,
-    the group file (for example can.group), which is a shared file too:
-    the other repositories link it, are told of its new versions and
-    receive them as for any shared file, and 'git shared log can.group'
-    shows its history. 'git log can.group' says which version of the
-    group is in which release of the project.
+    the group file, whose name ends in .group (for example can.group),
+    in lowercase; it is a shared file too: the other repositories link
+    it, are told of its new versions and receive them as for any shared
+    file, and 'git shared log can.group' shows its history. 'git log
+    can.group' says which version of the group is in which release of
+    the project.
 
     The commands on files do not change: anybody can still publish and
     update a single file. In particular 'git shared update' takes every
@@ -40,17 +43,21 @@ DESCRIPTION
 
 COMMANDS
     create <group> <file>...
-        Writes the group file <group> with the versions of the files in
-        the last commit, and shares it: commit to confirm. It is the
-        first version of the group. The files must be shared already,
-        and be in the folder of the group file or below: their paths
-        are written relative to it.
+        Writes the group file <group>, whose name must end in .group,
+        with the versions of the files in the last commit, and shares
+        it: commit to confirm. It is the first version of the group. The
+        files must be shared already, and be in the folder of the group
+        file or below: their paths are written relative to it.
 
     publish [<group>]
         Declares the versions of the files in the last commit as a new
-        version of the group. It does not publish the files: if one has
-        changes not committed or not published, it says which one and
-        stops, without writing anything.
+        version of the group. A file committed but not published yet is
+        published first, with 'git shared publish', as you would do by
+        hand. If a file has changes not committed, or another problem,
+        it says which one and stops, without publishing or writing
+        anything. If publishing a file fails, the group is not declared;
+        the files published before it stay so, as every published
+        version, and the next publish declares them.
 
         Without options it works in two steps: it writes the group file
         and stages it; after your commit, run it again and it sends the
@@ -76,7 +83,8 @@ COMMANDS
     link <source-group> [<folder>]
         Links here the group of another repository, with all its files:
         <source-group> is the path of the group file in the other
-        repository, as you see it on the disk. The group file goes in
+        repository, as you see it on the disk. It ends in .group: this
+        is how link tells it from a <url>. The group file goes in
         <folder> (default: the same as there) and the files below it,
         with the paths written in the group file. Each file is linked at
         the version that the latest version of the group declares, also
@@ -87,17 +95,26 @@ COMMANDS
         content is kept; with another content, link stops, and -f
         overwrites it. A file that is already linked is left as it is:
         link says if it is at another version, and 'git shared group
-        update' takes it there. .gitshared must have no changes to
-        commit.
+        update' takes it there.
 
         Without options the files and .gitshared are staged for your
         commit; with -c they are committed, with one commit. In a clone,
         where .gitshared already declares the files, it links them again
         and there is nothing to commit.
 
-        For now only between repositories on the same machine: the files
-        of a group on a remote are linked one by one, with 'git shared
+    link <url> <group> [<folder>]
+        The same from a remote repository: <group> is the name of the
+        group file there, as 'git shared ls <url>' shows it, or its
+        signed ID; a file whose name does not end in .group is not a
+        group. It links the group file, which names the files and their
+        signed IDs, then each file from the same <url>. Without
+        <folder>, the group file goes in the root, as with 'git shared
         link <url> <name>'.
+
+        It stops, and links nothing, if a file is not at <url>, if <url>
+        has only a copy of it (it says where its authority is: link that
+        file from there first, then run again), or if the group declares
+        it from before it was sent to a remote (THROUGH A REMOTE below).
 
     update [<group>]
         Takes the group file to its latest version, and each file of the
@@ -113,8 +130,9 @@ COMMANDS
 
         A file of the group that is not linked here, because the new
         version of the group has one more, is linked by update, as link
-        does, from a repository on this machine that has the group and
-        the file. If there is none, update stops.
+        does: from a repository on this machine that has the group and
+        the file, or else from the remote the group file comes from. If
+        there is none, update stops.
 
         Without options the files and .gitshared are staged for your
         commit; with -c they are committed. A file that goes back to an
@@ -144,6 +162,9 @@ COMMANDS
         true, and here it is aligned.
 
 OPTIONS
+    Without -c or -m the changes are left staged, and you commit them
+    yourself: with other changes too, if you want.
+
     -c, --commit
         Commit right away. Nothing else staged goes into the commit.
 
@@ -171,6 +192,24 @@ OPTIONS
     -z
         Like --porcelain, each line ending with NUL.
 
+THROUGH A REMOTE
+    The files and the group file are sent with 'git shared push', as any
+    shared file. The order matters: a file gets its birth the first time
+    it is pushed, and the group writes the births it knows when it is
+    declared. So, the first time:
+        git shared push origin lib/can/can.h
+        git shared push origin lib/can/can.c
+        git shared group publish -c lib/can/can.group
+        git shared push origin lib/can/can.group
+    Then, in another repository:
+        git shared group link -c https://github.com/you/A can.group lib/can
+    and, for its new versions:
+        git shared pull
+        git shared group update -c
+
+    A file added to the group later is pushed before the group is
+    declared again, for the same reason.
+
 TWO VERSIONS IN PARALLEL
     If two repositories declare two versions of the group without seeing
     each other, 'git shared update' finds a conflict in the group file,
@@ -188,15 +227,17 @@ THE GROUP FILE
     check <oid>
     label <name>
     note <text>
-    member <id> <version> <blob> <path>
+    member <id> <birth> <version> <blob> <path>
 
-    One member line per file, in order of ID: the ID of the file, the
+    One member line per file, in order of ID: the ID of the file, its
+    birth (all zeros if the file had not been sent to a remote yet), the
     version, its content, and the path relative to the folder of the
-    group file. label and note can be missing. check is the object name
-    git gives to the member lines: if they were merged or changed by
-    hand it does not match, and status says that nobody declared those
-    versions. It finds mistakes, it is not a protection: for that, sign
-    the group file (git shared signers --help).
+    group file. ID and birth are the signed ID of the file. label and
+    note can be missing. check is the object name git gives to the
+    member lines: if they were merged or changed by hand it does not
+    match, and status says that nobody declared those versions. It finds
+    mistakes, it is not a protection: for that, sign the group file (git
+    shared signers --help).
 
     A group file that is not exactly in this form is refused: it can
     come from another repository.
@@ -236,7 +277,8 @@ EXIT STATUS
 EXAMPLES
     git shared group create -c lib/can/can.group lib/can/can.h lib/can/can.c
 
-    After publishing a change to the files, and testing it:
+    After changing the files, committing and testing them; this
+    publishes them too:
         git shared group publish -c --label v1.1 --note "HIL test ok"
 
     In another repository, to take the new version of the group:

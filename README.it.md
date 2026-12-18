@@ -435,8 +435,8 @@ git shared group create -c can/can.group can/can.h can/can.c
 # In un'altra repo: collega il gruppo intero
 git shared group link -c ../A/can/can.group
 
-# Dopo una modifica ai file: dichiara una versione nuova del gruppo
-git shared publish
+# Dopo una modifica ai file, committata e provata: dichiara una versione
+# nuova del gruppo (pubblica anche i file cambiati)
 git shared group publish -c --label v1.1 --note "test HIL ok"
 
 # Nell'altra repo: prendila
@@ -455,7 +455,7 @@ can/can.group: the files are at the version of the group v1.1, committed:
 - **I singoli file restano liberi.** `git shared update` porta ancora un file alla sua ultima versione, anche oltre quella del gruppo; `git shared group status` lo dice, e `group update` torna indietro.
 - **Nessuna combinazione per caso.** Se due repo dichiarano due versioni del gruppo in parallelo, è sempre un conflitto: ne scegli una, oppure provi una combinazione nuova e la dichiari.
 
-Per ora `group link` funziona solo tra repo sulla stessa macchina. `group` è un programma a parte, `git-shared-group`, installato accanto a `git-shared`. Per consultare il manuale dedicato: `git shared group --help`.
+Attraverso un remoto, invia i file prima di dichiarare il gruppo, poi il file del gruppo: `git shared group link -c <url> can.group` collega da lì il gruppo e i suoi file, e `group update` collega da lì anche un file nuovo. `group` è un programma a parte, `git-shared-group`, installato accanto a `git-shared`. Per consultare il manuale dedicato: `git shared group --help`.
 
 ## Lo stesso codice in C e in Python: git shared twin
 

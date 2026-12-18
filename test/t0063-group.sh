@@ -42,8 +42,23 @@ expect_err "senza comando: l'uso" "usage: git shared group create"
 run git shared group boh
 expect_rc "comando sconosciuto: codice 129" 129
 expect_err "comando sconosciuto: lo dice" "unknown command: 'boh'"
+expect_err "comando sconosciuto: rimanda a -h" "See 'git shared group -h'"
+run git shared group lib/$G lib/can.h
+expect_rc "senza comando, un file del gruppo: codice 129" 129
+expect_err "senza comando, un file del gruppo: il comando va prima" "'lib/$G' is not a command: the command comes first, as in 'git shared group create lib/$G <file>...'"
+run git shared group fuori.h lib/can.h
+expect_err "un file che non e' un gruppo al posto del comando" "unknown command: 'fuori.h'"
 run git shared group create lib/$G
 expect_rc "create senza file: codice 129" 129
+run git shared group create lib/can.grp lib/can.h
+expect_rc "create, nome senza .group: codice 1" 1
+expect_err "create, nome senza .group: lo dice" \
+	"'lib/can.grp': the name of a group file must end in .group"
+run git shared group create lib/can.GROUP lib/can.h
+expect_err "create, .GROUP maiuscolo: rifiutato" "must end in .group"
+run git shared group create lib/.group lib/can.h
+expect_err "create, solo .group: rifiutato" "must end in .group"
+expect_eq "create rifiutati: nessun file" "$(ls lib)" "$(printf 'can.c\ncan.h')"
 run git shared group publish --porcelain
 expect_err "opzione di un altro comando" "unknown option: '--porcelain'"
 run git shared group publish --label
@@ -52,6 +67,7 @@ run git shared group -h
 expect_rc "-h: codice 0" 0
 run git shared group status --help
 expect_out "--help: la pagina" "GIT-SHARED-GROUP(1)"
+expect_out "--help: senza -c o -m resta in staging" "Without -c or -m the changes are left staged"
 git config --global shared.lang it
 run git shared group --help
 expect_out "--help in italiano" "tiene insieme i file shared che cambiano insieme"
@@ -80,16 +96,22 @@ run git shared group create lib/$G lib/can.h fuori.h
 expect_err "membro fuori dalla cartella del gruppo" "'fuori.h' is outside the folder of the group file"
 run git shared group create lib/$G lib/can.h lib/can.h
 expect_err "membro dato due volte" "'lib/can.h' is given twice"
-run git shared group create lib/can.h lib/can.c
-expect_err "il file c'e' gia'" "'lib/can.h' already exists"
+echo x >lib/esiste.group
+run git shared group create lib/esiste.group lib/can.c
+expect_err "il file c'e' gia'" "'lib/esiste.group' already exists"
+rm lib/esiste.group
 run git shared group create ../$G lib/can.c
 expect_err "gruppo fuori dalla repo" "'../can.group' cannot be a group file"
 echo h1bis >lib/can.h
 run git shared group create lib/$G lib/can.h lib/can.c
 expect_err "membro non committato" "lib/can.h: changes not committed"
 git commit -q -a -m h1bis 2>/dev/null
+echo c1bis >lib/can.c
 run git shared group create lib/$G lib/can.h lib/can.c
-expect_err "membro non pubblicato" "lib/can.h: changes not published: run 'git shared publish lib/can.h'"
+expect_err "un membro non committato: lo dice" "lib/can.c: changes not committed: commit them, or discard them"
+expect_eq "un membro non committato: l'altro non si pubblica" \
+	"$(git shared status --porcelain | grep -c 'to-publish active lib/can.h')" 1
+git checkout -q -- lib/can.c
 expect_eq "rifiuti: niente di scritto" "$(git status --porcelain)" ""
 git shared publish >/dev/null
 
@@ -107,8 +129,9 @@ expect_eq "dopo il commit: aligned" "$(gstate A)" aligned
 expect_eq "prima riga" "$(sed -n 1p lib/$G)" "# git-shared group 1"
 expect_eq "check: il blob delle righe member" "$(check_of lib/$G)" "$(check_want lib/$G)"
 expect_eq "righe in ordine di id" "$(grep '^member' lib/$G)" "$(grep '^member' lib/$G | LC_ALL=C sort)"
-expect_eq "la versione, il blob e il path relativo" "$(grep 'can.h$' lib/$G)" \
-	"member $(shared_id can.h) $(tip A can.h) $(git rev-parse HEAD:lib/can.h) can.h"
+expect_eq "la nascita (zeri: mai inviato), la versione, il blob e il path relativo" \
+	"$(grep 'can.h$' lib/$G)" \
+	"member $(shared_id can.h) $(tip A can.h | tr '0-9a-f' '0') $(tip A can.h) $(git rev-parse HEAD:lib/can.h) can.h"
 expect_eq "e' un file shared come gli altri" \
 	"$(git shared status --porcelain | grep -c "aligned active lib/$G")" 1
 
@@ -128,10 +151,30 @@ run git shared group publish
 expect_err "due gruppi: publish chiede quale" "more than one group in this repository"
 run git shared group status fuori.h
 expect_err "status di un file che non e' un gruppo" "'fuori.h' is not a group file"
-run git shared group status nonce
-expect_err "status di un file che non c'e'" "'nonce' is not a shared file"
+run git shared group status nonce.group
+expect_err "status di un file che non c'e'" "'nonce.group' is not a shared file"
+run git shared group status lib/can.h
+expect_err "status: un nome che non finisce in .group" \
+	"'lib/can.h' is not a group file: the name of a group file ends in .group"
 git shared unlink -c tutto.group >/dev/null
 git rm -q -f tutto.group
+git commit -q -m via 2>/dev/null
+
+# D-165: chi cerca i gruppi guarda solo i nomi .group, e poi il contenuto
+cp lib/$G copia.txt
+put finto.group "non un gruppo"
+git add copia.txt
+git commit -q -m copie
+git shared set -c copia.txt >/dev/null
+git shared set -c finto.group >/dev/null
+run git shared group status
+expect_no_out "un gruppo in un file che non finisce in .group: ignorato" "copia.txt"
+expect_no_out "un .group che non e' un gruppo: ignorato" "finto.group"
+run git shared group status finto.group
+expect_err "un .group che non e' un gruppo: lo dice" "'finto.group' is not a group file"
+git shared unlink -c copia.txt >/dev/null
+git shared unlink -c finto.group >/dev/null
+git rm -q -f copia.txt finto.group
 git commit -q -m via 2>/dev/null
 
 # --- un'altra repo lo riceve ---------------------------------------------------------------
@@ -157,14 +200,11 @@ cd "$TRASH/A/lib" || exit 1
 echo h2 >can.h
 git commit -q -a -m h2 2>/dev/null
 expect_eq "modifica non pubblicata: modified" "$(mstate A lib/can.h)" modified
-run git shared group publish
-expect_rc "membro non pubblicato: codice 1" 1
-expect_err "il comando consigliato vale da questa cartella" "run 'git shared publish can.h'"
-git shared publish can.h >/dev/null
-expect_eq "pubblicata: ahead" "$(mstate A lib/can.h)" ahead
 HEAD0=$(git rev-parse HEAD)
 run git shared group publish --label v1.1 --note "HIL ok, build 412"
 expect_rc "primo passo: codice 0" 0
+expect_out "primo passo: pubblica prima il membro" "lib/can.h: new version created"
+expect_eq "pubblicata: ahead" "$(mstate A lib/can.h)" ahead
 expect_out "primo passo: che cosa cambia" "can.h: "
 expect_out "primo passo: committare" "Commit it, then run 'git shared group publish' again"
 expect_eq "primo passo: nessun commit" "$(git rev-parse HEAD)" "$HEAD0"
@@ -215,7 +255,7 @@ run git shared group publish -c
 expect_rc "publish -c: codice 0" 0
 expect_out "publish -c: pubblicata" "can.group: new version created"
 expect_eq "dichiara la versione in HEAD, non l'ultima" \
-	"$(sed -n 's/^member [0-9a-f]* \([0-9a-f]*\) .* can.h$/\1/p' $G)" "$(git rev-parse "$(tip A can.h)^")"
+	"$(sed -n 's/^member [0-9a-f]* [0-9a-f]* \([0-9a-f]*\) .* can.h$/\1/p' $G)" "$(git rev-parse "$(tip A can.h)^")"
 expect_eq "per il gruppo e' aligned" "$(gstate B)" aligned
 expect_eq "per il file c'e' una versione nuova" \
 	"$(git shared status --porcelain | grep -c 'to-apply active can.h')" 1
@@ -273,7 +313,7 @@ expect_eq "di nuovo in conflitto" "$(porc B | sed -n 's/^file [0-9a-f]* //p')" m
 run git shared group publish -c --label unita
 expect_rc "publish chiude l'unione: codice 0" 0
 expect_eq "unita: aligned" "$(gstate B)" aligned
-expect_eq "unita: le versioni di qui" "$(sed -n 's/^member [0-9a-f]* \([0-9a-f]*\) .* can.h$/\1/p' $G)" "$(tip A can.h)"
+expect_eq "unita: le versioni di qui" "$(sed -n 's/^member [0-9a-f]* [0-9a-f]* \([0-9a-f]*\) .* can.h$/\1/p' $G)" "$(tip A can.h)"
 expect_eq "unita: check" "$(check_of $G)" "$(check_want $G)"
 expect_eq "unita: due genitori" "$(git rev-list --parents -1 "$(tip B $G)" | wc -w | tr -d ' ')" 3
 cd "$TRASH/A" || exit 1
@@ -310,18 +350,18 @@ cattivo() {
 	*) not_ok "rifiutato: $1" "stdout: $OUT" "stderr: $ERR" ;;
 	esac
 }
-cattivo "path che esce" "line 3: path not allowed" "member $ID1 $O $O ../x"
-cattivo "path assoluto" "line 3: path not allowed" "member $ID1 $O $O /etc/x"
-cattivo "path con il disco" "line 3: path not allowed" "member $ID1 $O $O C:/x"
-cattivo "path in .git" "line 3: path not allowed" "member $ID1 $O $O a/.GIT/config"
-cattivo "barra rovescia" "line 3: path not allowed" "member $ID1 $O $O a\\\\x"
-cattivo "path vuoto" "line 3: path not allowed" "member $ID1 $O $O "
-cattivo "id due volte" "line 4: members not in order" "member $ID1 $O $O a|member $ID1 $O $O b"
-cattivo "ordine sbagliato" "line 4: members not in order" "member $ID2 $O $O a|member $ID1 $O $O b"
-cattivo "stesso path, maiuscole diverse" "line 4: two members with the same path" "member $ID1 $O $O a|member $ID2 $O $O A"
-cattivo "oid troncato" "line 3: malformed member" "member $ID1 1234 $O a"
-cattivo "riga sconosciuta" "line 3: unexpected line" "boh|member $ID1 $O $O a"
-cattivo "label dopo i membri" "line 4: unexpected line" "member $ID1 $O $O a|label x"
+cattivo "path che esce" "line 3: path not allowed" "member $ID1 $O $O $O ../x"
+cattivo "path assoluto" "line 3: path not allowed" "member $ID1 $O $O $O /etc/x"
+cattivo "path con il disco" "line 3: path not allowed" "member $ID1 $O $O $O C:/x"
+cattivo "path in .git" "line 3: path not allowed" "member $ID1 $O $O $O a/.GIT/config"
+cattivo "barra rovescia" "line 3: path not allowed" "member $ID1 $O $O $O a\\\\x"
+cattivo "path vuoto" "line 3: path not allowed" "member $ID1 $O $O $O "
+cattivo "id due volte" "line 4: members not in order" "member $ID1 $O $O $O a|member $ID1 $O $O $O b"
+cattivo "ordine sbagliato" "line 4: members not in order" "member $ID2 $O $O $O a|member $ID1 $O $O $O b"
+cattivo "stesso path, maiuscole diverse" "line 4: two members with the same path" "member $ID1 $O $O $O a|member $ID2 $O $O $O A"
+cattivo "oid troncato" "line 3: malformed member" "member $ID1 $O 1234 $O a"
+cattivo "riga sconosciuta" "line 3: unexpected line" "boh|member $ID1 $O $O $O a"
+cattivo "label dopo i membri" "line 4: unexpected line" "member $ID1 $O $O $O a|label x"
 cattivo "nessun membro" "line 4: no members" "label x"
 printf '# git-shared group 2\n' >$G
 git commit -q -a -m nuovo 2>/dev/null
@@ -366,5 +406,36 @@ run git shared group create -c s.group a.h
 expect_rc "repo SHA-256: create" 0
 expect_eq "repo SHA-256: check" "$(check_of s.group)" "$(check_want s.group)"
 expect_eq "repo SHA-256: aligned" "$(gstate S)" aligned
+
+# --- group publish pubblica i membri committati e non pubblicati --------------------------------
+make_repo P
+cd "$TRASH/P" || exit 1
+put a.h a1
+put b.h b1
+put c.h c1
+git shared set -c a.h >/dev/null
+git shared set -c b.h >/dev/null
+git shared set -c c.h >/dev/null
+git shared group create -c p.group a.h b.h c.h >/dev/null
+git shared group publish >/dev/null 2>&1
+put a.h a2
+put b.h b2
+echo c2 >c.h
+run git shared group publish -c
+expect_rc "un membro non committato: codice 1" 1
+expect_err "un membro non committato: lo dice" "c.h: changes not committed"
+expect_eq "un membro non committato: nessuno pubblicato" \
+	"$(git shared status --porcelain | grep -c 'to-publish active [ab].h')" 2
+git checkout -q -- c.h
+run git shared group publish -c --label v2
+expect_rc "membri da pubblicare: codice 0" 0
+expect_out "membri da pubblicare: a.h pubblicato" "a.h"
+expect_out "membri da pubblicare: il gruppo inviato" "new version created"
+expect_eq "membri da pubblicare: tutti allineati" \
+	"$(git shared status --porcelain | grep -c 'aligned active')" 4
+expect_eq "membri da pubblicare: il gruppo li dichiara" "$(gstate P)" aligned
+expect_eq "membri da pubblicare: la versione nuova di a.h" \
+	"$(sed -n 's/^member [0-9a-f]* [0-9a-f]* \([0-9a-f]*\) [0-9a-f]* a.h$/\1/p' p.group)" "$(tip P a.h)"
+expect_eq "membri da pubblicare: niente in sospeso" "$(git status --porcelain)" ""
 
 done_testing

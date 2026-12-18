@@ -30,8 +30,17 @@ static const char usage_text[] =
     "                               [-c | -m <message>] <group> <file>...\n"
     "   or: git shared group link [-f] [-c | -m <message>] <source-group>\n"
     "                             [<folder>]\n"
+    "   or: git shared group link [-f] [-c | -m <message>] <url> <group>\n"
+    "                             [<folder>]\n"
     "   or: git shared group update [-f] [-c | -m <message>] [<group>]\n"
-    "   or: git shared group status [--porcelain] [-z] [<group>]\n"
+    "   or: git shared group status [--porcelain] [-z] [<group>]\n";
+
+/* Dopo un errore d'uso: la sintassi e dove trovare il resto. */
+static const char usage_more[] =
+    "\nSee 'git shared group -h' for what each command and option does.\n";
+
+/* -h: la sintassi, poi i comandi e le opzioni. */
+static const char usage_long[] =
     "\n"
     "A group is a set of shared files that go together. A version of the\n"
     "group is the exact combination of versions of its files that somebody\n"
@@ -42,13 +51,13 @@ static const char usage_text[] =
     "    publish  declare the versions in the last commit as a new version\n"
     "    add, rm  publish a new version of the group with <file>... added or\n"
     "             removed\n"
-    "    link     link the group of another repository, with all its files, in\n"
-    "             <folder> (default: the same as there): all of them or none\n"
+    "    link     link the group of another repository, or of a remote, with\n"
+    "             all its files, in <folder>: all of them or none\n"
     "    update   take the files to the versions of the latest version of the\n"
     "             group, also back to an older one: all of them or none\n"
     "    status   compare the files with the version the group declares\n"
     "\n"
-    "    -c, --commit    commit right away\n"
+    "    -c, --commit    commit right away (without -c or -m: left staged)\n"
     "    -m <message>    commit right away with <message>\n"
     "    -f, --force     update: also over changes not committed or not\n"
     "                    published; link: also over files that are there\n"
@@ -78,7 +87,7 @@ static const GCmdDef_t commands[] = {
     { "publish", gcmd_publish, OPT_COMMIT | OPT_TEXTS, 0U, 1U },
     { "add", gcmd_add, OPT_COMMIT | OPT_TEXTS, 2U, (size_t)-1 },
     { "rm", gcmd_rm, OPT_COMMIT | OPT_TEXTS, 2U, (size_t)-1 },
-    { "link", gcmd_link, OPT_COMMIT | OPT_FORCE, 1U, 2U },
+    { "link", gcmd_link, OPT_COMMIT | OPT_FORCE, 1U, 3U },
     { "update", gcmd_update, OPT_COMMIT | OPT_FORCE, 0U, 1U },
     { "status", gcmd_status, OPT_PORC, 0U, 1U },
 };
@@ -164,6 +173,12 @@ static int parse_opts(int argc, char **argv, unsigned allowed, GOpts_t *o)
     return i;
 }
 
+static void usage_error(void)
+{
+    (void)fputs(usage_text, stderr);
+    (void)fputs(usage_more, stderr);
+}
+
 int main(int argc, char **argv)
 {
     GOpts_t o = { NULL, NULL, NULL, 0, 0, 0, '\n' };
@@ -176,12 +191,13 @@ int main(int argc, char **argv)
 
     sys_init(&argc, &argv);
     if (argc < 2) {
-        fputs(usage_text, stderr);
+        usage_error();
         goto exit;
     }
     if ((strcmp(argv[1], "-h") == 0) ||
         ((argc > 2) && (strcmp(argv[2], "-h") == 0))) {
         fputs(usage_text, stdout);
+        fputs(usage_long, stdout);
         rc = GS_EXIT_OK;
         goto exit;
     }
@@ -196,20 +212,28 @@ int main(int argc, char **argv)
             cmd = &commands[k];
         }
     }
+    /* Un file del gruppo al posto del comando: quasi sempre manca il
+     * comando ("git shared group can.group a.h"). */
+    if ((cmd == NULL) && gfile_named(argv[1])) {
+        gcore_error("'%s' is not a command: the command comes first, as in "
+                    "'git shared group create %s <file>...'", argv[1], argv[1]);
+        usage_error();
+        goto exit;
+    }
     if (cmd == NULL) {
         gcore_error("unknown command: '%s'", argv[1]);
-        fputs(usage_text, stderr);
+        usage_error();
         goto exit;
     }
     first = parse_opts(argc, argv, cmd->opts, &o);
     if (first < 0) {
-        fputs(usage_text, stderr);
+        usage_error();
         goto exit;
     }
     n = (size_t)(argc - first);
     if ((n < cmd->min) || (n > cmd->max)) {
         gcore_error("%s", (n < cmd->min) ? "missing arguments" : "too many arguments");
-        fputs(usage_text, stderr);
+        usage_error();
         goto exit;
     }
     rc = gcore_open(&c);

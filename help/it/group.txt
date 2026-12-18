@@ -12,6 +12,8 @@ SINTASSI
                               <file>...
     git shared group link [-f] [-c | -m <messaggio>] [--]
                           <gruppo-sorgente> [<cartella>]
+    git shared group link [-f] [-c | -m <messaggio>] [--] <url> <gruppo>
+                          [<cartella>]
     git shared group update [-f] [-c | -m <messaggio>] [--] [<gruppo>]
     git shared group status [--porcelain] [-z] [--] [<gruppo>]
 
@@ -23,12 +25,12 @@ DESCRIZIONE
     Un gruppo e' un insieme di file shared. Una versione del gruppo e'
     la combinazione esatta di versioni dei suoi file che qualcuno ha
     dichiarato buona: e' cio' che ASPICE chiama baseline. Sta in un file
-    di testo, il file del gruppo (per esempio can.group), che e' a sua
-    volta un file shared: le altre repository lo collegano, sono
-    avvisate delle sue versioni nuove e le ricevono come per ogni file
-    shared, e 'git shared log can.group' ne mostra la storia. 'git log
-    can.group' dice quale versione del gruppo sta in quale rilascio del
-    progetto.
+    di testo, il file del gruppo, il cui nome finisce in .group (per
+    esempio can.group), minuscolo; e' a sua volta un file shared: le
+    altre repository lo collegano, sono avvisate delle sue versioni
+    nuove e le ricevono come per ogni file shared, e 'git shared log
+    can.group' ne mostra la storia. 'git log can.group' dice quale
+    versione del gruppo sta in quale rilascio del progetto.
 
     I comandi sui file non cambiano: chiunque puo' ancora pubblicare e
     aggiornare un file da solo. In particolare 'git shared update' porta
@@ -42,17 +44,22 @@ DESCRIZIONE
 
 COMANDI
     create <gruppo> <file>...
-        Scrive il file del gruppo <gruppo> con le versioni dei file
-        nell'ultimo commit, e lo rende shared: si conferma con un
-        commit. E' la prima versione del gruppo. I file devono essere
-        gia' shared, e stare nella cartella del file del gruppo o sotto:
-        i loro path sono scritti relativi a quella.
+        Scrive il file del gruppo <gruppo>, il cui nome deve finire in
+        .group, con le versioni dei file nell'ultimo commit, e lo rende
+        shared: si conferma con un commit. E' la prima versione del
+        gruppo. I file devono essere gia' shared, e stare nella cartella
+        del file del gruppo o sotto: i loro path sono scritti relativi a
+        quella.
 
     publish [<gruppo>]
         Dichiara le versioni dei file nell'ultimo commit come versione
-        nuova del gruppo. Non pubblica i file: se uno ha modifiche non
-        committate o non pubblicate dice quale e si ferma, senza
-        scrivere niente.
+        nuova del gruppo. Un file committato ma non ancora pubblicato
+        viene pubblicato prima, con 'git shared publish', come faresti a
+        mano. Se un file ha modifiche non committate, o un altro
+        problema, dice quale e si ferma, senza pubblicare ne' scrivere
+        niente. Se la pubblicazione di un file fallisce il gruppo non si
+        dichiara; i file pubblicati prima restano pubblicati, come ogni
+        versione pubblicata, e il publish successivo li dichiara.
 
         Senza opzioni lavora in due passi: scrive il file del gruppo e
         lo mette in staging; dopo il tuo commit, rilancialo e invia la
@@ -78,7 +85,8 @@ COMANDI
     link <gruppo-sorgente> [<cartella>]
         Collega qui il gruppo di un altro repository, con tutti i suoi
         file: <gruppo-sorgente> e' il path del file del gruppo
-        nell'altro repository, come lo vedi sul disco. Il file del
+        nell'altro repository, come lo vedi sul disco. Finisce in
+        .group: e' cosi' che link lo distingue da un <url>. Il file del
         gruppo va in <cartella> (se manca, la stessa di la') e i file
         sotto, con i path scritti nel file del gruppo. Ogni file entra
         alla versione che l'ultima versione del gruppo dichiara, anche
@@ -89,16 +97,26 @@ COMANDI
         resta; con un altro contenuto link si ferma, e -f lo
         sovrascrive. Un file gia' collegato non si tocca: link dice se
         e' a un'altra versione, e ce lo porta 'git shared group update'.
-        .gitshared non deve avere modifiche da committare.
 
         Senza opzioni i file e .gitshared restano in staging per il tuo
         commit; con -c li committa, con un commit solo. In un clone,
         dove .gitshared dichiara gia' i file, li riaggancia e non c'e'
         niente da committare.
 
-        Per ora solo tra repository sulla stessa macchina: i file di un
-        gruppo su un remoto si collegano uno alla volta, con 'git shared
-        link <url> <nome>'.
+    link <url> <gruppo> [<cartella>]
+        Lo stesso da un repository remoto: <gruppo> e' il nome del file
+        del gruppo li', come lo mostra 'git shared ls <url>', o il suo
+        ID firmato; un file il cui nome non finisce in .group non e' un
+        gruppo. Collega il file del gruppo, che dice i file e i loro ID
+        firmati, poi ogni file dallo stesso <url>. Senza <cartella> il
+        file del gruppo va nella radice, come con 'git shared link <url>
+        <nome>'.
+
+        Si ferma, e non collega niente, se un file non e' a <url>, se a
+        <url> ce n'e' solo una copia (dice dove sta la sua autorita':
+        collega prima quel file da li', poi rilancia), o se il gruppo lo
+        dichiara da prima che fosse inviato a un remoto (ATTRAVERSO UN
+        REMOTO, sotto).
 
     update [<gruppo>]
         Porta il file del gruppo alla sua ultima versione, e ogni file
@@ -114,8 +132,9 @@ COMANDI
 
         Un file del gruppo che qui non e' collegato, perche' la nuova
         versione del gruppo ne ha uno in piu', lo collega update, come
-        fa link, da un repository su questa macchina che ha il gruppo e
-        il file. Se non ce n'e' uno, si ferma.
+        fa link: da un repository su questa macchina che ha il gruppo e
+        il file, altrimenti dal remoto da cui arriva il file del gruppo.
+        Se non ce n'e' uno, si ferma.
 
         Senza opzioni i file e .gitshared restano in staging per il tuo
         commit; con -c li committa. Un file che torna a una versione
@@ -147,6 +166,9 @@ COMANDI
         e' vero, e qui e' aligned.
 
 OPZIONI
+    Senza -c o -m le modifiche restano in staging, e il commit lo fai tu:
+    anche insieme ad altre modifiche, se vuoi.
+
     -c, --commit
         Committa subito. Cio' che era gia' in staging non entra nel
         commit.
@@ -175,6 +197,24 @@ OPZIONI
     -z
         Come --porcelain, ogni riga finisce con NUL.
 
+ATTRAVERSO UN REMOTO
+    I file e il file del gruppo si inviano con 'git shared push', come
+    ogni file shared. L'ordine conta: un file prende la sua nascita la
+    prima volta che lo si invia, e il gruppo scrive le nascite che
+    conosce quando lo si dichiara. Quindi, la prima volta:
+        git shared push origin lib/can/can.h
+        git shared push origin lib/can/can.c
+        git shared group publish -c lib/can/can.group
+        git shared push origin lib/can/can.group
+    Poi, in un altro repository:
+        git shared group link -c https://github.com/tu/A can.group lib/can
+    e, per le sue versioni nuove:
+        git shared pull
+        git shared group update -c
+
+    Un file aggiunto al gruppo piu' tardi si invia prima di dichiarare
+    di nuovo il gruppo, per lo stesso motivo.
+
 DUE VERSIONI IN PARALLELO
     Se due repository dichiarano due versioni del gruppo senza vedersi,
     'git shared update' trova un conflitto nel file del gruppo, sempre:
@@ -192,15 +232,17 @@ IL FILE DEL GRUPPO
     check <oid>
     label <nome>
     note <testo>
-    member <id> <versione> <blob> <path>
+    member <id> <nascita> <versione> <blob> <path>
 
-    Una riga member per file, in ordine di ID: l'ID del file, la
-    versione, il suo contenuto, e il path relativo alla cartella del
-    file del gruppo. label e note possono mancare. check e' il nome che
-    git da' alle righe member: se sono state unite o cambiate a mano non
-    torna, e status dice che quelle versioni non le ha dichiarate
-    nessuno. Trova gli errori, non e' una protezione: per quella si
-    firma il file del gruppo (git shared signers --help).
+    Una riga member per file, in ordine di ID: l'ID del file, la sua
+    nascita (tutti zeri se il file non era ancora stato inviato a un
+    remoto), la versione, il suo contenuto, e il path relativo alla
+    cartella del file del gruppo. ID e nascita sono l'ID firmato del
+    file. label e note possono mancare. check e' il nome che git da'
+    alle righe member: se sono state unite o cambiate a mano non torna,
+    e status dice che quelle versioni non le ha dichiarate nessuno.
+    Trova gli errori, non e' una protezione: per quella si firma il file
+    del gruppo (git shared signers --help).
 
     Un file del gruppo che non e' esattamente in questa forma si
     rifiuta: puo' arrivare da un'altra repository.
@@ -242,7 +284,8 @@ CODICE DI USCITA
 ESEMPI
     git shared group create -c lib/can/can.group lib/can/can.h lib/can/can.c
 
-    Dopo aver pubblicato una modifica ai file, e averla provata:
+    Dopo aver modificato i file, averli committati e provati; questo li
+    pubblica anche:
         git shared group publish -c --label v1.1 --note "test HIL ok"
 
     In un'altra repository, per prendere la versione nuova del gruppo:

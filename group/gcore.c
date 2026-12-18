@@ -234,6 +234,21 @@ int gcore_run(const GCore_t *c, const char *const args[], int print)
     return code;
 }
 
+int gcore_capture(const GCore_t *c, const char *const args[], Str_t *out)
+{
+    const char **argv = core_argv(c, args);
+    int code = GS_EXIT_FATAL;
+
+    (void)fflush(stdout);
+    str_reset(out);
+    if (proc_capture(argv, 0U, out, &code) != GS_OK) {
+        gcore_error("cannot run 'git shared %s'", args[0]);
+        code = GS_EXIT_FATAL;
+    }
+    free(argv);
+    return code;
+}
+
 int gcore_run_in(const GCore_t *c, const char *const args[], const Str_t *in)
 {
     const char **argv = core_argv(c, args);
@@ -454,8 +469,9 @@ size_t gcore_next_group(const GCore_t *c, size_t from)
 
     for (i = from; (i < c->porc.n) && (found == c->porc.n); i++) {
         f = &c->porc.files[i];
-        in = (!f->invalid && (f->path.len > 0U)) ? sys_fopen(str_cstr(&f->path), "rb")
-                                                 : NULL;
+        in = (!f->invalid && gfile_named(str_cstr(&f->path)))
+                 ? sys_fopen(str_cstr(&f->path), "rb")
+                 : NULL; /* D-165: gli altri non si aprono */
         if (in != NULL) {
             got = fread(buf, 1U, PEEK_LEN, in);
             buf[got] = '\0';
