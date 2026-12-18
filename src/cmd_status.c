@@ -35,6 +35,7 @@
  * shared.selfPath non scritto, catena assente non ricostruita. Per chi
  * guarda le repo degli altri: git-shared-maps.
  */
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,6 +65,19 @@ static int s_porc = 0;
 /* --vectors: con --porcelain, il vettore di T di ogni file (D-142). */
 static int s_vectors = 0;
 static int s_eol = '\n';
+
+/* Una riga "note" della stampa per chi legge: il messaggio id con i suoi
+ * argomenti. */
+static void note(eMsgId_t id, ...)
+{
+    va_list ap;
+
+    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+    va_start(ap, id);
+    (void)vprintf(msg(id), ap);
+    va_end(ap);
+    putchar('\n');
+}
 
 /*
  * Il mutex del file tra le repo locali (D-147, mutex.h), se qualcuno lo
@@ -141,32 +155,47 @@ static void print_notes(const SharedEntry_t *e, const Str_t *from, eMsgId_t what
             cmd_porc(s_eol, kw, e->id, "%s", p);
             continue;
         }
-        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-        printf(msg(what), ((*p != '\0') || (what == MSG_STATUS_STRANGER)) ? p : "?");
-        putchar('\n');
+        note(what, ((*p != '\0') || (what == MSG_STATUS_STRANGER)) ? p : "?");
     }
 }
 
-/* alt_path: path del file sul branch che lo dichiara, per un file non
- * dichiarato su questo (STATE_ABSENT); NULL altrimenti. */
+/*
+ * Il path da mostrare: quello dichiarato; per un'attesa nata su un altro
+ * branch quello dell'attesa (qui .gitshared non la dichiara); alt_path, il
+ * path sul branch che dichiara il file, per un file non dichiarato su
+ * questo (STATE_ABSENT); altrimenti NULL.
+ */
+static const char *entry_path(const SharedEntry_t *e, eState_t st, const char *alt_path)
+{
+    if (e->in_gitshared) {
+        return str_cstr(&e->path);
+    }
+    if ((st == STATE_PENDING) && (e->pending_path.len > 0U)) {
+        return str_cstr(&e->pending_path);
+    }
+    return alt_path;
+}
+
+/* 1 se il commit di conferma dell'attesa si aspetta su un altro branch
+ * (D-077). */
+static int pending_elsewhere(const Repo_t *r, const SharedEntry_t *e, eState_t st)
+{
+    return (st == STATE_PENDING) && (e->pending_branch.len > 0U) &&
+           !str_eq(&r->branch, str_cstr(&e->pending_branch));
+}
+
+/* alt_path: come in entry_path. */
 static void print_entry(const Repo_t *r, const SharedEntry_t *e, eState_t st,
                         int suspended, const char *alt_path, const Oid_t *birth)
 {
+    const char *path = entry_path(e, st, alt_path);
     char hex[OID_HEX_SIZE];
 
-    if (e->in_gitshared) {
-        printf("%s\n", str_cstr(&e->name));
-        printf("    %-6s %s\n", msg(MSG_STATUS_FIELD_PATH), str_cstr(&e->path));
-    } else if ((st == STATE_PENDING) && (e->pending_path.len > 0U)) {
-        /* attesa nata su un altro branch: qui .gitshared non la dichiara */
-        printf("%s\n", str_cstr(&e->pending_path));
-        printf("    %-6s %s\n", msg(MSG_STATUS_FIELD_PATH),
-               str_cstr(&e->pending_path));
-    } else if (alt_path != NULL) {
-        printf("%s\n", alt_path);
-        printf("    %-6s %s\n", msg(MSG_STATUS_FIELD_PATH), alt_path);
-    } else {
+    if (path == NULL) {
         printf("%s\n", msg(MSG_STATUS_UNDECLARED));
+    } else {
+        printf("%s\n", e->in_gitshared ? str_cstr(&e->name) : path);
+        printf("    %-6s %s\n", msg(MSG_STATUS_FIELD_PATH), path);
     }
     /* L'ID firmato da passare agli altri (D-130): con la nascita, se il
      * file e' gia' in remoto. */
@@ -179,9 +208,7 @@ static void print_entry(const Repo_t *r, const SharedEntry_t *e, eState_t st,
     printf("    %-6s ", msg(MSG_STATUS_FIELD_STATE));
     if (suspended != 0) {
         printf(msg(MSG_STATUS_SUSPENDED), state_name(st));
-    } else if ((st == STATE_PENDING) && (e->pending_branch.len > 0U) &&
-               !str_eq(&r->branch, str_cstr(&e->pending_branch))) {
-        /* il commit di conferma si aspetta su quel branch (D-077) */
+    } else if (pending_elsewhere(r, e, st)) {
         printf(msg(MSG_STATUS_PENDING_ON), state_name(st),
                str_cstr(&e->pending_branch));
     } else {
@@ -198,7 +225,7 @@ static void porc_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *bt,
                        eState_t st, int suspended, const char *alt_path,
                        const StateInfo_t *si, const Oid_t *birth)
 {
-    const char *path = "";
+    const char *path = entry_path(e, st, alt_path);
     const char *b;
     Str_t name = STR_INIT;
     Oid_t tip = si->tip;
@@ -220,17 +247,8 @@ static void porc_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *bt,
         }
     }
 
-    if (e->in_gitshared) {
-        path = str_cstr(&e->path);
-    } else if ((st == STATE_PENDING) && (e->pending_path.len > 0U)) {
-        path = str_cstr(&e->pending_path);
-    } else if (alt_path != NULL) {
-        path = alt_path;
-    } else {
-        /* nessun path */
-    }
     cmd_porc(s_eol, "file", e->id, "%s %s %s", state_keyword(st),
-         (suspended != 0) ? "suspended" : "active", path);
+             (suspended != 0) ? "suspended" : "active", (path != NULL) ? path : "");
     if (e->in_gitshared) {
         cmd_porc(s_eol, "name", e->id, "%s", str_cstr(&e->name));
     }
@@ -241,8 +259,7 @@ static void porc_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *bt,
     for (b = str_znext(&e->branches, NULL); b != NULL; b = str_znext(&e->branches, b)) {
         cmd_porc(s_eol, "branch", e->id, "%s", b);
     }
-    if ((st == STATE_PENDING) && (e->pending_branch.len > 0U) &&
-        !str_eq(&r->branch, str_cstr(&e->pending_branch))) {
+    if (pending_elsewhere(r, e, st)) {
         cmd_porc(s_eol, "pending-on", e->id, "%s", str_cstr(&e->pending_branch));
     }
     if (si->h.len > 0U) {
@@ -282,11 +299,6 @@ static void porc_entry(const Repo_t *r, const SharedEntry_t *e, GitBatch_t *bt,
 }
 
 /*
- * --porcelain (D-119): creator, authority con il confronto e quando e'
- * stata vista (0 = mai), unreachable, succession (e succession-via),
- * creator-back. rel: il confronto calcolato da print_creator.
- */
-/*
  * Distanza tra T e l'ultima versione vista, dai due vettori (D-142): quante
  * versioni ha T che l'altra non ha (ahead), e viceversa (behind). Solo per
  * mostrare: l'ultima versione vista puo' non essere verificata. 1 se i due
@@ -319,6 +331,11 @@ static int distance(GitBatch_t *b, const Oid_t *t, const Oid_t *seen, eMsgId_t r
     return ok;
 }
 
+/*
+ * --porcelain (D-119): creator, authority con il confronto e quando e'
+ * stata vista (0 = mai), unreachable, succession (e succession-via),
+ * creator-back. rel: il confronto calcolato da print_creator.
+ */
 static void porc_creator(const SharedEntry_t *e, const Received_t *rv, eMsgId_t rel,
                          unsigned char fetched, const HeirVisit_t *visit, int back,
                          int dist, unsigned long ahead, unsigned long behind)
@@ -340,8 +357,6 @@ static void porc_creator(const SharedEntry_t *e, const Received_t *rv, eMsgId_t 
     }
     if (fetched == (unsigned char)REMOTE_UNREACHABLE) {
         cmd_porc(s_eol, "unreachable", e->id, "%s", str_cstr(&rv->authority));
-    }
-    if (fetched == (unsigned char)REMOTE_UNREACHABLE) {
         if (visit->kind == HEIR_VISIT_FOUND) {
             cmd_porc(s_eol, "succession", e->id, "found %u %s", visit->pos, str_cstr(&visit->to));
         } else if (visit->kind == HEIR_VISIT_OTHER) {
@@ -436,50 +451,37 @@ static void print_creator(const SharedEntry_t *e, GitBatch_t *b,
     }
     fputs(")\n", stdout);
     if (fetched == (unsigned char)REMOTE_UNREACHABLE) {
-        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-        printf(msg(MSG_STATUS_CREATOR_UNREACHABLE), auth_role(rv->sovereign),
-               str_cstr(&rv->authority));
-        putchar('\n');
-    }
-    /* Chi prende il posto dell'autorita' muta (D-114): si dice soltanto,
-     * anche per un erede (D-134). */
-    if (fetched == (unsigned char)REMOTE_UNREACHABLE) {
-        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
+        note(MSG_STATUS_CREATOR_UNREACHABLE, auth_role(rv->sovereign),
+             str_cstr(&rv->authority));
+        /* Chi prende il posto dell'autorita' muta (D-114): si dice
+         * soltanto, anche per un erede (D-134). */
         if (visit->kind == HEIR_VISIT_FOUND) {
-            printf(msg(MSG_STATUS_HEIR_FOUND), str_cstr(&visit->where), visit->pos,
-                   str_cstr(&visit->to), str_cstr(&visit->to), path);
+            note(MSG_STATUS_HEIR_FOUND, str_cstr(&visit->where), visit->pos,
+                 str_cstr(&visit->to), str_cstr(&visit->to), path);
         } else if (visit->kind == HEIR_VISIT_OTHER) {
-            printf(msg(MSG_STATUS_HEIR_OTHER), str_cstr(&visit->where),
-                   str_cstr(&visit->to), str_cstr(&visit->to), path);
+            note(MSG_STATUS_HEIR_OTHER, str_cstr(&visit->where), str_cstr(&visit->to),
+                 str_cstr(&visit->to), path);
         } else if (visit->kind == HEIR_VISIT_CREATOR) {
-            printf(msg(MSG_STATUS_CREATOR_BACK), str_cstr(&visit->where), path);
+            note(MSG_STATUS_CREATOR_BACK, str_cstr(&visit->where), path);
         } else if (visit->line == 0U) {
-            printf(msg(MSG_STATUS_HEIRS_EMPTY), path, path);
+            note(MSG_STATUS_HEIRS_EMPTY, path, path);
         } else if (visit->answered == 0U) {
-            printf(msg(MSG_STATUS_HEIRS_SILENT), visit->line, path, path);
+            note(MSG_STATUS_HEIRS_SILENT, visit->line, path, path);
         } else {
-            printf(msg(MSG_STATUS_HEIRS_STILL), visit->answered, visit->line, path,
-                   path);
+            note(MSG_STATUS_HEIRS_STILL, visit->answered, visit->line, path, path);
         }
-        putchar('\n');
     }
     if (fetched == (unsigned char)REMOTE_MISSING) {
         /* AB-07: l'autorita' risponde, ma il file non c'e' piu'. E' viva:
          * nessuna visita degli eredi (D-134). */
-        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-        printf(msg(MSG_STATUS_AUTH_NO_FILE), auth_role(rv->sovereign));
-        putchar('\n');
+        note(MSG_STATUS_AUTH_NO_FILE, auth_role(rv->sovereign));
     }
     if (back != 0) {
-        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-        printf(msg(MSG_STATUS_CREATOR_BACK), str_cstr(&rv->creator), path);
-        putchar('\n');
+        note(MSG_STATUS_CREATOR_BACK, str_cstr(&rv->creator), path);
     }
     str_free(&ref);
 }
 
-/* Riga "heirs" (D-114): gli eredi nell'ordine di successione, numerati,
- * dalla catena di T. Nessuna riga senza eredi. */
 /*
  * --porcelain (D-127): i sovrani nell'ordine di insediamento e le coppie
  * (padre, erede) della voce heirs nell'ordine del blob, per chi disegna
@@ -509,6 +511,8 @@ static void porc_lineage(const SharedEntry_t *e, const Auth_t *a,
     }
 }
 
+/* Riga "heirs" (D-114): gli eredi nell'ordine di successione, numerati,
+ * dalla catena di T. Nessuna riga senza eredi. */
 static void print_heirs(const SharedEntry_t *e, GitBatch_t *b)
 {
     Auth_t a = AUTH_INIT;
@@ -635,18 +639,14 @@ static void print_inconsistent(Repo_t *r, const SharedEntry_t *e,
             cmd_porc(s_eol, "undeclared", e->id, "%s",
                      (declared != 0) ? "head" : "none");
         }
+    } else if (!e->in_gitshared && (declared != 0)) {
+        note(MSG_STATUS_ENTRY_REMOVED);
+    } else if (!e->in_gitshared) {
+        note(MSG_STATUS_ENTRY_ORPHAN, e->id);
+    } else if (to.len > 0U) {
+        note(MSG_STATUS_MOVED, str_cstr(&to), path, str_cstr(&to));
     } else {
-        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-        if (!e->in_gitshared && (declared != 0)) {
-            fputs(msg(MSG_STATUS_ENTRY_REMOVED), stdout);
-        } else if (!e->in_gitshared) {
-            printf(msg(MSG_STATUS_ENTRY_ORPHAN), e->id);
-        } else if (to.len > 0U) {
-            printf(msg(MSG_STATUS_MOVED), str_cstr(&to), path, str_cstr(&to));
-        } else {
-            printf(msg(MSG_STATUS_GONE), path, path);
-        }
-        putchar('\n');
+        note(MSG_STATUS_GONE, path, path);
     }
     str_free(&to);
 }
@@ -730,19 +730,17 @@ static void print_unlinked(const Repo_t *r, const SharedEntry_t *e, Origin_t *o)
     origin_load(r, o);
     there = repo_find_id(&o->shared, e->id);
     chain_ref(&ref, e->id);
-    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
     if ((there != NULL) && there->valid && str_zhas(&o->chains, str_cstr(&ref))) {
         str_addf(&cmd, "%s/%s", str_cstr(&o->top), str_cstr(&there->path));
         q = (strchr(str_cstr(&cmd), ' ') != NULL) ? "\"" : "";
         str_reset(&ref);
         str_addf(&ref, "%s%s%s", q, str_cstr(&cmd), q);
-        printf(msg(MSG_STATUS_LINK_LOCAL), str_cstr(&ref));
+        note(MSG_STATUS_LINK_LOCAL, str_cstr(&ref));
     } else if ((e->birth[0] != '\0') && !shared_birth_is_zero(e->birth)) {
-        printf(msg(MSG_STATUS_LINK_URL), e->id, e->birth);
+        note(MSG_STATUS_LINK_URL, e->id, e->birth);
     } else {
-        fputs(msg(MSG_STATUS_LINK_PEER), stdout);
+        note(MSG_STATUS_LINK_PEER);
     }
-    putchar('\n');
     str_free(&cmd);
     str_free(&ref);
 }
@@ -815,9 +813,7 @@ static void print_uncommitted_base(const Repo_t *r, const SharedEntry_t *e,
     } else {
         memcpy(ver, e->base, sizeof ver - 1U);
         ver[sizeof ver - 1U] = '\0';
-        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-        printf(msg(id), ver, str_cstr(&e->path));
-        putchar('\n');
+        note(id, ver, str_cstr(&e->path));
     }
 
 exit:
@@ -836,9 +832,7 @@ static void print_pinned(const SharedEntry_t *e, GitBatch_t *b)
         cmd_porc(s_eol, "pinned", e->id, "%s", e->base);
     } else if (oid_from_hex(&v, e->base, strlen(e->base))) {
         cmd_short_name(b, &v, ver);
-        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-        printf(msg(MSG_STATUS_PINNED), ver);
-        putchar('\n');
+        note(MSG_STATUS_PINNED, ver);
     } else {
         /* non succede: con il segno la base e' un oid */
     }
@@ -878,9 +872,7 @@ static void print_birth_note(const SharedEntry_t *e, GitBatch_t *b)
         if (s_porc != 0) {
             cmd_porc(s_eol, "birth-mismatch", e->id, "%s %s", e->birth, hex);
         } else {
-            printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-            printf(msg(MSG_STATUS_BIRTH_CHANGED), hex, e->birth);
-            putchar('\n');
+            note(MSG_STATUS_BIRTH_CHANGED, hex, e->birth);
         }
         return;
     }
@@ -901,53 +893,35 @@ static void print_birth_note(const SharedEntry_t *e, GitBatch_t *b)
         if (s_porc != 0) {
             cmd_porc(s_eol, "birth-uncommitted", e->id, NULL);
         } else {
-            printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-            fputs(msg(MSG_STATUS_BIRTH_UNCOMMITTED), stdout);
-            putchar('\n');
+            note(MSG_STATUS_BIRTH_UNCOMMITTED);
         }
     }
     str_free(&out);
     str_free(&key);
 }
 
-/* Una versione ricevuta di un'altra famiglia: stesso UUID, un'altra
- * nascita (D-130). Non candidata. */
-static void print_alien(const SharedEntry_t *e, const Received_t *rv)
+/*
+ * Una versione ricevuta e non candidata, con da dove e' arrivata (from): di
+ * un'altra famiglia, stesso UUID e un'altra nascita (D-130); con un
+ * vettore che non vale (D-142); non firmata da una chiave ammessa (D-133);
+ * che toglie o sostituisce un erede di T (D-134, S-02). kw: la riga di
+ * --porcelain; id: la nota, con l'oid abbreviato. Niente se v e' vuoto.
+ */
+static void print_rejected(const SharedEntry_t *e, const Oid_t *v, const Str_t *from,
+                           const char *kw, eMsgId_t id)
 {
     char hex[OID_HEX_SIZE];
 
-    if (rv->alien_v.len == 0U) {
+    if (v->len == 0U) {
         return;
     }
-    oid_to_hex(&rv->alien_v, hex);
+    oid_to_hex(v, hex);
     if (s_porc != 0) {
-        cmd_porc(s_eol, "alien", e->id, "%s %s", hex, str_cstr(&rv->alien_from));
+        cmd_porc(s_eol, kw, e->id, "%s %s", hex, str_cstr(from));
         return;
     }
     hex[10] = '\0'; /* abbreviato, come nei messaggi */
-    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-    printf(msg(MSG_STATUS_ALIEN), hex, str_cstr(&rv->alien_from));
-    putchar('\n');
-}
-
-/* Una versione ricevuta con un vettore che non vale (D-142). Non
- * candidata. */
-static void print_bad_vector(const SharedEntry_t *e, const Received_t *rv)
-{
-    char hex[OID_HEX_SIZE];
-
-    if (rv->vector_v.len == 0U) {
-        return;
-    }
-    oid_to_hex(&rv->vector_v, hex);
-    if (s_porc != 0) {
-        cmd_porc(s_eol, "bad-vector", e->id, "%s %s", hex, str_cstr(&rv->vector_from));
-        return;
-    }
-    hex[10] = '\0'; /* abbreviato, come nei messaggi */
-    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-    printf(msg(MSG_STATUS_BAD_VECTOR), hex, str_cstr(&rv->vector_from));
-    putchar('\n');
+    note(id, hex, str_cstr(from));
 }
 
 /* Una versione ricevuta che ripete una coordinata che T ha gia' in
@@ -971,51 +945,8 @@ static void print_dup_coord(const SharedEntry_t *e, GitBatch_t *b, const Receive
     }
     hex[10] = '\0'; /* abbreviato, come nei messaggi */
     cmd_axis_label(b, &rv->dup_axis, &who);
-    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-    printf(msg(MSG_STATUS_DUP_COORD), hex, str_cstr(&rv->dup_from), rv->dup_n,
-           str_cstr(&who));
-    putchar('\n');
+    note(MSG_STATUS_DUP_COORD, hex, str_cstr(&rv->dup_from), rv->dup_n, str_cstr(&who));
     str_free(&who);
-}
-
-/* Una versione ricevuta non firmata da una chiave ammessa (D-133). Non
- * candidata. */
-static void print_unsigned(const SharedEntry_t *e, const Received_t *rv)
-{
-    char hex[OID_HEX_SIZE];
-
-    if (rv->unsigned_v.len == 0U) {
-        return;
-    }
-    oid_to_hex(&rv->unsigned_v, hex);
-    if (s_porc != 0) {
-        cmd_porc(s_eol, "unsigned", e->id, "%s %s", hex, str_cstr(&rv->unsigned_from));
-        return;
-    }
-    hex[10] = '\0'; /* abbreviato, come nei messaggi */
-    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-    printf(msg(MSG_STATUS_UNSIGNED), hex, str_cstr(&rv->unsigned_from));
-    putchar('\n');
-}
-
-/* Una versione ricevuta che toglie o sostituisce un erede di T: non
- * candidata (D-134, S-02). */
-static void print_heir_gone(const SharedEntry_t *e, const Received_t *rv)
-{
-    char hex[OID_HEX_SIZE];
-
-    if (rv->heir_gone.len == 0U) {
-        return;
-    }
-    oid_to_hex(&rv->heir_gone_v, hex);
-    if (s_porc != 0) {
-        cmd_porc(s_eol, "heir-gone", e->id, "%s %s", hex, str_cstr(&rv->heir_gone));
-        return;
-    }
-    hex[10] = '\0'; /* abbreviato, come nei messaggi */
-    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-    printf(msg(MSG_STATUS_HEIR_GONE), hex, str_cstr(&rv->heir_gone));
-    putchar('\n');
 }
 
 /* Parola chiave di --porcelain per lo stato di un peer (D-119). */
@@ -1031,12 +962,6 @@ static const char *peer_keyword(eMsgId_t what)
                                           : "unreachable";
 }
 
-/*
- * --peers (REQ-F-012, D-086): per ogni peer, se c'e', se condivide ancora
- * il file e com'e' la sua versione rispetto a T. Nessun fetch: si legge la
- * sua refs/shared/<id> e si confronta con la catena locale. Un peer
- * indietro che ha gia' l'avviso di T ricevera' da solo (D-099).
- */
 /* Le versioni antenate di t, compresa t: un rev-list (D-139). */
 static eGsErr_t ancestors_of(const Oid_t *t, OidList_t *out)
 {
@@ -1067,6 +992,12 @@ static eGsErr_t ancestors_of(const Oid_t *t, OidList_t *out)
     return err;
 }
 
+/*
+ * --peers (REQ-F-012, D-086): per ogni peer, se c'e', se condivide ancora
+ * il file e com'e' la sua versione rispetto a T. Nessun fetch: si legge la
+ * sua refs/shared/<id> e si confronta con la catena locale. Un peer
+ * indietro che ha gia' l'avviso di T ricevera' da solo (D-099).
+ */
 static void print_peers(const SharedEntry_t *e, GitBatch_t *b)
 {
     size_t n = str_zcount(&e->peers);
@@ -1438,14 +1369,19 @@ int cmd_status(int argc, char **argv)
             if (received && (rv.creator.len > 0U)) {
                 print_creator(e, &batch, &rv, fetched[i], &visits[i], back[i]);
                 print_heirs(e, &batch);
-                print_heir_gone(e, &rv);
+                if (rv.heir_gone.len > 0U) {
+                    print_rejected(e, &rv.heir_gone_v, &rv.heir_gone, "heir-gone",
+                                   MSG_STATUS_HEIR_GONE);
+                }
             }
             print_birth_note(e, &batch);
             if (received) {
-                print_alien(e, &rv);
-                print_bad_vector(e, &rv);
+                print_rejected(e, &rv.alien_v, &rv.alien_from, "alien", MSG_STATUS_ALIEN);
+                print_rejected(e, &rv.vector_v, &rv.vector_from, "bad-vector",
+                               MSG_STATUS_BAD_VECTOR);
                 print_dup_coord(e, &batch, &rv);
-                print_unsigned(e, &rv);
+                print_rejected(e, &rv.unsigned_v, &rv.unsigned_from, "unsigned",
+                               MSG_STATUS_UNSIGNED);
             }
             /* Cambi di autorita' da decidere (D-111): una riga, non uno
              * stato. */
@@ -1465,9 +1401,7 @@ int cmd_status(int argc, char **argv)
                     if (s_porc != 0) {
                         cmd_porc(s_eol, "chain-missing", e->id, NULL);
                     } else {
-                        printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-                        printf(msg(MSG_STATUS_CHAIN_MISSING), str_cstr(&e->path));
-                        putchar('\n');
+                        note(MSG_STATUS_CHAIN_MISSING, str_cstr(&e->path));
                     }
                 }
             }
@@ -1478,9 +1412,7 @@ int cmd_status(int argc, char **argv)
             if ((found != 0) && (s_porc != 0)) {
                 cmd_porc(s_eol, "elsewhere", e->id, "%s", str_cstr(&elsewhere));
             } else if (found != 0) {
-                printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-                printf(msg(MSG_STATUS_ELSEWHERE), str_cstr(&elsewhere));
-                putchar('\n');
+                note(MSG_STATUS_ELSEWHERE, str_cstr(&elsewhere));
             } else {
                 /* dichiarato qui */
             }
@@ -1496,15 +1428,10 @@ int cmd_status(int argc, char **argv)
                     if (gone != 0) {
                         cmd_porc(s_eol, "no-file", e->id, NULL);
                     }
+                } else if (gone != 0) {
+                    note(MSG_STATUS_RENAMED_GONE, str_cstr(&alt_path), str_cstr(&e->path));
                 } else {
-                    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-                    if (gone != 0) {
-                        printf(msg(MSG_STATUS_RENAMED_GONE), str_cstr(&alt_path),
-                               str_cstr(&e->path));
-                    } else {
-                        printf(msg(MSG_STATUS_RENAMED), str_cstr(&alt_path));
-                    }
-                    putchar('\n');
+                    note(MSG_STATUS_RENAMED, str_cstr(&alt_path));
                 }
             }
             /* U-09: in attesa, ma di che cosa: entra o esce? Su un altro
@@ -1516,8 +1443,7 @@ int cmd_status(int argc, char **argv)
                                                                : "unlink");
             } else if ((e->pending == SHARED_PENDING_UNLINK) && !e->in_gitshared &&
                        str_eq(&repo.branch, str_cstr(&e->pending_branch))) {
-                printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-                puts(msg(MSG_STATUS_UNLINKING));
+                note(MSG_STATUS_UNLINKING);
             } else if ((st == STATE_UNLINKED) && (s_porc == 0)) {
                 print_unlinked(&repo, e, &origin);
             } else {
@@ -1535,10 +1461,8 @@ int cmd_status(int argc, char **argv)
                 if (s_porc != 0) {
                     cmd_porc(s_eol, "branches-gone", e->id, NULL);
                 } else {
-                    printf("    %-6s ", msg(MSG_STATUS_FIELD_NOTE));
-                    printf(msg(MSG_STATUS_BRANCHES_GONE), str_cstr(&list),
-                           e->in_gitshared ? str_cstr(&e->path) : e->id);
-                    putchar('\n');
+                    note(MSG_STATUS_BRANCHES_GONE, str_cstr(&list),
+                         e->in_gitshared ? str_cstr(&e->path) : e->id);
                 }
             }
             /* Avvisi rimasti: versione non arrivata (fetch fallito) o da
